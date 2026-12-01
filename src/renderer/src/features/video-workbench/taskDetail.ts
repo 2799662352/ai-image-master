@@ -100,6 +100,8 @@ function upstreamVendor(model: VideoModelAlias): string {
   // Roneyun-cn 渠道的 Seedance:上游任务号是那条渠道签的,拿去找火山对不上。
   // 按能力表的渠道判,不按别名前缀猜(认不出的旧别名落到下面的缺省)。
   if (SEEDANCE_MODEL_CAPABILITIES[model]?.channel === 'roneyun-cn') return 'Roneyun-cn'
+  // apihk 渠道同理:上游任务号是 apihk 签的。
+  if (SEEDANCE_MODEL_CAPABILITIES[model]?.channel === 'apihk') return 'apihk'
   return '火山引擎 · Ark'
 }
 

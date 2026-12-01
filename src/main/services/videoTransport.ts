@@ -29,6 +29,7 @@ import { MediaKitApiError } from './mediaKit/client'
 import { SeedanceApiError } from './seedance/apiError'
 import { coerceDocumentOrLink } from '../../shared/wan3Document'
 import {
+  buildSeedanceApihkCreateBody,
   buildSeedanceGatewayCreateBody,
   buildSeedanceGatewayFinalFromDraftBody,
 } from './seedanceGateway/request'
@@ -297,6 +298,49 @@ export function createSeedanceGatewayTransport(
 }
 
 /**
+ * apihk 渠道的 Seedance(`dreamina-seedance-*`)—— 经 Miau 网关的 doubao 任务插件。
+ *
+ * 与 `createSeedanceGatewayTransport` 同样造**两条**按钱包钉死的实例(平台余额 / 自填 Miau Key,理由见那边),
+ * 差别只有两处,都在客户端与组包上:
+ *  - 客户端配的是插件的方舟原生路由(`SEEDANCE_APIHK_TASKS_PATH`,相对网关根地址),提交与轮询同一段;
+ *  - 请求体是方舟扁平形状(`buildSeedanceApihkCreateBody`),不是 `metadata` 信封。
+ *
+ * 不带样片 / 成片、不带联网搜索:能力表里这几行都没开,提交前的校验已经拦下;这里再见到也一律不发。
+ */
+export function createSeedanceApihkTransport(
+  client: SeedanceGatewayClient,
+  resolveToken: () => ResolvedGatewayToken,
+): VideoTransport {
+  return {
+    requireApiKey() {
+      const { billing, token } = resolveToken()
+      if (!token.trim()) throw new Error(describeMissingGatewayToken(billing))
+    },
+    createTask(ctx) {
+      // 只收公网链接:出门前最后查一遍,不让 asset:// / data: 漏到上游(同 Roneyun-cn)。
+      try {
+        assertPublicUrlMediaOnly(ctx.model, ctx.content)
+      } catch (e) {
+        return Promise.reject(e)
+      }
+      const body = buildSeedanceApihkCreateBody({
+        model: resolveSeedanceModelId(ctx.model),
+        content: ctx.content,
+        ratio: ctx.ratio,
+        resolution: ctx.resolution,
+        duration: ctx.duration,
+        generateAudio: ctx.input.generateAudio,
+        promptFallback: ctx.input.prompt,
+        ...(typeof ctx.input.seed === 'number' ? { seed: ctx.input.seed } : {}),
+      })
+      return client.createTask(body, resolveToken().token)
+    },
+    queryTask: (taskId) => client.queryTask(taskId, resolveToken().token),
+    // 取消接口未经证实,刻意不实现 —— 见文件头。
+  }
+}
+
+/**
  * 可灵 4.0 / 4.0 Omni —— 经 Miau 网关的腾讯云 VOD 可灵渠道(new-api #183)。
  *
  * 客户端**复用** Seedance 网关那一个(`POST /video/generations` 提交、`GET /videos/{id}` 轮询):
@@ -355,6 +399,10 @@ export interface VideoTransportRegistry {
    * Seedance·自填 Miau Key(经 Miau 网关,只带 `Authorization`)。没注册 = 抛错,**不回落**。
    */
   seedanceOwnKey?: VideoTransport
+  /** apihk 渠道·平台余额(经 Miau 网关 doubao 插件路由,整份归属头)。没注册 = 抛错,**不回落**。 */
+  apihkGateway?: VideoTransport
+  /** apihk 渠道·自填 Miau Key。没注册 = 抛错,**不回落**。 */
+  apihkOwnKey?: VideoTransport
   /** 万相 3.0。没注册 = 抛错,**不回落**(见 `transportFor`)。 */
   wan3?: VideoTransport
   /** 深度捕捉。没注册 = 抛错,**不回落**(见 `transportFor`)。 */
@@ -377,7 +425,7 @@ export interface VideoRouteOptions {
   billing?: GatewayBillingSource
 }
 
-type VideoTransportKey = 'seedance' | 'wan3' | 'depth' | 'kling'
+type VideoTransportKey = 'seedance' | 'apihk' | 'wan3' | 'depth' | 'kling'
 
 /**
  * 每个别名的**默认**上游。`Record<VideoModelAlias, …>` 的穷尽性就是护栏：
@@ -399,6 +447,13 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   'cn-seedance-2.0-fast': 'seedance',
   'cn-seedance-2.0-mini': 'seedance',
   'cn-seedance-2.5': 'seedance',
+  // apihk 渠道:同一个网关、同样按任务钉死钱包,但提交 / 轮询走插件路由、请求体是方舟扁平形状,
+  // 所以是另一对 transport。
+  'dreamina-seedance-2-0': 'apihk',
+  'dreamina-seedance-2-0-fast': 'apihk',
+  'dreamina-seedance-2-0-mini': 'apihk',
+  'dreamina-seedance-2-5': 'apihk',
+  'dreamina-seedance-2-5-flash': 'apihk',
   wan3: 'wan3',
   // Prime 与标准档共用整条万相链路,只有上游 slug 与单价不同。
   'wan3-prime': 'wan3',
@@ -447,6 +502,19 @@ export function transportFor(
       throw new Error('可灵通道未就绪，无法提交。请重启应用后重试；若仍失败请反馈给开发者。')
     }
     return registry.kling
+  }
+  if (key === 'apihk') {
+    // 两个钱包各一条、互不回落,理由同下面的 Seedance。
+    if (options?.billing === 'platform') {
+      if (!registry.apihkGateway) {
+        throw new Error('apihk 平台余额通道未就绪，无法按平台余额提交。请改用自填 Key，或稍后重试。')
+      }
+      return registry.apihkGateway
+    }
+    if (!registry.apihkOwnKey) {
+      throw new Error('apihk 自填 Key 通道未就绪，无法提交。请重启应用后重试；若仍失败请反馈给开发者。')
+    }
+    return registry.apihkOwnKey
   }
   if (options?.billing === 'platform') {
     // `seedanceGateway/credentials.ts` 已经为同一件事立过规矩

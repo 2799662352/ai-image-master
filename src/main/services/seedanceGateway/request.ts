@@ -79,6 +79,25 @@ export interface SeedanceGatewayFinalFromDraftBody {
 
 export type SeedanceGatewayCreateTaskBody = SeedanceGatewayGenerateBody | SeedanceGatewayFinalFromDraftBody
 
+/**
+ * apihk 渠道的提交体:网关 doubao 任务插件的**方舟原生路由**收的是方舟扁平形状 —— 没有 `metadata`
+ * 包裹、没有顶层 `prompt`,与文件头说的 vvdance 直连同形。插件自己从 `content[]` 的 text 拼提示词,
+ * 再把整份当方舟请求体转给 apihk。`content[]` 同样原样透传,三条不变量的理由同上。
+ * 样片 / 联网搜索这条渠道不开(见能力表),所以这里没有 `draft` / `tools`。
+ */
+export interface SeedanceApihkCreateBody {
+  model: string
+  content: SeedanceContentItem[]
+  duration: number
+  ratio: string
+  resolution: string
+  generate_audio: boolean
+  seed?: number
+}
+
+/** 网关视频客户端收的全部提交体。 */
+export type SeedanceGatewayClientBody = SeedanceGatewayCreateTaskBody | SeedanceApihkCreateBody
+
 export interface SeedanceGatewayRequestInput {
   /** 已解析好的上游模型 id（如 `doubao-seedance-2-0-260128`），这里不做任何改写。 */
   model: string
@@ -147,6 +166,25 @@ export function buildSeedanceGatewayCreateBody(
         : {}),
       ...(input.webSearch === true ? { tools: [{ type: 'web_search' as const }] } : {}),
     },
+  }
+}
+
+export function buildSeedanceApihkCreateBody(
+  input: Omit<SeedanceGatewayRequestInput, 'draft' | 'webSearch'>,
+): SeedanceApihkCreateBody {
+  // 没有顶层 `prompt` 可兜底:content 里一条 text 都没有时,把兜底提示词作为 text 放进去。
+  const fallback = input.promptFallback ?? ''
+  const hasText = input.content.some((item) => item.type === 'text')
+  return {
+    model: input.model,
+    content: hasText || !fallback ? input.content : [{ type: 'text', text: fallback }, ...input.content],
+    duration: input.duration ?? SEEDANCE_GATEWAY_DEFAULTS.duration,
+    ratio: input.ratio ?? SEEDANCE_GATEWAY_DEFAULTS.ratio,
+    resolution: input.resolution ?? SEEDANCE_GATEWAY_DEFAULTS.resolution,
+    generate_audio: input.generateAudio ?? SEEDANCE_GATEWAY_DEFAULTS.generateAudio,
+    ...(typeof input.seed === 'number' && Number.isFinite(input.seed)
+      ? { seed: Math.round(input.seed) }
+      : {}),
   }
 }
 

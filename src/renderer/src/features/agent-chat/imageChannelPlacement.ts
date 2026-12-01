@@ -39,9 +39,18 @@ const GEMINI_SERIES = 'Gemini 系列'
 const DOUBAO_SERIES = '火山豆包'
 const ALIBABA_SERIES = '阿里百炼'
 const STYLE_SERIES = '风格化'
+/** apihk 是线路名(上游聚合站),用户 2026-12-01 要求单开一级、就叫 apihk;紧跟火山豆包(同一个模型家族)。 */
+const APIHK_SERIES = 'apihk'
 
 /** 「按系列」左栏的固定顺序;表外的新系列排在这些后面(按首次出现),「其他」永远垫底。 */
-export const SERIES_ORDER: readonly string[] = [GPT_SERIES, GEMINI_SERIES, DOUBAO_SERIES, ALIBABA_SERIES, STYLE_SERIES]
+export const SERIES_ORDER: readonly string[] = [
+  GPT_SERIES,
+  GEMINI_SERIES,
+  DOUBAO_SERIES,
+  APIHK_SERIES,
+  ALIBABA_SERIES,
+  STYLE_SERIES,
+]
 
 const featured = (order: number, group: string, hint: string): ChannelPlacement => ({
   tier: 'featured',
@@ -104,6 +113,9 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   // 5.5 先放「更多」:新渠道不自己挤进常用(见文件头);不写 priceHint —— 分档计费(1K ¥0.13 / 2K ¥0.23)
   // 生产服还没确认上线,「只给确认过口径的渠道填」。
   'doubao-seedream-5-5-261028': more(DOUBAO_SERIES, '火山豆包 Seedream 5.5，1K/2K 单图，支持参考图'),
+  // apihk 线路的 5.5:单开「apihk」系列。价格是确认过的(生产逐请求对账:1K ¥0.14 / 2K ¥0.245,
+  // 每张参考图另加 ¥0.056),所以给量级;取 1K 的价作下沿。
+  'dola-seedream-5-5-261028': more(APIHK_SERIES, 'Seedream 5.5 的 apihk 线路，审核相对宽松，1K/2K 单图，参考图最多 10 张', '≈¥0.14/张起'),
   'qwen-image-3.0-pro': more(ALIBABA_SERIES, '通义千问同步出图，一次 1–6 张，参考图最多 3 张'),
   'youchuan-v8.2': more(STYLE_SERIES, '悠船 Midjourney V8.2 快速，一次 4 张，支持参考图'),
   'youchuan-v8.2-turbo': more(STYLE_SERIES, '悠船 Midjourney V8.2 极速，出图更快，价格更高'),

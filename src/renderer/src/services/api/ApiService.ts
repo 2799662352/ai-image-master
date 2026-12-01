@@ -402,6 +402,18 @@ export interface ModelCapabilities {
    */
   maxReferenceImages?: number
   /**
+   * 请求体就是方舟 Seedream 的原生形状，网关**不做**任何转换、原样转给上游
+   * （apihk 的 `dola-seedream-*`：网关上是普通 OpenAI 型渠道，不是火山适配器）。打开后：
+   *
+   *  - 参考图只走顶层 `image`：一张发字符串、多张发**数组**，不发 `images`。网关按 `image` 的
+   *    张数计参考图费（每张一份），沿用「`image` 只放第一张、其余放 `images`」那套写法会少计、
+   *    上游也只看得到第一张；
+   *  - `defaultParams` 里的 `watermark` / `response_format` 要自己带上 —— 火山适配器会替 5.0 Pro / 5.5
+   *    补 `watermark: false`，这条路没有人补，不带就是上游缺省（带水印）；
+   *  - 张数超过 {@link maxReferenceImages} 在本地报错，不让请求走到网关那句看不懂的计价拒绝。
+   */
+  arkNativeBody?: boolean
+  /**
    * 上游接受独立的反向提示词字段（DashScope 原生 `parameters.negative_prompt`）。
    * 打开后界面会渲染反向提示词输入框；不支持的渠道不该冒出这个框。
    */
@@ -2216,6 +2228,76 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
       layerDecomposition: true
     }
   },
+  // apihk 线路的 Seedream 5.5(2026-12-01 接入)。模型名就是 apihk 官网上的名字,原样发。
+  //
+  // 与上面火山那条 5.5 **不是同一条路**:网关上它是普通 OpenAI 型渠道(生产 45 / 测试 40),请求体原样
+  // 转给 apihk 的 `/v1/images/generations`,没有火山适配器替它改写 —— 所以开 `arkNativeBody`
+  // (参考图走 `image` 数组、自己带 `watermark` / `response_format`)。
+  //
+  // 网关按请求计价(2026-12-01 生产 / 测试同一份表达式),并**拒绝**它算不了价的请求:
+  //   - 像素积 ≤ 2,610,000(或 1K / 1.5K 档)¥0.14,其余 ¥0.245;每张参考图另加 ¥0.056;
+  //   - `n > 1`、图层拆分、组图(`sequential_image_generation`)、超过 10 张参考图 → 400,不到上游、不扣费。
+  // 所以这里:单图(`maxOutputs: 1`)、**不开图层拆分**(上游要按层计费,网关没接)、参考图上限 10。
+  //
+  // 实测(2026-12-01,生产网关):`1024x1024` / `1920x1080` 扣 ¥0.14、`2048x2048` 扣 ¥0.245,
+  // 17–20 秒出图;带 1 张参考图(`image` 是字符串)在测试网关扣 ¥0.196。
+  // ⚠️ 没实测:`image` 发数组(2 张及以上参考图)上游收不收;`resolutionMap` 里其余像素档(照火山 5.5 抄)。
+  'dola-seedream-5-5-261028': {
+    name: 'dola-seedream-5-5-261028',
+    vendor: 'apihk',
+    displayName: '20s出图，apihk 线路的 Seedream 5.5，审核相对宽松，文生图/图生图/多图参考（≤10 张），1K/2K分辨率，仅单图（经 Miau API 代理）',
+    time: '20s',
+    isNew: true,
+    baseURL: 'https://miauapi.13797248455.xyz/v1/images/generations',
+    requiredSiteKey: MIAU_SITE_KEY,
+    apiType: 'image-generation',
+    sizeStrategy: 'seedream',
+    ratios: [
+      { key: '1:1', label: '方形 1:1', description: '常用' },
+      { key: '4:3', label: '横版 4:3', description: '标准' },
+      { key: '3:4', label: '竖版 3:4', description: '标准' },
+      { key: '16:9', label: '横版 16:9', description: '宽屏' },
+      { key: '9:16', label: '竖版 9:16', description: '竖屏' },
+      { key: '3:2', label: '横版 3:2', description: '经典' },
+      { key: '2:3', label: '竖版 2:3', description: '经典' },
+      { key: '21:9', label: '影院 21:9', description: '超宽屏' },
+      { key: '5:4', label: '横版 5:4', description: '传统' },
+      { key: '4:5', label: '竖版 4:5', description: '社媒' }
+    ],
+    resolutions: [
+      { key: '1K', label: '1K 标准', description: '快速出图' },
+      { key: '2K', label: '2K 高清', description: '标准分辨率' }
+    ],
+    defaultResolution: '2K',
+    // 与火山 5.5 同一张像素表。1K 各档都 ≤ 2.61M 像素(低价档),2K 各档都在其上(高价档)。
+    resolutionMap: {
+      '1:1':  { '1K': '1024x1024', '2K': '2048x2048' },
+      '2:3':  { '1K': '848x1264',  '2K': '1664x2496' },
+      '3:2':  { '1K': '1264x848',  '2K': '2496x1664' },
+      '3:4':  { '1K': '896x1200',  '2K': '1728x2304' },
+      '4:3':  { '1K': '1200x896',  '2K': '2304x1728' },
+      '4:5':  { '1K': '928x1152',  '2K': '1792x2240' },
+      '5:4':  { '1K': '1152x928',  '2K': '2240x1792' },
+      '9:16': { '1K': '768x1376',  '2K': '1440x2560' },
+      '16:9': { '1K': '1376x768',  '2K': '2560x1440' },
+      '21:9': { '1K': '1584x672',  '2K': '3024x1296' }
+    },
+    defaultParams: {
+      response_format: 'url',
+      watermark: false
+    },
+    responseFormats: ['url', 'b64_json'],
+    capabilities: {
+      multipleImages: false,
+      customSize: true,
+      referenceImage: true,
+      imageEdit: true,
+      maxOutputs: 1,
+      resolutionControl: true,
+      maxReferenceImages: 10,
+      arkNativeBody: true
+    }
+  },
   'qwen-image-3.0-pro': {
     name: '通义千问 Image 3.0 Pro',
     vendor: 'alibaba',
@@ -2419,6 +2501,8 @@ const MODEL_DISPLAY_ORDER: readonly string[] = [
   'doubao-seedream-5-0-pro-260628',
   // 同系列紧跟 5.0 Pro(2026-11-16 接入 5.5)。
   'doubao-seedream-5-5-261028',
+  // apihk 线路的 5.5(2026-12-01 接入):紧跟火山那条,厂商分组里单独一级。
+  'dola-seedream-5-5-261028',
   'custom-imagemodel-gt',
   'custom-model-og-v2',
   'custom-model-og-v2.5-f',
@@ -4547,6 +4631,23 @@ export class ApiService {
             role: 'user',
             content: imageSources.length > 0 ? contentParts : [{ text: prompt }],
           }],
+        }
+      } else if (modelConfig.capabilities?.arkNativeBody) {
+        // 方舟原生形状、网关不转换（见 `ModelCapabilities.arkNativeBody`）。
+        payload.response_format = modelConfig.defaultParams?.response_format ?? 'url'
+        payload.watermark = modelConfig.defaultParams?.watermark ?? false
+        // 超限**报错，不截断**，理由同上面 DashScope 那一支：位置就是身份，少一张后面全错位。
+        const refCap = modelConfig.capabilities.maxReferenceImages
+        if (typeof refCap === 'number' && imageSources.length > refCap) {
+          throw new Error(
+            `${modelConfig.name || model} 最多支持 ${refCap} 张参考图，当前传了 ` +
+            `${imageSources.length} 张。请删到 ${refCap} 张以内。`,
+          )
+        }
+        if (imageSources.length === 1) {
+          payload.image = imageSources[0]
+        } else if (imageSources.length > 1) {
+          payload.image = imageSources
         }
       } else if (imageSources.length > 0) {
         payload.image = imageSources[0]

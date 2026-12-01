@@ -424,7 +424,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
     .enum(IMAGE_CHANNEL_IDS)
     .optional()
     .describe(
-      'Rendering channel OVERRIDE (optional). By default the render channel follows the user\'s ' +
+      'Rendering channel OVERRIDE. By default the render channel follows the user\'s ' +
       "composer picker (default 腾讯 2.6-s) — OMIT this to honor the user's pick. Set it " +
       'ONLY when you have a concrete reason to ' +
       'override: pass "wan2.7-image-pro" for a CONSISTENT 组图 series (count>1), or the specific ' +
@@ -434,7 +434,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'gpt-image-2.6-flare / -sunburst = those two on GPT Image 2.6 (平台额度), ' +
       'gpt-image-2.5-all = ChatGPT 网页逆向 $0.03/张 (size in prompt), ' +
       'gpt-image-2 = 上一代 Image2 官方 (superseded by 2.5), ' +
-      'gpt-image-2-vip = OpenAI 官逆/vip — ONLY when the user names vip/官逆, do not pick it by default, ' +
+      'gpt-image-2-vip = OpenAI 官逆/vip — ONLY when the user names vip/官逆, ' +
       'custom-imagemodel-gt = 腾讯 image2 / TokenHub gtimage, ' +
       'custom-model-og-v2 = TokenHub og-image — 另一条腾讯渠道，更快(~20s)、便宜近 6 倍、可出多张, ' +
       'custom-model-og-v2.5-f = 腾讯渠道上的 GPT Image 2.5 Flare (same price as og-v2, 平台额度; ' +
@@ -442,24 +442,28 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'custom-model-og-v2.5-s = its 画质/改图优先 twin (Sunburst), ' +
       'custom-model-og-v2.6-f / -s = 腾讯 2.6 Flare / Sunburst (~4x 2.5 tokens; same abilities; GIF / SVG), ' +
       'gemini-3.1-flash-image = Nano Banana 2, ' +
-      'gemini-nano-banana-2.1 = Nano Banana 2.1 — upgraded Nano2 (better quality / in-image text / ' +
-      'multi-turn edit consistency), 1K/2K/4K only, ' +
+      'gemini-nano-banana-2.1 = Nano Banana 2.1 — better quality / in-image text / ' +
+      'multi-turn edit consistency, 1K/2K/4K only, ' +
       'doubao-seedream-5-0-pro-260628 / doubao-seedream-5-5-261028 = 火山豆包 Seedream 5.0 Pro / 5.5 — ' +
-      '即梦/seedream/豆包, strong multi-reference fusion (Pro: up to 10 reference images), ' +
+      '即梦/seedream/豆包, strong multi-reference fusion (Pro: up to 10 refs), ' +
       '1K/2K only, single image per call, ' +
+      // apihk 线路的 5.5。「审核较宽松」是选它的理由,但换线路是用户的决定:先问、别自己换。
+      // 这一段的字节是从本描述别处省出来的(generate_image 的 schema 预算只剩十几字节)。
+      'dola-seedream-5-5-261028 = Seedream 5.5 via apihk (≤10 refs, 1K/2K, 1 image, no layer ' +
+      'split); laxer review: ask before switching after refusals, ' +
       'qwen-image-3.0-pro = 阿里通义千问 Image 3.0 Pro — 千问/qwen image; takes at most 3 reference ' +
       'images (passing more is REJECTED, not trimmed — pick Seedream 5.0 Pro if you need up to 10); ' +
       'upstream may REWRITE the ' +
       'requested size, so do not promise the user an exact pixel size, and negative prompts are ' +
       'dropped by the gateway — put quality requirements in the positive prompt, ' +
-      'youchuan-v8.2 = 悠船 Midjourney V8.2 快速 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 极速 — ' +
+      'youchuan-v8.2 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 快速 / 极速 — ' +
       'pick it when the user asks for Midjourney / MJ / 悠船 / 悠船 v8; the two are the SAME model at ' +
       'two speeds (极速 is faster and costs more), takes up to 20 http(s) reference images, extra ' +
       'knobs go in `modelParams`), ' +
       'nai-diffusion-5-full / nai-diffusion-5-curated / nai-diffusion-4-5-full / nai-diffusion-4-5-curated = ' +
       'NovelAI V5 / V4.5 (Full = 完整数据集, Curated = 精选集) — ONLY when the user asks for NovelAI / NAI / ' +
-      '动漫插画; billed PER IMAGE (`count` 1–4), at most ONE reference image. ' +
-      'The result reports the actual channel used in its `model` field.',
+      // 「结果的 model 字段报实际渠道」这句只留在工具描述里(那边不占 schema 预算),这里不再重复。
+      '动漫插画; billed PER IMAGE (`count` 1–4), at most ONE reference image.',
     )
 
   server.registerTool('generate_image', {

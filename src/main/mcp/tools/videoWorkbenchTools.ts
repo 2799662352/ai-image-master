@@ -87,6 +87,11 @@ const cardInputSchema = z.object({
     + 'submit, and the card fails without submitting if it has none); draft (样片) exists only on "cn-seedance-2.5", '
     + 'exactly as on "2.5". Pick them ONLY when the user asks for the Roneyun-cn / "cn" channel '
     + 'or the board already uses it. '
+    + '"dreamina-seedance-2-0" / "-2-0-fast" / "-2-0-mini" / "-2-5" / "-2-5-flash" = the same five models on a third '
+    + 'channel (apihk, names exactly as on apihk); limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", '
+    + 'except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), '
+    + 'NO draft, NO web search. Its content review is comparatively lenient — you may suggest it (ask first) when a '
+    + 'prompt keeps being moderated on the other channels; otherwise only when the user asks for apihk / dreamina. '
     + '"wan3" = 阿里万相 3.0 (All-in-One): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, '
     + 'accepts one document or web link as reference, billed per second (¥) instead of per token. '
     + 'wan3 has NO 21:9 and NO edit/extend; its default ratio is "adaptive". '
@@ -101,7 +106,7 @@ const cardInputSchema = z.object({
     + 'references. For reference images/videos use "kling4-omni".',
   ),
   resolution: zResolution().optional().describe(
-    'Default 720p. 1080p requires model "2.0", "wan3", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
+    'Default 720p. 1080p requires model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
     + '(480p is NOT kling). "4k" cards can be filled in but are NEVER started by you: 4K is far more expensive, so '
     + 'autoStart / video_workbench_start HOLD them (skipped, code UHD_CONFIRM_REQUIRED) until the USER clicks 「生成」 '
     + 'on the card and confirms twice in a dialog — you cannot confirm for them. Tell the user instead of retrying.',
@@ -121,7 +126,7 @@ const cardInputSchema = z.object({
   // 代价是 0–3 这段在 schema 层放行了，由 validateSeedanceRequest 拦（它本来就要按
   // 模型分档校验 4–15 / 4–30，schema 这层从来就管不全）。
   duration: z.number().int().min(-1).max(30).optional().describe(
-    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash", 3-30 for kling — or -1 = smart duration (model decides; '
+    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash" (cn- / dreamina- names follow their namesakes), 3-30 for kling — or -1 = smart duration (model decides; '
     + 'NOT accepted by kling). '
     + 'Default 5. (0-3 are not valid; they are rejected downstream with a model-aware message.) '
     + 'FORCED to -1 on mode edit_video: upstream taskMode="edit" accepts smart duration only, so the '
@@ -129,7 +134,7 @@ const cardInputSchema = z.object({
     + 'length follows the video being edited. extend_video is NOT affected; its seconds are real.',
   ),
   generateAudio: z.boolean().optional().describe('Generate soundtrack. Default true.'),
-  webSearch: z.boolean().optional().describe('Enable web search for the render. Default true. Seedance only (ignored by wan3 / kling).'),
+  webSearch: z.boolean().optional().describe('Enable web search for the render. Default true. Seedance only (ignored by wan3 / kling / dreamina-seedance-*).'),
   draft: z.boolean().optional().describe(
     '样片 mode — model "2.5" or "cn-seedance-2.5" (NOT "2.5-flash", NOT the other cn-seedance-*) + platform balance only. true = the card renders a cheap 480p draft (billed as '
     + '480p) instead of the full render; once it succeeds, call video_workbench_finalize_draft to turn it into '
@@ -569,7 +574,7 @@ const irCardSchema = z.looseObject({
     'text2video', 'first_frame', 'first_last_frame', 'reference_images',
     'multimodal_ref', 'edit_video', 'extend_video',
   ]).optional().describe(
-    'edit_video / extend_video need model "2.5", "2.5-flash" or "cn-seedance-2.5" plus at least one reference video, and force '
+    'edit_video / extend_video need model "2.5", "2.5-flash", "cn-seedance-2.5" or "dreamina-seedance-2-5(-flash)" plus at least one reference video, and force '
     + 'ratio adaptive; edit_video additionally forces duration -1. Model "kling4" only has '
     + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref.',
   ),
@@ -963,7 +968,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
         'Workbench mode. Changing it re-checks material caps and may TRUNCATE materials that no longer fit. '
         + 'Switching to edit_video also resets duration to -1 (smart) — upstream takes nothing else there, '
         + 'so a sweep of "改成编辑视频 + 都 10 秒" lands as -1 and that is correct, not a dropped write. '
-        + 'edit_video / extend_video additionally require model "2.5", "2.5-flash" or "cn-seedance-2.5" and ≥1 reference video per card; '
+        + 'edit_video / extend_video additionally require model "2.5", "2.5-flash", "cn-seedance-2.5" or "dreamina-seedance-2-5(-flash)" and ≥1 reference video per card; '
         + 'cards without one stay unstartable until the user attaches a video. '
         + 'Model "kling4" has no multimodal_ref (kling4-omni does); switching a card to kling auto-picks a legal mode.',
       ),

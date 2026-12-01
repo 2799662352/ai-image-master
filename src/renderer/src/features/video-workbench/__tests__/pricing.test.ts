@@ -81,6 +81,54 @@ describe('unitPriceUsd(文档 9.2 价格表)', () => {
     expect(unitPriceUsd('cn-seedance-2.5', '4k', false)).toBeNull()
     expect(unitPriceUsd('cn-seedance-2.0-fast', '1080p', false)).toBeNull()
   })
+
+  /**
+   * apihk 的价目(2026-11-30 用 apihk 账号只读读到,美元 / 百万 token;无参考视频 / 有参考视频):
+   * 2.5 的 480–720p 10.7 / 6.4、1080p 11.7 / 7.0;2.5-flash 7 / 4.3;2.0 的 480–720p 7 / 4.3、1080p 7.7 / 4.7;
+   * 2.0-fast 5.6 / 3.3;2.0-mini 3.5 / 2.1。2.0 的 4k apihk 只写了 4 / 2.4,疑似配错,所以这里**不出价**。
+   *
+   * 🧬 变异点:把任一 dreamina 行改成别的数,或给 2.0 补一个 4k 档,这条必红。
+   */
+  it('apihk:五个模型的单价照 apihk 价目,没价目的档位(2.0 的 4k、flash 的 1080p)返回 null', () => {
+    expect(unitPriceUsd('dreamina-seedance-2-5', '720p', false)).toBe(10.7)
+    expect(unitPriceUsd('dreamina-seedance-2-5', '480p', true)).toBe(6.4)
+    expect(unitPriceUsd('dreamina-seedance-2-5', '1080p', false)).toBe(11.7)
+    expect(unitPriceUsd('dreamina-seedance-2-5', '1080p', true)).toBe(7.0)
+    expect(unitPriceUsd('dreamina-seedance-2-5-flash', '720p', false)).toBe(7.0)
+    expect(unitPriceUsd('dreamina-seedance-2-5-flash', '480p', true)).toBe(4.3)
+    expect(unitPriceUsd('dreamina-seedance-2-0', '720p', false)).toBe(7.0)
+    expect(unitPriceUsd('dreamina-seedance-2-0', '1080p', false)).toBe(7.7)
+    expect(unitPriceUsd('dreamina-seedance-2-0', '1080p', true)).toBe(4.7)
+    expect(unitPriceUsd('dreamina-seedance-2-0-fast', '720p', false)).toBe(5.6)
+    expect(unitPriceUsd('dreamina-seedance-2-0-fast', '480p', true)).toBe(3.3)
+    expect(unitPriceUsd('dreamina-seedance-2-0-mini', '480p', false)).toBe(3.5)
+    expect(unitPriceUsd('dreamina-seedance-2-0-mini', '720p', true)).toBe(2.1)
+    // 没价目就是 null,不拿别的档顶替
+    expect(unitPriceUsd('dreamina-seedance-2-0', '4k', false)).toBeNull()
+    expect(unitPriceUsd('dreamina-seedance-2-5', '4k', false)).toBeNull()
+    expect(unitPriceUsd('dreamina-seedance-2-5-flash', '1080p', false)).toBeNull()
+    expect(unitPriceUsd('dreamina-seedance-2-0-fast', '1080p', false)).toBeNull()
+  })
+
+  it('apihk 的 2.0 家族与同名火山模型逐档相同;2.5 的标准档相同、只多一个 1080p 档', () => {
+    const SAME = [
+      ['dreamina-seedance-2-0', '2.0'],
+      ['dreamina-seedance-2-0-fast', '2.0-fast'],
+      ['dreamina-seedance-2-0-mini', '2.0-mini'],
+    ] as const
+    for (const [apihk, volc] of SAME) {
+      for (const resolution of ['480p', '720p', '1080p', '2k', '4k']) {
+        for (const hasVideo of [false, true]) {
+          expect(unitPriceUsd(apihk, resolution, hasVideo), `${apihk} ${resolution} ${hasVideo}`).toBe(
+            unitPriceUsd(volc, resolution, hasVideo),
+          )
+        }
+      }
+    }
+    expect(unitPriceUsd('dreamina-seedance-2-5', '720p', false)).toBe(unitPriceUsd('2.5', '720p', false))
+    expect(unitPriceUsd('2.5', '1080p', false)).toBeNull()
+    expect(unitPriceUsd('dreamina-seedance-2-5', '1080p', false)).not.toBeNull()
+  })
 })
 
 describe('estimateCostUsd(文档 9.3 示例)', () => {

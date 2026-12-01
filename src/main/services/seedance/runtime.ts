@@ -75,12 +75,13 @@ import {
 } from '../portraitLibrary/platformAssets'
 import { createWan3Client } from '../wan3/client'
 import { getWan3ApiKey } from '../wan3/credentials'
-import { createSeedanceGatewayClient } from '../seedanceGateway/client'
+import { SEEDANCE_APIHK_TASKS_PATH, createSeedanceGatewayClient } from '../seedanceGateway/client'
 import { createSeedanceGatewayTokenResolver } from '../seedanceGateway/credentials'
 import type { SeedanceGatewayTokenSources } from '../seedanceGateway/credentials'
 import {
   createDepthTransport,
   createKlingTransport,
+  createSeedanceApihkTransport,
   createSeedanceGatewayTransport,
   createWan3Transport,
   transportFor,
@@ -647,6 +648,38 @@ export function initSeedanceRuntime(opts: {
       () => 'own-key',
     ),
   )
+
+  /**
+   * apihk 渠道(`dreamina-seedance-*`)—— 与上面两条一一对应:同样的 fetch / 归属头 / 余额刷新 / 钉死的钱包,
+   * 只是客户端打网关 doubao 插件的方舟原生路由(相对网关根地址,**不带** `/v1`),
+   * 理由见 `seedanceGateway/client.SEEDANCE_APIHK_TASKS_PATH`。
+   */
+  const apihkGatewayTransport = createSeedanceApihkTransport(
+    createSeedanceGatewayClient({
+      fetchImpl: (url, init) => net.fetch(url, init as Parameters<typeof net.fetch>[1]),
+      baseUrl: resolveGatewayOrigin(),
+      createPath: SEEDANCE_APIHK_TASKS_PATH,
+      queryPath: SEEDANCE_APIHK_TASKS_PATH,
+      authHeaders: gatewayPlatformHeaders,
+      onBilledExchange: notePlatformSpend,
+    }),
+    createSeedanceGatewayTokenResolver(
+      platformPinnedTokenSources,
+      () => 'platform',
+    ),
+  )
+  const apihkOwnKeyTransport = createSeedanceApihkTransport(
+    createSeedanceGatewayClient({
+      fetchImpl: customGatewayAwareFetch,
+      baseUrl: resolveGatewayOrigin(),
+      createPath: SEEDANCE_APIHK_TASKS_PATH,
+      queryPath: SEEDANCE_APIHK_TASKS_PATH,
+    }),
+    createSeedanceGatewayTokenResolver(
+      gatewayTokenSources,
+      () => 'own-key',
+    ),
+  )
   /**
    * 深度捕捉(`depth`)—— 经 Miau 网关的腾讯云点播深度估计通道,与万相一样**不问计费模式**:
    * 同一条 transport 服务两种钱包,凭据按每次调用现取(`resolveVideoBilling`),
@@ -694,6 +727,8 @@ export function initSeedanceRuntime(opts: {
         kling: klingTransport,
         seedanceGateway: seedanceGatewayTransport,
         seedanceOwnKey: seedanceOwnKeyTransport,
+        apihkGateway: apihkGatewayTransport,
+        apihkOwnKey: apihkOwnKeyTransport,
       },
       model,
       { ...(billing ? { billing } : {}) },
@@ -705,6 +740,8 @@ export function initSeedanceRuntime(opts: {
     klingTransport,
     seedanceGatewayTransport,
     seedanceOwnKeyTransport,
+    apihkGatewayTransport,
+    apihkOwnKeyTransport,
     resolveBilling: resolveVideoBilling,
     // 轮询失败原先完全没翻译 —— 而它恰恰是上游错误最常出现的地方
     // （提交只走一次，轮询要走几十次）。

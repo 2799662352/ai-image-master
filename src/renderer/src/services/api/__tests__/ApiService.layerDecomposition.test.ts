@@ -20,6 +20,8 @@ describe('Seedream 5.0 Pro layer decomposition capability', () => {
     expect(service.getModelConfig('doubao-seedream-5-0-pro-260628')?.capabilities?.layerDecomposition).toBe(true)
     // 5.5 也有(用户 2026-11-16 亲测);请求转换与 5.0 Pro 同一套,所以走同一个开关
     expect(service.getModelConfig('doubao-seedream-5-5-261028')?.capabilities?.layerDecomposition).toBe(true)
+    // apihk 线路的 5.5 **没有**:网关的计价对拆分请求直接拒(上游按层计费,没接)
+    expect(service.getModelConfig('dola-seedream-5-5-261028')?.capabilities?.layerDecomposition).toBeUndefined()
     // 同族的 4.5 / 其他出图模型都没有这个能力，别让开关漏到普通渠道上
     expect(service.getModelConfig('seedream-4-5-251128')?.capabilities?.layerDecomposition).toBeUndefined()
     expect(service.getModelConfig('gpt-image-2')?.capabilities?.layerDecomposition).toBeUndefined()

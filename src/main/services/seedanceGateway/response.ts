@@ -37,6 +37,11 @@ export interface SeedanceGatewayTaskResult {
   upstreamTaskId?: string
   /** 见 `SeedanceQueryResult.providerTaskId`:Roneyun 再往下一层的火山 `cgt-…` 任务号。 */
   providerTaskId?: string
+  /**
+   * 上游回报的用量(方舟原生回形的顶层 `usage`,apihk 渠道的轮询回这个)。只收非负数字;
+   * 不在 `metadata` 等别的容器里找 —— 统一入口 `/v1/videos/{id}` 的回形里没见过这一格。
+   */
+  usage?: { completion_tokens?: number; total_tokens?: number }
 }
 
 const STATUS_BY_UPSTREAM: Record<string, SeedanceTaskStatus> = {
@@ -260,6 +265,7 @@ export function parseSeedanceGatewayTaskResult(raw: unknown): SeedanceGatewayTas
 
   const upstreamTaskId = findUpstreamTaskId(body, record, id)
   const providerTaskId = findProviderTaskId(body, record, id, upstreamTaskId)
+  const usage = findUsage(record, body)
 
   return {
     id,
@@ -268,5 +274,24 @@ export function parseSeedanceGatewayTaskResult(raw: unknown): SeedanceGatewayTas
     ...(code || message ? { error: { ...(code ? { code } : {}), ...(message ? { message } : {}) } } : {}),
     ...(upstreamTaskId ? { upstreamTaskId } : {}),
     ...(providerTaskId ? { providerTaskId } : {}),
+    ...(usage ? { usage } : {}),
+  }
+}
+
+function asTokenCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function findUsage(
+  record: Record<string, unknown>,
+  body: Record<string, unknown>,
+): SeedanceGatewayTaskResult['usage'] {
+  const usage = asRecord(record.usage ?? body.usage)
+  const completion = asTokenCount(usage.completion_tokens)
+  const total = asTokenCount(usage.total_tokens)
+  if (completion === undefined && total === undefined) return undefined
+  return {
+    ...(completion !== undefined ? { completion_tokens: completion } : {}),
+    ...(total !== undefined ? { total_tokens: total } : {}),
   }
 }

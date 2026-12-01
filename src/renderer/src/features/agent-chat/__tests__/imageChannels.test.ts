@@ -21,11 +21,13 @@ describe('imageChannels registry', () => {
     expect(isMiauOnlyChannel(DEFAULT_IMAGE_CHANNEL_ID)).toBe(true)
   })
 
-  it('lists channels in the requested order: SD5 → SD5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Wan2.7 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
+  it('lists channels in the requested order: SD5 → SD5.5 → apihk 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Wan2.7 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
     expect(IMAGE_CHANNELS.map((c) => c.id)).toEqual([
       'doubao-seedream-5-0-pro-260628',
       // 2026-11-16 接入,同系列紧跟 5.0 Pro
       'doubao-seedream-5-5-261028',
+      // 2026-12-01 接入:apihk 线路的 5.5,紧跟火山那条
+      'dola-seedream-5-5-261028',
       'custom-imagemodel-gt',
       'custom-model-og-v2',
       // 同一条 og-image 渠道上的 2.5 Flare / Sunburst,紧挨着 image2 fast 摆
@@ -95,6 +97,17 @@ describe('imageChannels registry', () => {
     expect(isMiauOnlyChannel('doubao-seedream-5-5-261028')).toBe(true)
   })
 
+  it('resolves the apihk Seedream 5.5 channel as selectable and Miau-only, named exactly as on apihk', () => {
+    const id = 'dola-seedream-5-5-261028'
+    expect(isSelectableImageChannel(id)).toBe(true)
+    expect(resolveImageChannel(id)).toBe(id)
+    expect(isMiauOnlyChannel(id)).toBe(true)
+    // 用户要求:模型名与 apihk 官网保持不变
+    expect(findImageChannel(id)?.fullLabel).toBe(id)
+    // 审核宽松是选它的理由,要写在说明里
+    expect(findImageChannel(id)?.description).toMatch(/审核相对宽松/)
+  })
+
   describe('图层拆分渠道', () => {
     it('缺省是 5.0 Pro;agent 显式点名 5.5 / 5.0 Pro 就听它的', () => {
       expect(DEFAULT_LAYER_SPLIT_CHANNEL_ID).toBe('doubao-seedream-5-0-pro-260628')
@@ -105,6 +118,8 @@ describe('imageChannels registry', () => {
     it('没指定、或指了做不了拆分的渠道(含合法的普通渠道)一律钉回缺省', () => {
       expect(resolveLayerSplitChannel(undefined)).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
       expect(resolveLayerSplitChannel('wan2.7-image-pro')).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
+      // apihk 线路的 5.5 做不了拆分(网关拒),名字里带 seedream-5-5 也不行
+      expect(resolveLayerSplitChannel('dola-seedream-5-5-261028')).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
       expect(resolveLayerSplitChannel('made-up')).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
       expect(resolveLayerSplitChannel(42)).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
     })

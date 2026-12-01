@@ -52,7 +52,7 @@ export interface ImageChannel {
 }
 
 /**
- * 顺序按产品要求:Seedream 5.0 Pro → 腾讯 ×6(image2 / fast / 2.5 Flare / 2.5 Sunburst / 2.6 Flare / 2.6 Sunburst)
+ * 顺序按产品要求:Seedream 5.0 Pro → 5.5 → apihk 线路的 5.5 → 腾讯 ×6(image2 / fast / 2.5 Flare / 2.5 Sunburst / 2.6 Flare / 2.6 Sunburst)
  * → Nano2 → Nano2.1 → 万相 → 千问 → 悠船 ×2(v8.2 快速 / 极速)
  * → NovelAI ×4(V5 Full / V5 Curated / V4.5 Full / V4.5 Curated)
  * → Image 2.6 官转(flare / sunburst) → Image 2.5 官转(flare / sunburst / all) → Image2 官方 → VIP。
@@ -75,6 +75,17 @@ export const IMAGE_CHANNELS = [
     label: 'SD5.5',
     fullLabel: 'Seedream 5.5',
     description: '火山豆包 Seedream 5.5 — 文生图 / 参考图，1K/2K 单图，经 Miau 代理。',
+    miauOnly: true,
+  },
+  {
+    // apihk 线路的 Seedream 5.5(2026-12-01 接入;网关渠道:生产 45 / 测试 40,普通 OpenAI 型渠道)。
+    // 名字照 apihk 官网原样(用户要求),不另起中文名。与上面火山那条 5.5 的差别:审核相对宽松、
+    // **没有图层拆分**(网关的计价表达式对拆分请求直接拒)、参考图上限 10 张、单价已确认
+    // (1K ¥0.14 / 2K ¥0.245 / 每张参考图 +¥0.056,生产逐请求对过账)。
+    id: 'dola-seedream-5-5-261028',
+    label: 'apihk 5.5',
+    fullLabel: 'dola-seedream-5-5-261028',
+    description: 'apihk 线路的 Seedream 5.5 — 审核相对宽松，文生图 / 参考图(≤10 张)，1K/2K 单图，经 Miau 代理。',
     miauOnly: true,
   },
   {

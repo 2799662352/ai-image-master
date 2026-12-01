@@ -12,7 +12,7 @@ import { WAN3_PRIME_UPSTREAM_MODEL_ID, WAN3_UPSTREAM_MODEL_ID } from '../wan3/mo
 
 /**
  * 网关目录里的上游模型 ID。MCP 别名仍是 2.0 / 2.0-fast / 2.0-mini / 2.5 / 2.5-flash(火山方舟),
- * 以及 cn-seedance-*(Roneyun-cn,别名与上游 id 同名)。
+ * 以及 cn-seedance-*(Roneyun-cn)、dreamina-seedance-*(apihk),这两组别名与上游 id 同名。
  *
  * 万相 / 可灵 / 深度捕捉也登记在这里,是为了保住 `Record<VideoModelAlias, string>` 的穷尽性:
  * 正是这个穷尽性在加 wan3 时把「你还没决定这个模型的 id」直接编译报错报了出来。
@@ -32,6 +32,12 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   'cn-seedance-2.0-fast': 'cn-seedance-2.0-fast',
   'cn-seedance-2.0-mini': 'cn-seedance-2.0-mini',
   'cn-seedance-2.5': 'cn-seedance-2.5',
+  // apihk 渠道:同上,别名 = 网关 doubao 插件声明的模型名(= apihk 官网的名字),原样发。
+  'dreamina-seedance-2-0': 'dreamina-seedance-2-0',
+  'dreamina-seedance-2-0-fast': 'dreamina-seedance-2-0-fast',
+  'dreamina-seedance-2-0-mini': 'dreamina-seedance-2-0-mini',
+  'dreamina-seedance-2-5': 'dreamina-seedance-2-5',
+  'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash',
   wan3: WAN3_UPSTREAM_MODEL_ID,
   'wan3-prime': WAN3_PRIME_UPSTREAM_MODEL_ID,
   kling4: KLING_4_UPSTREAM_MODEL_ID,

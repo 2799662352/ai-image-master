@@ -60,6 +60,12 @@ export type VideoModelAlias =
   | 'cn-seedance-2.0-fast'
   | 'cn-seedance-2.0-mini'
   | 'cn-seedance-2.5'
+  // apihk 渠道的 Seedance(经 Miau 网关的 doubao 任务插件)。同上:别名就是网关 / apihk 上的模型名。
+  | 'dreamina-seedance-2-0'
+  | 'dreamina-seedance-2-0-fast'
+  | 'dreamina-seedance-2-0-mini'
+  | 'dreamina-seedance-2-5'
+  | 'dreamina-seedance-2-5-flash'
   | 'wan3'
   | 'wan3-prime'
   | 'kling4'
@@ -95,7 +101,7 @@ export type VideoModelProvider = 'vvdance' | 'miau'
  *
  * `other` 只给不进工作台的模型(深度捕捉)占位,选择器里不会出现。
  */
-export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'wan' | 'kling' | 'other'
+export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'apihk' | 'wan' | 'kling' | 'other'
 
 export interface VideoModelChannelInfo {
   id: VideoModelChannel
@@ -109,6 +115,7 @@ export interface VideoModelChannelInfo {
 export const VIDEO_MODEL_CHANNELS: readonly VideoModelChannelInfo[] = [
   { id: 'volcengine', label: '火山方舟', caption: 'Seedance 官方线路，参考素材可走人像库' },
   { id: 'roneyun-cn', label: 'Roneyun-cn', caption: 'Seedance 的另一条线路，参考素材只发公网链接（不走人像库）' },
+  { id: 'apihk', label: 'apihk', caption: 'Seedance 的 apihk 线路，审核相对宽松，参考素材只发公网链接（不走人像库）' },
   { id: 'wan', label: '阿里万相', caption: '万相 3.0，按秒计费' },
   { id: 'kling', label: '可灵', caption: '可灵 4.0，按秒计费' },
 ]
@@ -590,6 +597,152 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     documentSlot: false,
     publicUrlMediaOnly: true,
     webSearch: true,
+    multiShot: false,
+  },
+  /**
+   * apihk 渠道的 Seedance(`dreamina-seedance-2-0` / `-2-0-fast` / `-2-0-mini` / `-2-5` / `-2-5-flash`),
+   * 经 Miau 网关的 doubao 任务插件(new-api #217 / #220 / #221,网关渠道:生产 44、测试 38)。
+   * 别名就是 apihk 官网上的模型名,原样发。平台余额与自填 Miau Key 两个钱包都能用。
+   *
+   * ## 与另外两条 Seedance 渠道不同的地方
+   *
+   *  - **提交与轮询走插件的方舟原生路由** `/doubao/api/v3/contents/generations/tasks`,不是
+   *    `/v1/video/generations`(网关的统一入口对这几个名字回 503,见 `videoTransport.createSeedanceApihkTransport`);
+   *  - 素材同 Roneyun-cn:`assetRefs: 'public-url'` + `publicUrlMediaOnly: true`(apihk 不认我们的人像库 id);
+   *  - **样片、联网搜索都不开**:插件原样透传 `draft` / `tools`,但 apihk 那一侧收不收没有证据;
+   *  - 能力数字(时长、分辨率、素材上限、edit / extend)照同名火山行抄;分辨率按插件的能力表收窄:
+   *    2.0 到 4k、2.5 到 1080p(两个钱包同一套,没有 `platformResolutions`)、Fast / Mini / Flash 只到 720p。
+   *
+   * ## 实测过的 / 没实测的(2026-12-01)
+   *
+   * 实测:生产网关经插件路由提交 `dreamina-seedance-2-0-mini` / 480p / 4 秒 / 文生 / `generate_audio: false`,
+   * 出片成功,按上游回报的 completion_tokens 结算(40594 × ¥24.5 / 百万);同一请求带音频那次被上游以
+   * 「输出音频疑似版权」拒掉、全额退回。没实测:其余四个模型、参考素材、720p 及以上、智能时长 `-1`、
+   * edit / extend、自填 Key 那个钱包。哪一项被上游拒,只改这里对应的字段。
+   */
+  'dreamina-seedance-2-0': {
+    provider: 'vvdance',
+    channel: 'apihk',
+    assetRefs: 'public-url',
+    draft: false,
+    ratios: SEEDANCE_RATIOS,
+    seedMax: 4_294_967_295,
+    modes: ALL_VIDEO_WORKBENCH_MODES,
+    duration: { min: 4, max: 15 },
+    resolutions: ['480p', '720p', '1080p', '4k'],
+    maxImages: 9,
+    maxVideos: 3,
+    maxAudios: 3,
+    maxMaterialsTotal: 15,
+    taskModes: [],
+    subtitleErase: true,
+    audioOnlyReference: false,
+    sourceVideoTransform: false,
+    defaultRatio: '16:9',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+  },
+  'dreamina-seedance-2-0-fast': {
+    provider: 'vvdance',
+    channel: 'apihk',
+    assetRefs: 'public-url',
+    draft: false,
+    ratios: SEEDANCE_RATIOS,
+    seedMax: 4_294_967_295,
+    modes: ALL_VIDEO_WORKBENCH_MODES,
+    duration: { min: 4, max: 15 },
+    resolutions: ['480p', '720p'],
+    maxImages: 9,
+    maxVideos: 3,
+    maxAudios: 3,
+    maxMaterialsTotal: 15,
+    taskModes: [],
+    subtitleErase: true,
+    audioOnlyReference: false,
+    sourceVideoTransform: false,
+    defaultRatio: '16:9',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+  },
+  'dreamina-seedance-2-0-mini': {
+    provider: 'vvdance',
+    channel: 'apihk',
+    assetRefs: 'public-url',
+    draft: false,
+    ratios: SEEDANCE_RATIOS,
+    seedMax: 4_294_967_295,
+    modes: ALL_VIDEO_WORKBENCH_MODES,
+    duration: { min: 4, max: 15 },
+    resolutions: ['480p', '720p'],
+    maxImages: 9,
+    maxVideos: 3,
+    maxAudios: 3,
+    maxMaterialsTotal: 15,
+    taskModes: [],
+    subtitleErase: false,
+    audioOnlyReference: false,
+    sourceVideoTransform: false,
+    defaultRatio: '16:9',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+  },
+  'dreamina-seedance-2-5': {
+    provider: 'vvdance',
+    channel: 'apihk',
+    assetRefs: 'public-url',
+    draft: false,
+    ratios: SEEDANCE_RATIOS,
+    seedMax: 4_294_967_295,
+    modes: ALL_VIDEO_WORKBENCH_MODES,
+    duration: { min: 4, max: 30 },
+    resolutions: ['480p', '720p', '1080p'],
+    maxImages: 30,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxMaterialsTotal: 50,
+    taskModes: ['edit', 'extend'],
+    subtitleErase: false,
+    audioOnlyReference: true,
+    sourceVideoTransform: false,
+    defaultRatio: '16:9',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+  },
+  'dreamina-seedance-2-5-flash': {
+    provider: 'vvdance',
+    channel: 'apihk',
+    assetRefs: 'public-url',
+    draft: false,
+    ratios: SEEDANCE_RATIOS,
+    seedMax: 4_294_967_295,
+    modes: ALL_VIDEO_WORKBENCH_MODES,
+    duration: { min: 4, max: 30 },
+    resolutions: ['480p', '720p'],
+    maxImages: 10,
+    maxVideos: 5,
+    maxAudios: 5,
+    maxMaterialsTotal: 20,
+    taskModes: ['edit', 'extend'],
+    subtitleErase: false,
+    audioOnlyReference: true,
+    sourceVideoTransform: false,
+    defaultRatio: '16:9',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
     multiShot: false,
   },
   /**

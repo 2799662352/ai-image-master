@@ -28,6 +28,12 @@ export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
   'cn-seedance-2.0': 'Seedance 2.0 满血 · Roneyun-cn',
   'cn-seedance-2.0-fast': 'Seedance 2.0 Fast · Roneyun-cn',
   'cn-seedance-2.0-mini': 'Seedance 2.0 Mini(最省) · Roneyun-cn',
+  // apihk 渠道:叫法就是 apihk 官网上的模型名(用户 2026-12-01:「模型名字和 api 官网保持不变」)。
+  'dreamina-seedance-2-0': 'dreamina-seedance-2-0 · apihk',
+  'dreamina-seedance-2-0-fast': 'dreamina-seedance-2-0-fast · apihk',
+  'dreamina-seedance-2-0-mini': 'dreamina-seedance-2-0-mini · apihk',
+  'dreamina-seedance-2-5': 'dreamina-seedance-2-5 · apihk',
+  'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash · apihk',
   wan3: '万相 3.0',
   'wan3-prime': '万相 3.0 Prime',
   // 可灵走腾讯云 VOD,经 Miau 网关(渠道类型 76):4.0 文生 / 首帧 / 首尾帧,Omni 多参考图 + 参考视频。

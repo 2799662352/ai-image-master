@@ -71,6 +71,11 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'cn-seedance-2.0-mini',
       'cn-seedance-2.5',
       'depth',
+      'dreamina-seedance-2-0',
+      'dreamina-seedance-2-0-fast',
+      'dreamina-seedance-2-0-mini',
+      'dreamina-seedance-2-5',
+      'dreamina-seedance-2-5-flash',
       'kling4',
       'kling4-omni',
       'wan3',
@@ -429,11 +434,15 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
     for (const [cn] of PAIRS) expect(capabilitiesFor(cn).webSearch, cn).toBe(true)
   })
 
-  it('素材策略:走人像库的只有火山方舟,换公网地址的只有 Roneyun-cn,其余都不认 asset://', () => {
+  it('素材策略:走人像库的只有火山方舟,换公网地址的只有 Roneyun-cn 与 apihk,其余都不认 asset://', () => {
     for (const alias of Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]) {
       const caps = capabilitiesFor(alias)
       const expected =
-        caps.channel === 'volcengine' ? 'library' : caps.channel === 'roneyun-cn' ? 'public-url' : 'none'
+        caps.channel === 'volcengine'
+          ? 'library'
+          : caps.channel === 'roneyun-cn' || caps.channel === 'apihk'
+            ? 'public-url'
+            : 'none'
       expect(caps.assetRefs, alias).toBe(expected)
     }
   })
@@ -457,6 +466,112 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
   })
 })
 
+/**
+ * apihk 渠道(`dreamina-seedance-*`)—— Seedance 的第三条线路,经 Miau 网关的 doubao 任务插件(2026-12-01)。
+ *
+ * 用户要求:「模型名字和 api 官网保持不变」「apihk 为一级命名」「审核已经比较宽松」。所以这里钉三件事:
+ *  1. 别名就是 apihk 官网上的名字,五个一个不多一个不少;
+ *  2. 与同名火山行**逐字段相同**,只差 DIFFERING 里列的几项 —— 以后火山那行改了而这行没跟上,这里点名;
+ *  3. 样片 / 联网搜索关着(没有证据 apihk 收),素材只发公网链接。
+ */
+describe('apihk 渠道(dreamina-seedance-*)', () => {
+  const PAIRS = [
+    ['dreamina-seedance-2-0', '2.0'],
+    ['dreamina-seedance-2-0-fast', '2.0-fast'],
+    ['dreamina-seedance-2-0-mini', '2.0-mini'],
+    ['dreamina-seedance-2-5', '2.5'],
+    ['dreamina-seedance-2-5-flash', '2.5-flash'],
+  ] as const
+
+  /**
+   * 两条渠道之间**有意不同**的字段:渠道 / 素材策略 / 只发公网链接 / 样片 / 联网搜索 / 两张分辨率表
+   * (apihk 的分辨率按插件能力表收窄、不分钱包,见下一条)。
+   */
+  const DIFFERING = [
+    'channel',
+    'assetRefs',
+    'publicUrlMediaOnly',
+    'draft',
+    'webSearch',
+    'resolutions',
+    'platformResolutions',
+  ] as const
+  const withoutDiffering = (caps: ReturnType<typeof capabilitiesFor>) => {
+    const copy: Record<string, unknown> = { ...caps }
+    for (const key of DIFFERING) delete copy[key]
+    return copy
+  }
+
+  it('别名就是 apihk 官网上的名字:五个,一个不多一个不少', () => {
+    const apihk = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter(
+      (alias) => capabilitiesFor(alias).channel === 'apihk',
+    )
+    expect(apihk.sort()).toEqual(PAIRS.map(([name]) => name).sort())
+    // 名字里不能混进别的写法(2.0 / cn- / 大写),用户要的是「和官网一字不差」。
+    for (const alias of apihk) expect(alias, alias).toMatch(/^dreamina-seedance-2-[05](-fast|-mini|-flash)?$/)
+  })
+
+  it('逐字段等于火山同名模型,只差渠道 / 素材策略 / 样片 / 联网 / 分辨率表', () => {
+    for (const [name, volc] of PAIRS) {
+      expect(withoutDiffering(capabilitiesFor(name)), `${name} 应与 ${volc} 逐字段相同`).toEqual(
+        withoutDiffering(capabilitiesFor(volc)),
+      )
+      const caps = capabilitiesFor(name)
+      expect([caps.channel, caps.assetRefs, caps.publicUrlMediaOnly], name).toEqual(['apihk', 'public-url', true])
+    }
+  })
+
+  /**
+   * 🧬 变异点:把任一行的 `resolutions` 改动一项、或给 2.5 加回 `platformResolutions`,这条必红。
+   * 分辨率来自网关插件的能力表(2.0 到 4k、2.5 到 1080p、Fast / Mini / Flash 只到 720p);
+   * apihk 不分钱包,所以平台余额与自填 Key 看到同一套(火山 2.5 才有「平台额外多开 1080p / 4k」)。
+   */
+  it('分辨率:按插件能力表,两个钱包同一套', () => {
+    expect(capabilitiesFor('dreamina-seedance-2-0').resolutions).toEqual(['480p', '720p', '1080p', '4k'])
+    expect(capabilitiesFor('dreamina-seedance-2-0-fast').resolutions).toEqual(['480p', '720p'])
+    expect(capabilitiesFor('dreamina-seedance-2-0-mini').resolutions).toEqual(['480p', '720p'])
+    expect(capabilitiesFor('dreamina-seedance-2-5').resolutions).toEqual(['480p', '720p', '1080p'])
+    expect(capabilitiesFor('dreamina-seedance-2-5-flash').resolutions).toEqual(['480p', '720p'])
+    for (const [name] of PAIRS) expect(capabilitiesFor(name).platformResolutions, name).toBeUndefined()
+  })
+
+  it('样片与联网搜索都不开(没有证据 apihk 那一侧收),所以样片入口不会出现在它们身上', () => {
+    for (const [name] of PAIRS) {
+      expect(capabilitiesFor(name).draft, name).toBe(false)
+      expect(capabilitiesFor(name).webSearch, name).toBe(false)
+      expect(supportsSeedanceDraft(name), name).toBe(false)
+    }
+  })
+
+  it('五个都能进工作台,并归到名叫 apihk 的一级', () => {
+    for (const [name] of PAIRS) {
+      expect(WORKBENCH_VIDEO_MODEL_ALIASES, name).toContain(name)
+      expect(videoModelChannelLabel(name), name).toBe('apihk')
+    }
+  })
+
+  it('请求校验跟着能力表走:2.5 的 1080p / 30 秒 / edit 放行,Flash 与 2.0 家族该拦的拦', () => {
+    // 2.5 在 apihk 上 1080p 两个钱包都放行(火山 2.5 的自填 Key 会被拦)
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { resolution: '1080p', billing: 'own-key' })).toEqual([])
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { resolution: '1080p', billing: 'platform' })).toEqual([])
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { resolution: '4k', billing: 'platform' })[0]).toMatch(/4k/)
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { duration: 30, images: 30 })).toEqual([])
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { duration: 31 })[0]).toMatch(/4-30/)
+    expect(validateSeedanceRequest('dreamina-seedance-2-5', { taskMode: 'edit', duration: -1, videos: 1 })).toEqual([])
+    // Flash:只到 720p、素材 10 张
+    expect(validateSeedanceRequest('dreamina-seedance-2-5-flash', { resolution: '1080p' })[0]).toMatch(/1080p/)
+    expect(validateSeedanceRequest('dreamina-seedance-2-5-flash', { images: 11 })[0]).toMatch(/10/)
+    // 2.0 家族:15 秒、9 张、不认 taskMode;只有标准档到 4k
+    expect(validateSeedanceRequest('dreamina-seedance-2-0', { duration: 15, images: 9, resolution: '4k' })).toEqual([])
+    expect(validateSeedanceRequest('dreamina-seedance-2-0', { duration: 16 })[0]).toMatch(/4-15/)
+    expect(validateSeedanceRequest('dreamina-seedance-2-0', { taskMode: 'edit', duration: -1, videos: 1 })[0]).toMatch(
+      /2\.5/,
+    )
+    expect(validateSeedanceRequest('dreamina-seedance-2-0-fast', { resolution: '1080p' })[0]).toMatch(/1080p/)
+    expect(validateSeedanceRequest('dreamina-seedance-2-0-mini', { resolution: '1080p' })[0]).toMatch(/1080p/)
+  })
+})
+
 describe('视频渠道(模型选择器的一级)', () => {
   it('能进工作台的模型都归到了一个有名字的渠道', () => {
     const named = new Set(VIDEO_MODEL_CHANNELS.map((channel) => channel.id))
@@ -465,10 +580,11 @@ describe('视频渠道(模型选择器的一级)', () => {
     }
   })
 
-  it('渠道顺序与名字:火山方舟在前,Roneyun-cn 紧随其后', () => {
+  it('渠道顺序与名字:火山方舟在前,Roneyun-cn、apihk 紧随其后', () => {
     expect(VIDEO_MODEL_CHANNELS.map((channel) => [channel.id, channel.label])).toEqual([
       ['volcengine', '火山方舟'],
       ['roneyun-cn', 'Roneyun-cn'],
+      ['apihk', 'apihk'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
     ])
@@ -481,6 +597,7 @@ describe('视频渠道(模型选择器的一级)', () => {
 
   it('渠道名:列出来的回名字,没列的(深度捕捉)与没给模型回 null', () => {
     expect(videoModelChannelLabel('cn-seedance-2.5')).toBe('Roneyun-cn')
+    expect(videoModelChannelLabel('dreamina-seedance-2-5')).toBe('apihk')
     expect(videoModelChannelLabel('2.0')).toBe('火山方舟')
     expect(videoModelChannelLabel('depth')).toBeNull()
     expect(videoModelChannelLabel(undefined)).toBeNull()
