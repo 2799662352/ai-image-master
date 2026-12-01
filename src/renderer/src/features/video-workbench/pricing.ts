@@ -67,6 +67,26 @@ const PRICE_TABLE: Record<SeedanceModelAlias, TokenPriceEntry> = {
   'cn-seedance-2.5': {
     standard: { noVideo: 10.7, withVideo: 6.4 },
   },
+  // apihk 渠道:按 token 计费,美元口径取 apihk 价目(2026-11-30 用 apihk 账号只读读到)。网关按这份成本
+  // ×7 折人民币结算(`tiered_expr`,生产 / 测试同一份表达式),所以这里同样只是**估算**,以网关扣费为准。
+  // 2.5 有 1080p 档(11.7 / 7.0);2.0 的 4k apihk 只写了 4 / 2.4,疑似配错,网关按 1080p 价收,这里不出价。
+  'dreamina-seedance-2-0': {
+    standard: { noVideo: 7.0, withVideo: 4.3 },
+    fhd: { noVideo: 7.7, withVideo: 4.7 },
+  },
+  'dreamina-seedance-2-0-fast': {
+    standard: { noVideo: 5.6, withVideo: 3.3 },
+  },
+  'dreamina-seedance-2-0-mini': {
+    standard: { noVideo: 3.5, withVideo: 2.1 },
+  },
+  'dreamina-seedance-2-5': {
+    standard: { noVideo: 10.7, withVideo: 6.4 },
+    fhd: { noVideo: 11.7, withVideo: 7.0 },
+  },
+  'dreamina-seedance-2-5-flash': {
+    standard: { noVideo: 7.0, withVideo: 4.3 },
+  },
   // 按秒计费，走 CNY_PER_SECOND 那条路，不在这张表里出价。
   wan3: NOT_TOKEN_BILLED,
   'wan3-prime': NOT_TOKEN_BILLED,

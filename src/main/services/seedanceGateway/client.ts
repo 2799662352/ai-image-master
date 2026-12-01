@@ -20,7 +20,7 @@ import {
   videoRequestTimeoutMs,
   type VideoRequestPhase,
 } from '../videoRequestTimeouts'
-import type { SeedanceGatewayCreateTaskBody } from './request'
+import type { SeedanceGatewayClientBody } from './request'
 import { parseSeedanceGatewayTaskResult, type SeedanceGatewayTaskResult } from './response'
 
 /** 与 wan3 逐字相同 —— 网关的 OpenAI 兼容视频端点只有这一个。 */
@@ -41,6 +41,17 @@ export const SEEDANCE_GATEWAY_CREATE_PATH = '/video/generations'
  */
 export const SEEDANCE_GATEWAY_QUERY_PATH = '/videos'
 
+/**
+ * apihk 渠道的提交 / 轮询路径(相对网关**根地址**,不带 `/v1`):网关 doubao 任务插件的方舟原生路由,
+ * `POST …/tasks` 提交、`GET …/tasks/{id}` 轮询。
+ *
+ * 为什么不走 `/v1/video/generations`:插件渠道(new-api 类型 66)不参与统一入口的选路,统一入口对
+ * `dreamina-seedance-*` 回 503「No available channel」(2026-12-01 生产实测)。这条路由的鉴权、选路、
+ * 预扣与结算链路与统一入口相同(`TokenAuth → Distribute → RelayTask`),归属头同样生效。
+ * 轮询也必须走这里:`GET /v1/videos/{id}` 对插件任务不回成片地址(同日只读实测)。
+ */
+export const SEEDANCE_APIHK_TASKS_PATH = '/doubao/api/v3/contents/generations/tasks'
+
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>
 
 export interface SeedanceGatewayClient {
@@ -53,7 +64,7 @@ export interface SeedanceGatewayClient {
    * 行为与此前逐字节相同。
    */
   createTask: (
-    body: SeedanceGatewayCreateTaskBody,
+    body: SeedanceGatewayClientBody,
     apiKey: string,
     auth?: Record<string, string>,
   ) => Promise<{ id: string }>
@@ -67,6 +78,11 @@ export interface SeedanceGatewayClient {
 export interface SeedanceGatewayClientOptions {
   fetchImpl: FetchLike
   baseUrl?: string
+  /**
+   * 缺省 {@link SEEDANCE_GATEWAY_CREATE_PATH}。apihk 渠道改走网关 doubao 插件的方舟原生路由
+   * (见 `SEEDANCE_APIHK_TASKS_PATH`),提交与轮询同一段路径。
+   */
+  createPath?: string
   /** 见 {@link SEEDANCE_GATEWAY_QUERY_PATH}。烟测用它试另一条路径。 */
   queryPath?: string
   /**
@@ -218,6 +234,7 @@ export function createSeedanceGatewayClient(
   options: SeedanceGatewayClientOptions,
 ): SeedanceGatewayClient {
   const baseUrl = (options.baseUrl ?? MIAU_BASE_URL).replace(/\/+$/, '')
+  const createPath = options.createPath ?? SEEDANCE_GATEWAY_CREATE_PATH
   const queryPath = options.queryPath ?? SEEDANCE_GATEWAY_QUERY_PATH
   const { fetchImpl } = options
   const authHeaders =
@@ -234,7 +251,7 @@ export function createSeedanceGatewayClient(
       return retrySubmit(async () => {
         const json = await request(
           fetchImpl,
-          `${baseUrl}${SEEDANCE_GATEWAY_CREATE_PATH}`,
+          `${baseUrl}${createPath}`,
           { method: 'POST', body: JSON.stringify(body) },
           auth ?? authHeaders(key),
           'create',

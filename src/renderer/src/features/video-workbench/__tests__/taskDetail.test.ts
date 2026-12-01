@@ -68,6 +68,28 @@ describe('标识区', () => {
     }
   })
 
+  /**
+   * apihk 的上游任务号是 apihk 签的,拿去火山对账对不上。
+   * 🧬 变异点:去掉 `upstreamVendor` 里 apihk 那一行,这条必红(会落回「火山引擎 · Ark」)。
+   */
+  it('apihk 卡的上游供应商标成 apihk,不是火山', () => {
+    for (const model of [
+      'dreamina-seedance-2-0',
+      'dreamina-seedance-2-0-fast',
+      'dreamina-seedance-2-0-mini',
+      'dreamina-seedance-2-5',
+      'dreamina-seedance-2-5-flash',
+    ] as const) {
+      const d = buildTaskDetail(
+        card({ model, status: 'running', taskId: 'cgt-apihk', upstreamTaskId: 'cgt-apihk', billing: 'platform' }),
+        { index: 0 },
+      )
+      const hint = field(d, 'upstreamTaskId').hint ?? ''
+      expect(hint, model).toMatch(/apihk/)
+      expect(hint, model).not.toMatch(/火山/)
+    }
+  })
+
   it('直连(自填 Key)没有另一跳:上游任务 ID 行直接给任务 ID,并说明原因', () => {
     const d = buildTaskDetail(card({ status: 'succeeded', taskId: 'cgt-direct-1', billing: 'own-key' }), { index: 0 })
     expect(field(d, 'taskId').label).toMatch(/直连/)
@@ -129,7 +151,7 @@ describe('火山任务 ID(providerTaskId)', () => {
    * 🧬 变异点:把 `hasProviderLayer` 改成恒真,火山 / 万相 / 可灵的卡就会凭空多一行「渠道尚未回传」。
    */
   it('没有火山那一层的渠道(火山直出 / 万相 / 可灵)不多这一行', () => {
-    for (const model of ['2.5', '2.0', 'wan3', 'kling4'] as const) {
+    for (const model of ['2.5', '2.0', 'wan3', 'kling4', 'dreamina-seedance-2-5'] as const) {
       const d = buildTaskDetail(card({ model, status: 'running', taskId: 'task_x', upstreamTaskId: 'up-1', billing: 'platform' }), { index: 0 })
       expect(idKeys(d), model).not.toContain('providerTaskId')
     }

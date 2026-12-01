@@ -65,6 +65,21 @@ describe('摆放表守卫', () => {
     expect(ids(layout.featured)).not.toContain('doubao-seedream-5-5-261028')
   })
 
+  it('apihk 线路的 5.5 单开「apihk」系列、在「更多」里,系列紧跟火山豆包(2026-12-01 接入)', () => {
+    const id = 'dola-seedream-5-5-261028'
+    const placement = resolveChannelPlacement(id)
+    expect(placement.tier).toBe('more')
+    expect(placement.group).toBe('apihk')
+    // 不与火山那条混在一个系列里(用户要求 apihk 单独一级)
+    expect(placement.group).not.toBe(resolveChannelPlacement('doubao-seedream-5-5-261028').group)
+    expect(SERIES_ORDER.indexOf('apihk')).toBe(SERIES_ORDER.indexOf('火山豆包') + 1)
+    // 说明里讲清它为什么值得选;价格是对过账的,给量级
+    expect(placement.hint).toMatch(/审核相对宽松/)
+    expect(placement.priceHint).toBe('≈¥0.14/张起')
+    const layout = arrangeChannelMenu(placeImageChannels())
+    expect(ids(layout.featured)).not.toContain(id)
+  })
+
   it('默认渠道在常用里(2026-11-06 起是腾讯 GPT Image 2.6 Sunburst,产品要求)', () => {
     expect(DEFAULT_IMAGE_CHANNEL_ID).toBe('custom-model-og-v2.6-s')
     expect(resolveChannelPlacement(DEFAULT_IMAGE_CHANNEL_ID).tier).toBe('featured')
@@ -232,6 +247,7 @@ describe('arrangeChannelMenu', () => {
       'GPT Image 系列',
       'Gemini 系列',
       '火山豆包',
+      'apihk',
       '阿里百炼',
       '风格化',
     ])

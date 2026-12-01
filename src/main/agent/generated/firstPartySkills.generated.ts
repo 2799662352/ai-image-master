@@ -252,13 +252,13 @@ catimation-brainstorm 用 \`ask_user\` 弹一张选项卡定向,别自己猜。
    A \`✅ DONE\` return means the image is ALREADY rendered in the chat.
    - **第一步永远是交付**:先用一句话向用户确认(图已出 + 保存路径),**再**做任何
      自检。用户看不到工具调用——先闷头质检再回话,在用户眼里就是「卡死」。
-   - **看图上限**(上下文保护,与工具 banner 一致):主 agent 直接 \`view_image\` 最多
+   - **看图上限**:主 agent 直接 \`view_image\` 最多
      **5 张**——再多会注入数 MB base64 直接撑爆线程。快速模式若
      画面简单、无人物,可以只核对 DONE banner 不看图。
    - **超过 5 张别放弃看,改走 catimation-subagents**:并发调 \`understand_document\`
      (它就是看图那条路,走 qwen 返回**文本**,图不进主上下文),结论落成
      \`<图名>.vision.json\` / \`.md\` 旁挂在图旁边,下次直接读文本不重看。组图/系列这样
-     能张张都看,而不是「看代表性几张然后猜其余」——那是拿信息换预算。看完还要接着
+     能张张都看,而不是「看代表性几张然后猜其余」。看完还要接着
      改提示词重生成时才升级到子代理。
    然后过一遍**四项验收清单**:
    - **① 符合用户要求**:主体 / 数量 / 画幅比例 / 文字内容 / 明确指定的元素是否都对上;
@@ -274,9 +274,9 @@ catimation-brainstorm 用 \`ask_user\` 弹一张选项卡定向,别自己猜。
    - 若任一项不达标:**先告诉用户**哪里不对、准备怎么改,再**带改进后的提示词重生成**
      (保留可用部分时把上一版回传为 \`referenceImages\` 做图生图),再复检。最多迭代
      2–3 次即收敛——别在边角小瑕疵上死磕,每次重生成都花钱。
-   - You still do NOT need \`query_history\` to find an image you just generated,
-     and do NOT shell out (\`dir\`/\`ls\`/\`where\`/\`find\`/\`Get-ChildItem\`) to hunt for
-     the file — the path is already in the return; \`view_image\` that path directly.
+   - No need for \`query_history\` or shell lookups to find an image you just generated
+     (\`dir\`/\`ls\`/\`Get-ChildItem\`) —
+     the path is already in the return; \`view_image\` it directly.
 
 ## Choosing a model (user's composer picker is the default; you may override)
 
@@ -310,7 +310,8 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
   参考图,这是它的强项), OR when the user wants **图层分离**(缺省用它,
   见「图层分离」一节). 注意:普通出图仅单图(\`count\` 无效)、分辨率只有 1K/2K
   (无 4K)、无 quality 轴;要 4K 或组图时换别的渠道。**\`doubao-seedream-5-5-261028\`
-  (Seedream 5.5)** 只在用户点名 5.5 时用,限制同上,也能图层分离,参考图上限没验证过。
+  (Seedream 5.5)** 只在用户点名 5.5(没点名 apihk 就用这条)时用,限制同上,也能图层分离,参考图上限没验证过。
+- **\`dola-seedream-5-5-261028\` (apihk 线路的 Seedream 5.5)** — 用户点名 apihk / dola;别的线路反复被审核拒时**先问**再换。审核相对宽松。单图、1K/2K、参考图 ≤10 张(超了被拒)、**无图层分离**。
 - **\`custom-imagemodel-gt\` (腾讯 image2)** — pick when the user says 腾讯 / tencent /
   image2 腾讯. 快(~30s),网关已关水印。
 - **\`custom-model-og-v2\` (腾讯 image2 fast)** — pick when the user says 便宜 / 快 /
@@ -338,16 +339,14 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
 ### 站点要求(已自动处理 — 无需手动切站点)
 
 六条腾讯渠道(\`custom-imagemodel-gt\` / \`custom-model-og-v2\` / \`custom-model-og-v2.5-f\` /
-\`custom-model-og-v2.5-s\` / \`custom-model-og-v2.6-f\` / \`custom-model-og-v2.6-s\`)、\`wan2.7-image-pro\`(阿里万相 2.7 pro)、\`qwen-image-3.0-pro\`
-(通义千问 Image 3.0 Pro)、\`youchuan-v8.2\` / \`youchuan-v8.2-turbo\`(悠船)和
-\`doubao-seedream-5-0-pro-260628\` / \`-5-5-261028\`(Seedream 5.0 Pro / 5.5)和四条 NovelAI
-**都只经 Miau API 代理提供**。
-出图时应用会**自动把这些渠道的请求固定走 Miau API 站点**(无论用户当前在「API 设置」
-里选了哪个站点),所以你**不需要**让用户手动切站点——直接调用即可。
+\`custom-model-og-v2.5-s\` / \`custom-model-og-v2.6-f\` / \`custom-model-og-v2.6-s\`)、\`wan2.7-image-pro\`、\`qwen-image-3.0-pro\`、
+\`youchuan-v8.2\` / \`youchuan-v8.2-turbo\`、\`doubao-seedream-5-0-pro-260628\` / \`-5-5-261028\`、
+\`dola-seedream-5-5-261028\` 和四条 NovelAI **都只经 Miau API 代理提供**。
+出图时应用会**自动把这些渠道固定走 Miau API 站点**(不论用户在「API 设置」里选了哪个),
+你**不需要**让用户手动切站点——直接调用即可。
 
-- 唯一前提:Miau API 站点已配置 API Key。若没配,工具会返回清晰错误
-  「未配置『Miau API』站点的 API Key …」——这时再提醒用户到「API 设置」为 Miau API
-  站点填入 Key 即可。
+- 唯一前提:Miau API 站点已配置 API Key。没配时工具会报「未配置『Miau API』站点的 API Key …」,
+  这时再提醒用户到「API 设置」填入即可。
 - 其余渠道(官转 2.5/2.6 / -all / vip / gpt-image-2 / Nano2 / Nano2.1)跟随当前站点(不钉 Miau):
   选 Miau 可走平台额度,选 apiyi 走 Key。
 
@@ -512,18 +511,17 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 
 > **底座三个同级,但按 model 只载一个。** \`sd2-pe\`、\`sd25-pe\` 与 \`wan3-cinematic-30s\`
 > 在路由表里平起平坐,「同级」说的是地位,不是要同时塞进上下文 —— 每个视频任务都
-> 全量读一遍是纯浪费,而且套模板本来就只能套一套。
+> 全量读一遍是纯浪费。
 >
-> - model 是 \`2.5\`(**默认**,模型未知时也按它)、\`2.5-flash\` 或 \`cn-seedance-2.5\` → 载 \`sd25-pe\`
-> - model 明确是 2.0 家族(\`2.0\` / \`2.0-fast\` / \`2.0-mini\` 及其 \`cn-seedance-2.0*\`)→ 载 \`sd2-pe\`
+> - model 是 \`2.5\`(**默认**,模型未知时也按它)、\`2.5-flash\`、\`cn-seedance-2.5\`、\`dreamina-seedance-2-5(-flash)\` → 载 \`sd25-pe\`
+> - model 明确是 2.0 家族(\`2.0\` / \`2.0-fast\` / \`2.0-mini\` 及其 \`cn-seedance-2.0*\` / \`dreamina-seedance-2-0*\`)→ 载 \`sd2-pe\`
 > - model 是 \`wan3\`(万相 3.0)→ 载 \`wan3-cinematic-30s\`
 > - model 是 \`kling4\` / \`kling4-omni\`(可灵 4.0)→ **没有专属底座,三个都不载**:直接写自然语言提示词,
 >   覆盖主体 / 动作 / 镜头 / 光线 / 声音;复杂或多镜才按路径 B 载 cinematic-prompt-format。
 >   别套 Seedance 的八大要素公式和万相的六段时间轴 —— 那是别家的语法。
 >
-> 之所以默认 2.5:它是 \`taskMode\` 编辑 / 延长、30 秒时长、50 份素材和样片的全能档
-> (\`2.5-flash\` 同样能编辑 / 延长、30 秒,但只到 720p、没有样片、素材 10/5/5)。
-> **Roneyun-cn 渠道(\`cn-seedance-2.0\` / \`-2.0-fast\` / \`-2.0-mini\` / \`-2.5\`)是同名模型的第二条线路**:规格与底座跟同名模型;唯一差别是只收公网链接(\`asset://\` 提交前自动换回公网地址,换不出来整单拦下);样片只有 \`cn-seedance-2.5\` 有(同 \`2.5\`)。**用户点名 Roneyun-cn / cn 渠道才传 \`cn-seedance-*\`,别替用户换渠道。** cn-2.0 的 1080p、cn-2.5 的编辑 / 延长、cn 样片→成片整链没实测过,别打包票。
+> 之所以默认 2.5:它是 \`taskMode\` 编辑 / 延长、30 秒时长、50 份素材和样片的全能档。
+> **同名模型还有两条线路**:Roneyun-cn(\`cn-seedance-2.0\` / \`-2.0-fast\` / \`-2.0-mini\` / \`-2.5\`)与 apihk(\`dreamina-seedance-2-0\` / \`-2-0-fast\` / \`-2-0-mini\` / \`-2-5\` / \`-2-5-flash\`)。规格与底座跟同名模型;只收公网链接(\`asset://\` 会换回公网地址,换不出来整单拦下);样片只有 \`2.5\` 与 \`cn-seedance-2.5\` 有(apihk 无样片、无联网),\`dreamina-seedance-2-5\` 可到 1080p。apihk 审核相对宽松:**用户点名才传对应名字;同一提示词在别的线路反复被审核拦下时可建议 apihk,先问,别替用户换线路。** cn-2.0 的 1080p、cn-2.5 的编辑 / 延长、cn 样片→成片整链没实测过;apihk 只在网关侧实测过 \`dreamina-seedance-2-0-mini\` 文生视频,别打包票。
 >
 > 只在真要写 2.0 的八大要素公式时才去读那一份。三个都不占技法名额。
 >
@@ -532,8 +530,7 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 >
 > 下文凡写 \`sd2-pe\` 的**纪律**(素材绑定语法、多镜拆卡、资产门、一镜一运镜)在另外
 > 两个底座上一字不改地成立,换底座不换纪律。八大要素、12 项内容、五大必备块讲的是
-> **提示词该覆盖哪些内容**,同样与模型无关 —— 底座之间不同的是语法与排版,不是
-> 要不要写清主体、镜头、光线、音效。
+> **提示词该覆盖哪些内容**,同样与模型无关(底座之间只差语法与排版)。
 
 路径 A 仅限简单、单镜的轻量连续任务,可由底座独立完成;复杂、多镜、混合媒介或
 需要展开导演/作品参考任一命中即进入路径 B,并加载结构叶子
@@ -544,8 +541,7 @@ cinematic-prompt-format。路径 B 条件优先于生成/编辑/延长/组合等
 > 模型参数,只有 12 项内容清单、真人/2D/3D 媒介 profile 与语言纪律,换哪个上游都成立。
 >
 > ⚠️ 真正**不通用**的是写死了模型数字的那些:\`seedance-video-craft\` 里的
-> 「4–15s」「9 图/3 视频/3 音频」「1080p 仅满血 2.0」「21:9」对万相全是错的
-> (万相是 2–30s、10/5/5、没有 21:9)。判据是**有没有写死模型数字**,不是名字带不带
+> 「4–15s」「9 图/3 视频/3 音频」「1080p 仅满血 2.0」「21:9」对万相全是错的。判据是**有没有写死模型数字**,不是名字带不带
 > seedance。与模型无关的技法(表演、光位、连续性、物理、负向控制)两边通用,
 > 照常按症状挑。
 
@@ -812,7 +808,7 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 \`a
 3. Call \`generate_video\`:\`prompt\`(必填)、\`model\`(**显式传,且与你载的底座一致**:
    STEP 0 默认 \`2.5\` → 传 \`"2.5"\`;要 1080p / 4k 或用户点名满血画质 → \`"2.0"\` 并改载 \`sd2-pe\`;
    用户明确要快/便宜才 \`"2.0-fast"\`;用户点名 Flash、或要 2.5 的编辑 / 延长而不需要 1080p /
-   样片又想省钱,才 \`"2.5-flash"\`(**别给它 1080p 或 draft**,素材 10/5/5);用户点名 Roneyun-cn 才传对应的 \`cn-seedance-*\`(**样片只给 \`cn-seedance-2.5\`**)。**别省略** —— 工具不传 model 时落到 \`2.0\`,一条按 2.5
+   样片又想省钱,才 \`"2.5-flash"\`(**别给它 1080p 或 draft**);用户点名 Roneyun-cn / apihk 才传 \`cn-seedance-*\` / \`dreamina-seedance-*\`(**样片只给 \`cn-seedance-2.5\`**)。**别省略** —— 工具不传 model 时落到 \`2.0\`,一条按 2.5
    模板写的提示词就会被送去 2.0 渲染)、\`resolution\` / \`ratio\` / \`duration\`、
    \`referenceImages\`(**用户给过的图必须传**;支持 \`asset://assetId\`)、
    \`referenceVideos\` / \`referenceAudios\`(上限按 model,见「模式与素材规则」)、或显式要求时的
@@ -1807,9 +1803,11 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 \`director-orchestrator\` 负责,**镜头表怎么切、几镜、每镜多长由 \`shotlist-builder\`
 负责** —— 本 skill 不重复它们,只在该交接的地方点名。
 
-> **底座按卡片的 \`model\` 选一个**(入口已经定过,这里只是提醒):\`2.5\` / \`2.5-flash\` / \`cn-seedance-2.5\` → sd25-pe;
-> 2.0 家族(含 \`cn-seedance-2.0\` / \`-2.0-fast\` / \`-2.0-mini\`)→ \`sd2-pe\`;\`wan3\`(万相 3.0)→ wan3-cinematic-30s;\`kling4\` / \`kling4-omni\`
+> **底座按卡片的 \`model\` 选一个**(入口已经定过,这里只是提醒):\`2.5\` / \`2.5-flash\` / \`cn-seedance-2.5\` / \`dreamina-seedance-2-5(-flash)\` → sd25-pe;
+> 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\`(万相 3.0)→ wan3-cinematic-30s;\`kling4\` / \`kling4-omni\`
 > (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
+>
+> **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无样片、无联网,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
 > (素材绑定、多镜拆卡、资产门、摘要、跨卡锚点)与模型无关,三个底座上都成立。
@@ -1908,7 +1906,7 @@ digraph when_to_use {
 ## 一张卡 = 一次生成 = 一个连续节拍
 
 **一张卡是一次上游调用,出一段几秒到几十秒的片子。** 具体区间**按 model 来**,别写死:
-2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 \`cn-seedance-*\` 跟同名模型)、万相 3.0 是 2–30s(它还支持 \`-1\` 智能时长,由模型自己
+2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 \`cn-seedance-*\`、apihk 的 \`dreamina-seedance-*\` 跟同名模型)、万相 3.0 是 2–30s(它还支持 \`-1\` 智能时长,由模型自己
 定长度)、可灵 3–30s(**没有智能时长**,\`-1\` 会被拒)。拿不准就读能力表,别按记忆填 —— 填超了要等一次网络往返才被上游拒。
 
 这一段里可以只有一个镜头,也可以是一小段镜头流程 —— 那正是 \`sd2-pe\` 路径 B 的
@@ -2071,7 +2069,7 @@ handoff 表这类导演级制片包时,走 create-storyboard 出包再回到「�
 | --- | --- |
 | 改提示词里几个词 | \`video_workbench_patch_prompt\`(给旧片段和新片段,不用重发整段) |
 | 一张卡多个字段 / 整段重写提示词 | \`video_workbench_update_task\` |
-| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | \`video_workbench_set_spec\`(样片 = \`draft: true\`,仅 \`2.5\` / \`cn-seedance-2.5\` + 平台余额;\`2.5-flash\` 与其它 \`cn-seedance-*\` 没有样片,别给它们开) |
+| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | \`video_workbench_set_spec\`(样片 = \`draft: true\`,仅 \`2.5\` / \`cn-seedance-2.5\` + 平台余额;\`2.5-flash\`、其它 \`cn-seedance-*\` 与 \`dreamina-seedance-*\` 没有样片,别给它们开) |
 | 样片满意了要 1080p 成片 | \`video_workbench_finalize_draft\`(\`status\` 里 \`draftRun: true\` 的卡;沿用样片一切,7 天内有效,成片是同卡新版本) |
 | 整页重排 | \`video_workbench_reorder\`(一次给出该页完整 id 顺序) |
 | 挪一张卡的位置 | \`video_workbench_move_task\`(**不要并发调**,重排没有交换律) |

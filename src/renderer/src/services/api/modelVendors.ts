@@ -6,11 +6,15 @@
  *
  * 厂商名照 apiyi 生图页(imagen.apiyi.com)的写法用英文品牌名(Google / OpenAI /
  * Seedream / Flux),国产两家用中文(腾讯 / 阿里)—— 用户认的是这几个字,不走 i18n。
- * `order` 跟随 `MODEL_DISPLAY_ORDER` 的精神:Seedream 最上,其次腾讯、Google、阿里、
+ * `order` 跟随 `MODEL_DISPLAY_ORDER` 的精神:Seedream 最上,其次 apihk、腾讯、Google、阿里、
  * Midjourney、OpenAI、Flux;没标厂商的模型落到「其他」组最后。
+ *
+ * `apihk` 是**线路**不是厂商(上游聚合站 apihk,模型是 Seedream 5.5):用户 2026-12-01 要求它
+ * 单开一级、叫 apihk,里面的模型沿用 apihk 官网上的名字。与腾讯组同一个道理 —— 用户按
+ * 「走哪条线」选,不是按上游模型是谁家的。
  */
 
-export type ModelVendor = 'bytedance' | 'tencent' | 'google' | 'alibaba' | 'midjourney' | 'novelai' | 'openai' | 'bfl'
+export type ModelVendor = 'bytedance' | 'apihk' | 'tencent' | 'google' | 'alibaba' | 'midjourney' | 'novelai' | 'openai' | 'bfl'
 
 export interface ModelVendorMeta {
   name: string
@@ -21,15 +25,17 @@ const OTHER_VENDOR_KEY = 'other'
 
 export const MODEL_VENDORS: Record<ModelVendor | typeof OTHER_VENDOR_KEY, ModelVendorMeta> = {
   bytedance: { name: 'Seedream', order: 1 },
-  tencent: { name: '腾讯', order: 2 },
-  google: { name: 'Google', order: 3 },
-  alibaba: { name: '阿里', order: 4 },
+  // 紧跟 Seedream:里面是同一个模型家族的另一条线路。
+  apihk: { name: 'apihk', order: 2 },
+  tencent: { name: '腾讯', order: 3 },
+  google: { name: 'Google', order: 4 },
+  alibaba: { name: '阿里', order: 5 },
   // 悠船是 Midjourney 的官方合作伙伴:用户认的是 Midjourney 这个名字,不是「悠船」。
-  midjourney: { name: 'Midjourney', order: 5 },
+  midjourney: { name: 'Midjourney', order: 6 },
   // NovelAI 经 TTAPI 聚合接入,用户认的是 NovelAI 这个名字。紧跟 Midjourney:两家都是「风格化」出图。
-  novelai: { name: 'NovelAI', order: 6 },
-  openai: { name: 'OpenAI', order: 7 },
-  bfl: { name: 'Flux', order: 8 },
+  novelai: { name: 'NovelAI', order: 7 },
+  openai: { name: 'OpenAI', order: 8 },
+  bfl: { name: 'Flux', order: 9 },
   other: { name: '其他', order: 99 },
 }
 

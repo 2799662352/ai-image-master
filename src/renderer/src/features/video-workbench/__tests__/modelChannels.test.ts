@@ -22,16 +22,24 @@ import {
 describe('groupModelsByChannel', () => {
   const groups = groupModelsByChannel(WORKBENCH_VIDEO_MODEL_ALIASES)
 
-  it('渠道顺序:火山方舟 → Roneyun-cn → 阿里万相 → 可灵,组内顺序就是能力表键序', () => {
+  it('渠道顺序:火山方舟 → Roneyun-cn → apihk → 阿里万相 → 可灵,组内顺序就是能力表键序', () => {
     expect(groups.map((g) => [g.id, g.label])).toEqual([
       ['volcengine', '火山方舟'],
       ['roneyun-cn', 'Roneyun-cn'],
+      ['apihk', 'apihk'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
     ])
     expect(groups.map((g) => g.models)).toEqual([
       ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.5-flash'],
       ['cn-seedance-2.0', 'cn-seedance-2.0-fast', 'cn-seedance-2.0-mini', 'cn-seedance-2.5'],
+      [
+        'dreamina-seedance-2-0',
+        'dreamina-seedance-2-0-fast',
+        'dreamina-seedance-2-0-mini',
+        'dreamina-seedance-2-5',
+        'dreamina-seedance-2-5-flash',
+      ],
       ['wan3', 'wan3-prime'],
       ['kling4', 'kling4-omni'],
     ])
@@ -65,6 +73,9 @@ describe('groupModelsByChannel', () => {
       expect(g.caption.length, g.id).toBeGreaterThan(0)
     }
     expect(groups.find((g) => g.id === 'roneyun-cn')?.caption).toMatch(/公网链接/)
+    expect(groups.find((g) => g.id === 'apihk')?.caption).toMatch(/公网链接/)
+    // 用户要的是「审核相对宽松」写在渠道说明里,选的人看得到
+    expect(groups.find((g) => g.id === 'apihk')?.caption).toMatch(/审核相对宽松/)
   })
 })
 
@@ -74,6 +85,7 @@ describe('channelGroupOf', () => {
   it('当前模型在哪一栏就回哪一栏', () => {
     expect(channelGroupOf(groups, '2.5')?.id).toBe('volcengine')
     expect(channelGroupOf(groups, 'cn-seedance-2.5')?.id).toBe('roneyun-cn')
+    expect(channelGroupOf(groups, 'dreamina-seedance-2-5')?.id).toBe('apihk')
     expect(channelGroupOf(groups, 'kling4-omni')?.id).toBe('kling')
   })
 
@@ -105,6 +117,24 @@ describe('叫法', () => {
     expect(modelLabel('cn-seedance-2.5')).toBe('Seedance 2.5 · Roneyun-cn')
     const labels = ALL_VIDEO_MODEL_ALIASES.map((alias) => modelLabel(alias))
     expect(new Set(labels).size).toBe(labels.length)
+  })
+
+  /**
+   * 用户要求「模型名字和 api 官网保持不变」:apihk 的叫法就是官网上的名字,后面只加渠道名。
+   * 🧬 变异点:把任一 dreamina 叫法改成中文名(如「Seedance 2.5」),这条必红 —— 也会和火山的叫法重名。
+   */
+  it('apihk 的叫法 = apihk 官网上的名字 + 渠道名,与火山 / Roneyun-cn 的叫法互不重复', () => {
+    for (const alias of [
+      'dreamina-seedance-2-0',
+      'dreamina-seedance-2-0-fast',
+      'dreamina-seedance-2-0-mini',
+      'dreamina-seedance-2-5',
+      'dreamina-seedance-2-5-flash',
+    ] as const) {
+      expect(modelLabel(alias), alias).toBe(`${alias} · apihk`)
+      // 右栏去掉结尾渠道名后,剩下的正是官网上的名字
+      expect(modelNameInChannel(alias), alias).toBe(alias)
+    }
   })
 
   it('认不出的别名原样显示别名,不显示成空白', () => {
@@ -148,6 +178,27 @@ describe('modelHint(每个模型下面那一行小字,读能力表)', () => {
 
   it('Roneyun-cn 的 2.0 三档:不写「样片」(上游不收)', () => {
     for (const m of ['cn-seedance-2.0', 'cn-seedance-2.0-fast', 'cn-seedance-2.0-mini'] as const) {
+      expect(modelHint(m, 'platform'), m).not.toContain('样片')
+    }
+  })
+
+  /**
+   * apihk 的 2.5 能到 1080p、两个钱包同一套(火山 2.5 自填 Key 只到 720p、平台余额到 4k);
+   * 没有样片,所以说明里不写「样片」。
+   */
+  it('apihk:2.5 最高 1080p 两个钱包相同,且都不写「样片」', () => {
+    const platform = modelHint('dreamina-seedance-2-5', 'platform')
+    expect(platform).toBe('4–30 秒 · 最高 1080p · 参考 30 图 / 10 视频 / 10 音频 · 可编辑 / 延长')
+    expect(modelHint('dreamina-seedance-2-5', 'own-key')).toBe(platform)
+    expect(modelHint('dreamina-seedance-2-0', 'own-key')).toContain('最高 4k')
+    expect(modelHint('dreamina-seedance-2-5-flash', 'platform')).toContain('最高 720p')
+    for (const m of [
+      'dreamina-seedance-2-0',
+      'dreamina-seedance-2-0-fast',
+      'dreamina-seedance-2-0-mini',
+      'dreamina-seedance-2-5',
+      'dreamina-seedance-2-5-flash',
+    ] as const) {
       expect(modelHint(m, 'platform'), m).not.toContain('样片')
     }
   })

@@ -30,7 +30,7 @@ describe('ImageChannelPanel · 分区与停靠', () => {
   it('分区栏:常用 / 备用渠道 / 全部模型下的各系列(没用过时没有「最近使用」)', () => {
     renderPanel('custom-imagemodel-gt')
     const names = screen.getAllByRole('tab').map((t) => t.querySelector('.icp-tab__name')?.textContent)
-    expect(names).toEqual(['常用', '备用渠道', 'GPT Image 系列', 'Gemini 系列', '火山豆包', '阿里百炼', '风格化'])
+    expect(names).toEqual(['常用', '备用渠道', 'GPT Image 系列', 'Gemini 系列', '火山豆包', 'apihk', '阿里百炼', '风格化'])
     expect(screen.getByText('全部模型')).toBeTruthy()
   })
 
@@ -59,6 +59,10 @@ describe('ImageChannelPanel · 分区与停靠', () => {
 
     fireEvent.click(tab(/^火山豆包/))
     expect(visibleIds()).toEqual(['doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-5-261028'])
+
+    // apihk 是单独一个系列,里面只有它那条线路的模型
+    fireEvent.click(tab(/^apihk/))
+    expect(visibleIds()).toEqual(['dola-seedream-5-5-261028'])
 
     fireEvent.click(tab(/^阿里百炼/))
     expect(visibleIds()).toEqual(['wan2.7-image-pro', 'qwen-image-3.0-pro'])

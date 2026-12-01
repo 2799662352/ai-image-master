@@ -232,13 +232,13 @@ catimation-brainstorm 用 `ask_user` 弹一张选项卡定向,别自己猜。
    A `✅ DONE` return means the image is ALREADY rendered in the chat.
    - **第一步永远是交付**:先用一句话向用户确认(图已出 + 保存路径),**再**做任何
      自检。用户看不到工具调用——先闷头质检再回话,在用户眼里就是「卡死」。
-   - **看图上限**(上下文保护,与工具 banner 一致):主 agent 直接 `view_image` 最多
+   - **看图上限**:主 agent 直接 `view_image` 最多
      **5 张**——再多会注入数 MB base64 直接撑爆线程。快速模式若
      画面简单、无人物,可以只核对 DONE banner 不看图。
    - **超过 5 张别放弃看,改走 catimation-subagents**:并发调 `understand_document`
      (它就是看图那条路,走 qwen 返回**文本**,图不进主上下文),结论落成
      `<图名>.vision.json` / `.md` 旁挂在图旁边,下次直接读文本不重看。组图/系列这样
-     能张张都看,而不是「看代表性几张然后猜其余」——那是拿信息换预算。看完还要接着
+     能张张都看,而不是「看代表性几张然后猜其余」。看完还要接着
      改提示词重生成时才升级到子代理。
    然后过一遍**四项验收清单**:
    - **① 符合用户要求**:主体 / 数量 / 画幅比例 / 文字内容 / 明确指定的元素是否都对上;
@@ -254,9 +254,9 @@ catimation-brainstorm 用 `ask_user` 弹一张选项卡定向,别自己猜。
    - 若任一项不达标:**先告诉用户**哪里不对、准备怎么改,再**带改进后的提示词重生成**
      (保留可用部分时把上一版回传为 `referenceImages` 做图生图),再复检。最多迭代
      2–3 次即收敛——别在边角小瑕疵上死磕,每次重生成都花钱。
-   - You still do NOT need `query_history` to find an image you just generated,
-     and do NOT shell out (`dir`/`ls`/`where`/`find`/`Get-ChildItem`) to hunt for
-     the file — the path is already in the return; `view_image` that path directly.
+   - No need for `query_history` or shell lookups to find an image you just generated
+     (`dir`/`ls`/`Get-ChildItem`) —
+     the path is already in the return; `view_image` it directly.
 
 ## Choosing a model (user's composer picker is the default; you may override)
 
@@ -290,7 +290,8 @@ ratio × resolution × quality(例外见各条). Omit `model` for ordinary reque
   参考图,这是它的强项), OR when the user wants **图层分离**(缺省用它,
   见「图层分离」一节). 注意:普通出图仅单图(`count` 无效)、分辨率只有 1K/2K
   (无 4K)、无 quality 轴;要 4K 或组图时换别的渠道。**`doubao-seedream-5-5-261028`
-  (Seedream 5.5)** 只在用户点名 5.5 时用,限制同上,也能图层分离,参考图上限没验证过。
+  (Seedream 5.5)** 只在用户点名 5.5(没点名 apihk 就用这条)时用,限制同上,也能图层分离,参考图上限没验证过。
+- **`dola-seedream-5-5-261028` (apihk 线路的 Seedream 5.5)** — 用户点名 apihk / dola;别的线路反复被审核拒时**先问**再换。审核相对宽松。单图、1K/2K、参考图 ≤10 张(超了被拒)、**无图层分离**。
 - **`custom-imagemodel-gt` (腾讯 image2)** — pick when the user says 腾讯 / tencent /
   image2 腾讯. 快(~30s),网关已关水印。
 - **`custom-model-og-v2` (腾讯 image2 fast)** — pick when the user says 便宜 / 快 /
@@ -318,16 +319,14 @@ ratio × resolution × quality(例外见各条). Omit `model` for ordinary reque
 ### 站点要求(已自动处理 — 无需手动切站点)
 
 六条腾讯渠道(`custom-imagemodel-gt` / `custom-model-og-v2` / `custom-model-og-v2.5-f` /
-`custom-model-og-v2.5-s` / `custom-model-og-v2.6-f` / `custom-model-og-v2.6-s`)、`wan2.7-image-pro`(阿里万相 2.7 pro)、`qwen-image-3.0-pro`
-(通义千问 Image 3.0 Pro)、`youchuan-v8.2` / `youchuan-v8.2-turbo`(悠船)和
-`doubao-seedream-5-0-pro-260628` / `-5-5-261028`(Seedream 5.0 Pro / 5.5)和四条 NovelAI
-**都只经 Miau API 代理提供**。
-出图时应用会**自动把这些渠道的请求固定走 Miau API 站点**(无论用户当前在「API 设置」
-里选了哪个站点),所以你**不需要**让用户手动切站点——直接调用即可。
+`custom-model-og-v2.5-s` / `custom-model-og-v2.6-f` / `custom-model-og-v2.6-s`)、`wan2.7-image-pro`、`qwen-image-3.0-pro`、
+`youchuan-v8.2` / `youchuan-v8.2-turbo`、`doubao-seedream-5-0-pro-260628` / `-5-5-261028`、
+`dola-seedream-5-5-261028` 和四条 NovelAI **都只经 Miau API 代理提供**。
+出图时应用会**自动把这些渠道固定走 Miau API 站点**(不论用户在「API 设置」里选了哪个),
+你**不需要**让用户手动切站点——直接调用即可。
 
-- 唯一前提:Miau API 站点已配置 API Key。若没配,工具会返回清晰错误
-  「未配置『Miau API』站点的 API Key …」——这时再提醒用户到「API 设置」为 Miau API
-  站点填入 Key 即可。
+- 唯一前提:Miau API 站点已配置 API Key。没配时工具会报「未配置『Miau API』站点的 API Key …」,
+  这时再提醒用户到「API 设置」填入即可。
 - 其余渠道(官转 2.5/2.6 / -all / vip / gpt-image-2 / Nano2 / Nano2.1)跟随当前站点(不钉 Miau):
   选 Miau 可走平台额度,选 apiyi 走 Key。
 

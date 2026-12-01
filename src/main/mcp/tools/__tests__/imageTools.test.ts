@@ -194,6 +194,7 @@ describe('registerImageTools / generate_image schema', () => {
       'youchuan-v8.2-turbo',
       'doubao-seedream-5-0-pro-260628',
       'doubao-seedream-5-5-261028',
+      'dola-seedream-5-5-261028',
     ]) {
       expect(genSchema.safeParse({ prompt: 'x', model }).success, model).toBe(true)
     }

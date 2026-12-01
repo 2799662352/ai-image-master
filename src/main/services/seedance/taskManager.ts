@@ -145,6 +145,12 @@ export interface SeedanceTaskManagerDeps {
    */
   seedanceOwnKeyTransport?: VideoTransport
   /**
+   * apihk 渠道(`dreamina-seedance-*`)的两条 transport,平台余额 / 自填 Key 各一条。缺省时提交会
+   * **抛错**而不是回落到另外两条 Seedance —— 那两条打的是统一入口,对这几个模型名回 503,见 `transportFor`。
+   */
+  apihkGatewayTransport?: VideoTransport
+  apihkOwnKeyTransport?: VideoTransport
+  /**
    * 深度捕捉(`depth`)的传输层。缺省时提交深度捕捉会**抛错**而不是回落 —— 回落到
    * Seedance 会把源视频当 content[] 发出去,见 `transportFor`。
    */
@@ -262,6 +268,8 @@ export class SeedanceTaskManager {
         ...(this.deps.seedanceOwnKeyTransport
           ? { seedanceOwnKey: this.deps.seedanceOwnKeyTransport }
           : {}),
+        ...(this.deps.apihkGatewayTransport ? { apihkGateway: this.deps.apihkGatewayTransport } : {}),
+        ...(this.deps.apihkOwnKeyTransport ? { apihkOwnKey: this.deps.apihkOwnKeyTransport } : {}),
       },
       model,
       { ...(billing ? { billing } : {}) },
