@@ -106,13 +106,19 @@ describe('分派:apihk 两条钱包,与 Seedance 本家 / Roneyun-cn 互不混�
 describe('createSeedanceApihkTransport 组包', () => {
   it('提交的是方舟扁平体:没有 metadata 信封、没有顶层 prompt,模型 id 与别名同名', async () => {
     const client = fakeClient()
-    await createSeedanceApihkTransport(client, platformToken).createTask(ctx())
+    const c = ctx({
+      content: [
+        { type: 'text', text: '一只橘猫' },
+        { type: 'image_url', role: 'reference_image', image_url: { url: IMG } },
+      ],
+    })
+    await createSeedanceApihkTransport(client, platformToken).createTask(c)
 
     const [body, key] = client.createTask.mock.calls[0] as unknown as [Record<string, unknown>, string]
     expect(key).toBe('shadow-1')
     expect(body).toEqual({
       model: 'dreamina-seedance-2-5',
-      content: ctx().content,
+      content: c.content,
       duration: 5,
       ratio: '16:9',
       resolution: '720p',
@@ -164,24 +170,28 @@ describe('createSeedanceApihkTransport 组包', () => {
     expect(without.createTask.mock.calls[0]?.[0]).not.toHaveProperty('seed')
   })
 
-  // 能力表里这几项对 apihk 都是关的(`draft: false` / `webSearch: false`),提交前的校验会先拦下;
-  // 即便漏进来,这一层也一个字都不往外发 —— 发出去就是 400 或者按错的口径计费。
-  it('样片 / 联网 / 成片字段即便进了 input 也不发:不出现 draft、tools、taskMode、draft_task', async () => {
-    const client = fakeClient()
-    await createSeedanceApihkTransport(client, platformToken).createTask(
-      ctx({
-        taskMode: 'extend',
-        input: { prompt: 'x', draft: true, webSearch: true, taskMode: 'extend', fromDraftTaskId: 'task_abc' },
-      }),
-    )
-    const [body] = client.createTask.mock.calls[0] as unknown as [Record<string, unknown>]
-    expect(body).not.toHaveProperty('draft')
-    expect(body).not.toHaveProperty('tools')
-    expect(body).not.toHaveProperty('taskMode')
-    expect(body).not.toHaveProperty('task_mode')
-    expect(JSON.stringify(body)).not.toContain('draft_task')
-    // 分辨率也不被样片改成 480p
-    expect(body.resolution).toBe('720p')
+  // 联网搜索对 apihk 是关的(文档没有这个参数);样片只有 2.5 一行开。没开样片的行即便 input 里带了 draft,
+  // 这一层也一个字都不往外发 —— 发出去就是 400 或者按错的口径计费。
+  it('联网 / taskMode 字段即便进了 input 也不发;没开样片的行(2.0 / Flash)带 draft 也不出 draft、分辨率不被改成 480p', async () => {
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-5-flash'] as const) {
+      const client = fakeClient()
+      await createSeedanceApihkTransport(client, platformToken).createTask(
+        ctx({
+          model,
+          taskMode: model === 'dreamina-seedance-2-5-flash' ? 'extend' : undefined,
+          input: { prompt: 'x', draft: true, webSearch: true, outputFormat: 'mov' },
+        }),
+      )
+      const [body] = client.createTask.mock.calls[0] as unknown as [Record<string, unknown>]
+      expect(body, model).not.toHaveProperty('draft')
+      expect(body, model).not.toHaveProperty('tools')
+      expect(body, model).not.toHaveProperty('taskMode')
+      expect(body, model).not.toHaveProperty('task_mode')
+      expect(body, model).not.toHaveProperty('output_format')
+      expect(body, model).not.toHaveProperty('omni_reference_task_type')
+      expect(JSON.stringify(body), model).not.toContain('draft_task')
+      expect(body.resolution, model).toBe('720p')
+    }
   })
 
   it('content 里一条 text 都没有时,把 input.prompt 作为 text 放进最前面', async () => {
@@ -282,5 +292,206 @@ describe('凭据与轮询', () => {
 
   it('不实现取消:取消接口没有经证实,刻意不发', () => {
     expect(createSeedanceApihkTransport(fakeClient(), platformToken).deleteTask).toBeUndefined()
+  })
+})
+
+// ─── 官方文档(apihelp.chinarouter.net/zh/videos/seedance)里 2.5 才有的能力 ───────────────────────────────
+// 样片 / 样片出成片 / omni_reference_task_type / output_format / 首帧·尾帧·编辑·延长必须 adaptive。
+// 全部由能力表驱动:只有 dreamina-seedance-2-5 一行声明过,别的行一个字段都不多发。
+
+const REF_CONTENT: SeedanceContentItem[] = [
+  { type: 'text', text: '一只橘猫' },
+  { type: 'image_url', role: 'reference_image', image_url: { url: IMG } },
+]
+const VIDEO_CONTENT: SeedanceContentItem[] = [
+  { type: 'text', text: '把猫换成狗' },
+  { type: 'video_url', role: 'reference_video', video_url: { url: 'https://cos.example/v.mp4' } },
+]
+
+async function submitBody(
+  over: Partial<VideoSubmitContext>,
+  token: () => ResolvedGatewayToken = ownKeyToken,
+): Promise<Record<string, unknown>> {
+  const client = fakeClient()
+  await createSeedanceApihkTransport(client, token).createTask(ctx(over))
+  return (client.createTask.mock.calls[0] as unknown as [Record<string, unknown>])[0]
+}
+
+describe('apihk 样片(draft:true)', () => {
+  // 🧬 变异点:去掉 `draft: true`、或不强制 480p,这条必红(文档:样片只能 480p,其余分辨率报错)。
+  it('2.5 的样片:扁平体带 draft:true,分辨率强制 480p(不信调用方带来的 720p),不带 tools / metadata', async () => {
+    const body = await submitBody({ content: REF_CONTENT, resolution: '720p', input: { prompt: 'x', draft: true } })
+    expect(body).toMatchObject({ model: 'dreamina-seedance-2-5', draft: true, resolution: '480p' })
+    expect(body).not.toHaveProperty('metadata')
+    expect(body).not.toHaveProperty('tools')
+  })
+
+  it('样片不带 output_format(它只是 480p 预览)', async () => {
+    const body = await submitBody({ content: REF_CONTENT, input: { prompt: 'x', draft: true, outputFormat: 'mov' } })
+    expect(body).toHaveProperty('draft', true)
+    expect(body).not.toHaveProperty('output_format')
+  })
+
+  it('不是样片的请求没有 draft 字段', async () => {
+    const body = await submitBody({ content: REF_CONTENT })
+    expect(body).not.toHaveProperty('draft')
+    expect(body.resolution).toBe('720p')
+  })
+})
+
+describe('apihk 样片出成片(draft_task)', () => {
+  // 🧬 变异点:往成片请求里多塞 duration / ratio / generate_audio / seed / 提示词 text 任何一样,这条必红
+  // (方舟沿用样片,重传会被拒)。
+  it('成片只有 model + draft_task + resolution,其余一律不发(两个钱包同一个形状)', async () => {
+    for (const token of [platformToken, ownKeyToken]) {
+      const body = await submitBody(
+        {
+          content: [{ type: 'text', text: '由样片生成成片' }],
+          resolution: '720p',
+          input: {
+            prompt: '由样片生成成片',
+            fromDraftTaskId: 'task_draft_1',
+            finalResolution: '720p',
+            // 下面这些即便被带进来也不能发
+            generateAudio: false,
+            seed: 7,
+            draft: true,
+            outputFormat: 'mov',
+          },
+        },
+        token,
+      )
+      expect(body).toEqual({
+        model: 'dreamina-seedance-2-5',
+        content: [{ type: 'draft_task', draft_task: { id: 'task_draft_1' } }],
+        resolution: '720p',
+      })
+    }
+  })
+
+  it('成片分辨率:缺省 1080p;给 720p 就是 720p;认不出的值回到 1080p(不会发出一个上游不认的值)', async () => {
+    const base = { content: [{ type: 'text', text: 'x' }] as SeedanceContentItem[] }
+    expect((await submitBody({ ...base, input: { prompt: 'x', fromDraftTaskId: 't' } })).resolution).toBe('1080p')
+    expect(
+      (await submitBody({ ...base, input: { prompt: 'x', fromDraftTaskId: 't', finalResolution: '720p' } })).resolution,
+    ).toBe('720p')
+    expect(
+      (
+        await submitBody({
+          ...base,
+          input: { prompt: 'x', fromDraftTaskId: 't', finalResolution: '8k' as never },
+        })
+      ).resolution,
+    ).toBe('1080p')
+  })
+
+  it('成片请求用的是出样片的那个钱包的令牌(整份由传输层的 resolveToken 决定,不回落)', async () => {
+    const platform = fakeClient()
+    await createSeedanceApihkTransport(platform, platformToken).createTask(
+      ctx({ input: { prompt: 'x', fromDraftTaskId: 't' } }),
+    )
+    expect((platform.createTask.mock.calls[0] as unknown as [unknown, string])[1]).toBe('shadow-1')
+    const own = fakeClient()
+    await createSeedanceApihkTransport(own, ownKeyToken).createTask(ctx({ input: { prompt: 'x', fromDraftTaskId: 't' } }))
+    expect((own.createTask.mock.calls[0] as unknown as [unknown, string])[1]).toBe('miau-key-1')
+  })
+
+  // 🧬 变异点:去掉传输层对「没开样片的模型」的拒绝,这条必红 —— 否则它会落到普通组包上,悄悄发出一条要付费的正常生成。
+  it('没开样片的行(2.0 / Flash)收到 fromDraftTaskId:拒绝,且一次上游请求都不发', async () => {
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-5-flash'] as const) {
+      const client = fakeClient()
+      await expect(
+        createSeedanceApihkTransport(client, ownKeyToken).createTask(ctx({ model, input: { prompt: 'x', fromDraftTaskId: 't' } })),
+      ).rejects.toThrow(/样片/)
+      expect(client.createTask, model).not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe('apihk omni_reference_task_type(仅 2.5)', () => {
+  // 🧬 变异点:把 edit / extend 改成别的值、或让编辑 / 延长不带这个字段,这条必红。
+  it('编辑 / 延长:显式带 edit / extend,比例锁 adaptive', async () => {
+    const edit = await submitBody({ content: VIDEO_CONTENT, taskMode: 'edit', duration: -1, ratio: 'adaptive' })
+    expect(edit).toMatchObject({ omni_reference_task_type: 'edit', ratio: 'adaptive', duration: -1 })
+    const extend = await submitBody({ content: VIDEO_CONTENT, taskMode: 'extend', ratio: 'adaptive' })
+    expect(extend).toMatchObject({ omni_reference_task_type: 'extend', ratio: 'adaptive' })
+  })
+
+  it('全能参考 / 参考图模式:带 reference;首帧 / 首尾帧 / 文生视频:auto = 不带这个字段', async () => {
+    for (const mode of ['multimodal_ref', 'reference_images'] as const) {
+      const body = await submitBody({ content: REF_CONTENT, input: { prompt: 'x', mode } })
+      expect(body, mode).toHaveProperty('omni_reference_task_type', 'reference')
+      expect(body.ratio, mode).toBe('16:9')
+    }
+    for (const mode of ['text2video', 'first_frame', 'first_last_frame'] as const) {
+      const body = await submitBody({ content: REF_CONTENT, input: { prompt: 'x', mode } })
+      expect(body, mode).not.toHaveProperty('omni_reference_task_type')
+    }
+    expect(await submitBody({ content: REF_CONTENT, input: { prompt: 'x' } })).not.toHaveProperty('omni_reference_task_type')
+  })
+
+  // 🧬 变异点:去掉「别的行不带」的能力表闸,这条必红(未知字段 → 上游 400)。
+  it('2.0 系 / Flash 即便是编辑 / 参考模式也不带 omni_reference_task_type', async () => {
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-5-flash'] as const) {
+      const body = await submitBody({
+        model,
+        content: VIDEO_CONTENT,
+        taskMode: 'extend',
+        ratio: 'adaptive',
+        input: { prompt: 'x', mode: 'multimodal_ref' },
+      })
+      expect(body, model).not.toHaveProperty('omni_reference_task_type')
+    }
+  })
+})
+
+describe('apihk 首帧 / 尾帧 / 编辑 / 延长:2.5 的比例必须 adaptive', () => {
+  // 🧬 变异点:去掉强制 adaptive,这条必红(文档:传具体比例会以 InvalidParameter.TaskTypeConstraint 失败)。
+  it('2.5 带首帧或尾帧:不管卡片选的是 16:9 还是 9:16,发出去的都是 adaptive', async () => {
+    for (const role of ['first_frame', 'last_frame'] as const) {
+      for (const ratio of ['16:9', '9:16']) {
+        const body = await submitBody({
+          ratio,
+          content: [
+            { type: 'text', text: 'x' },
+            { type: 'image_url', role, image_url: { url: IMG } },
+          ],
+        })
+        expect(body.ratio, `${role} ${ratio}`).toBe('adaptive')
+      }
+    }
+  })
+
+  it('2.5 只带参考图(没有首帧 / 尾帧):比例照用户选的', async () => {
+    expect((await submitBody({ content: REF_CONTENT, ratio: '9:16' })).ratio).toBe('9:16')
+  })
+
+  it('2.0 系 / Flash 带首帧:文档没有这条限制,比例照用户选的', async () => {
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash'] as const) {
+      const body = await submitBody({ model, ratio: '9:16' })
+      expect(body.ratio, model).toBe('9:16')
+    }
+  })
+})
+
+describe('apihk output_format(仅 2.5)', () => {
+  // 🧬 变异点:mp4 也发 / mov 不发 / 别的行也发,都会红。
+  it('mov 才发;mp4 是缺省,不带字段', async () => {
+    expect(await submitBody({ content: REF_CONTENT, input: { prompt: 'x', outputFormat: 'mov' } })).toHaveProperty(
+      'output_format',
+      'mov',
+    )
+    expect(await submitBody({ content: REF_CONTENT, input: { prompt: 'x', outputFormat: 'mp4' } })).not.toHaveProperty(
+      'output_format',
+    )
+    expect(await submitBody({ content: REF_CONTENT })).not.toHaveProperty('output_format')
+  })
+
+  it('2.0 系 / Flash 不收 output_format,请求了也不发', async () => {
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash'] as const) {
+      expect(await submitBody({ model, content: REF_CONTENT, input: { prompt: 'x', outputFormat: 'mov' } }), model).not.toHaveProperty(
+        'output_format',
+      )
+    }
   })
 })

@@ -142,6 +142,189 @@ describe('taskManager × 样片 / 成片', () => {
   })
 })
 
+// apihk 的 2.5(`dreamina-seedance-2-5`):能力表开了样片、两个钱包、成片 720p / 1080p、mov、omni 任务类型。
+// 这里守 taskManager 这一层的规则:谁能出样片、成片能选什么档、比例怎么落、输出格式怎么记。
+describe('taskManager × apihk 2.5 样片 / 成片 / 比例 / 输出格式', () => {
+  const IMG: SeedanceContentItem = { type: 'image_url', role: 'first_frame', image_url: { url: 'https://cos/a.png' } }
+  const REF: SeedanceContentItem = { type: 'image_url', role: 'reference_image', image_url: { url: 'https://cos/b.png' } }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function apihkManager() {
+    const platform = makeGateway()
+    const ownKey = makeGateway()
+    const mgr = new SeedanceTaskManager({
+      ...fakeOwnKeyDeps(makeClient()),
+      persistVideo: vi.fn(async () => ({ localPath: 'D:/v.mp4' })),
+      broadcast: () => {},
+      seedanceGatewayTransport: makeGateway(),
+      apihkGatewayTransport: platform,
+      apihkOwnKeyTransport: ownKey,
+    })
+    return { mgr, platform, ownKey }
+  }
+
+  // 🧬 变异点:把 2.5 一行的 `draftBillings` 改回只有 platform,自填 Key 那条必红。
+  it('样片:平台余额与自填 Key 都能出,各走自己那条传输;分辨率强制 480p', async () => {
+    const { mgr, platform, ownKey } = apihkManager()
+    const a = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', resolution: '720p', draft: true },
+      content: TEXT,
+      billing: 'platform',
+    })
+    const b = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', resolution: '1080p', draft: true },
+      content: TEXT,
+      billing: 'own-key',
+    })
+    expect(platform.createTask.mock.calls[0][0].resolution).toBe('480p')
+    expect(ownKey.createTask.mock.calls[0][0].resolution).toBe('480p')
+    expect(a).toMatchObject({ draft: true, resolution: '480p', billing: 'platform' })
+    expect(b).toMatchObject({ draft: true, resolution: '480p', billing: 'own-key' })
+  })
+
+  it('样片:apihk 的 2.0 系 / Flash 仍然拒绝,上游不碰', async () => {
+    const { mgr, platform, ownKey } = apihkManager()
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash'] as const) {
+      await expect(
+        mgr.submit({ input: { prompt: 'x', model, draft: true }, content: TEXT, billing: 'platform' }),
+        model,
+      ).rejects.toThrow('2.5')
+    }
+    expect(platform.createTask).not.toHaveBeenCalled()
+    expect(ownKey.createTask).not.toHaveBeenCalled()
+  })
+
+  // 🧬 变异点:去掉 `draftFinalResolutionsFor` 的校验,720p 那条(火山)与 4k 那条(apihk)必红。
+  it('成片:720p / 1080p 都行(缺省 1080p),请求分辨率与任务状态一致', async () => {
+    const { mgr, ownKey } = apihkManager()
+    const s720 = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '720p' },
+      content: TEXT,
+      billing: 'own-key',
+    })
+    const sDefault = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d' },
+      content: TEXT,
+      billing: 'own-key',
+    })
+    expect(ownKey.createTask.mock.calls[0][0].resolution).toBe('720p')
+    expect(ownKey.createTask.mock.calls[0][0].input.finalResolution).toBe('720p')
+    expect(s720).toMatchObject({ fromDraftTaskId: 'task_d', resolution: '720p' })
+    expect(sDefault).toMatchObject({ fromDraftTaskId: 'task_d', resolution: '1080p' })
+  })
+
+  it('成片:apihk 的 2.5 没有 4k → 拒绝并写明只能 720p / 1080p,上游不碰', async () => {
+    const { mgr, platform } = apihkManager()
+    await expect(
+      mgr.submit({
+        input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '4k' },
+        content: TEXT,
+        billing: 'platform',
+      }),
+    ).rejects.toThrow('720p / 1080p')
+    expect(platform.createTask).not.toHaveBeenCalled()
+  })
+
+  it('成片:火山 2.5 选 720p 仍被拒(那一档只有 apihk 有)', async () => {
+    const gw = makeGateway()
+    await expect(
+      new SeedanceTaskManager({
+        ...fakeOwnKeyDeps(makeClient()),
+        persistVideo: vi.fn(async () => ({ localPath: 'D:/v.mp4' })),
+        broadcast: () => {},
+        seedanceGatewayTransport: gw,
+      }).submit({
+        input: { prompt: 'x', model: '2.5', fromDraftTaskId: 'task_d', finalResolution: '720p' },
+        content: TEXT,
+        billing: 'platform',
+      }),
+    ).rejects.toThrow('1080p / 4k')
+    expect(gw.createTask).not.toHaveBeenCalled()
+  })
+
+  it('成片不能再带参考素材(apihk 同样沿用样片的素材)', async () => {
+    const { mgr, platform } = apihkManager()
+    await expect(
+      mgr.submit({
+        input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d' },
+        content: [...TEXT, REF],
+        billing: 'platform',
+      }),
+    ).rejects.toThrow('不能再带参考素材')
+    expect(platform.createTask).not.toHaveBeenCalled()
+  })
+
+  // 🧬 变异点:去掉 `hasFrameRole` 那一支,第一条必红;让 2.0 也走 adaptive,第二条必红。
+  it('2.5 带首帧:比例写成 adaptive(真实生效的值);2.0 带首帧照用户选的', async () => {
+    const { mgr, platform } = apihkManager()
+    const s25 = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', ratio: '9:16' },
+      content: [...TEXT, IMG],
+      billing: 'platform',
+    })
+    const s20 = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-0', ratio: '9:16' },
+      content: [...TEXT, IMG],
+      billing: 'platform',
+    })
+    expect(s25.ratio).toBe('adaptive')
+    expect(platform.createTask.mock.calls[0][0].ratio).toBe('adaptive')
+    expect(s20.ratio).toBe('9:16')
+    expect(platform.createTask.mock.calls[1][0].ratio).toBe('9:16')
+  })
+
+  it('2.5 只带参考图:比例照用户选的', async () => {
+    const { mgr } = apihkManager()
+    const s = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', ratio: '9:16' },
+      content: [...TEXT, REF],
+      billing: 'platform',
+    })
+    expect(s.ratio).toBe('9:16')
+  })
+
+  // 🧬 变异点:无条件记 mov / 样片也记 / 2.0 也记,各自必红。
+  it('输出格式:只有 apihk 的 2.5 普通生成选了 mov 才记进任务状态;样片 / 成片 / 2.0 / mp4 都不记', async () => {
+    const { mgr } = apihkManager()
+    const mov = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', outputFormat: 'mov' },
+      content: [...TEXT, REF],
+      billing: 'platform',
+    })
+    expect(mov.outputFormat).toBe('mov')
+    const mp4 = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', outputFormat: 'mp4' },
+      content: [...TEXT, REF],
+      billing: 'platform',
+    })
+    expect(mp4.outputFormat).toBeUndefined()
+    const draft = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', outputFormat: 'mov', draft: true },
+      content: TEXT,
+      billing: 'platform',
+    })
+    expect(draft.outputFormat).toBeUndefined()
+    const final = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', outputFormat: 'mov', fromDraftTaskId: 'task_d' },
+      content: TEXT,
+      billing: 'platform',
+    })
+    expect(final.outputFormat).toBeUndefined()
+    const two = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-0', outputFormat: 'mov' },
+      content: [...TEXT, REF],
+      billing: 'platform',
+    })
+    expect(two.outputFormat).toBeUndefined()
+  })
+})
+
 describe('网关的样片错误翻成中文', () => {
   it('task_origin_not_exist → 样片不在当前账号 / 计费池,不被当成「任务过期」', () => {
     const out = translateVideoTaskError('网关视频 API 400: task_not_exist: task_origin_not_exist')

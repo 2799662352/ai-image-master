@@ -41,7 +41,8 @@ import type {
 import {
   agentUhdRefusal,
   capabilitiesFor,
-  coerceDraftFinalResolution,
+  coerceDraftFinalResolutionLoose,
+  coerceVideoOutputFormat,
   isSeedanceModelAvailable,
   resolutionsFor,
 } from './types'
@@ -795,6 +796,7 @@ export function initSeedanceRuntime(opts: {
     // 卡片记着自己是哪种计费模式建的。少了它这次重查会打错通道,回一句
     // 「任务不存在」—— 而重查恰恰是上游地址过期后唯一不用花钱的补救。
     const billing = coerceVideoBillingSource(payload?.billing)
+    const outputFormat = coerceVideoOutputFormat(payload?.outputFormat)
     try {
       const { localPath, remoteUrl } = await persistVideoBytes({
         videoUrl,
@@ -802,6 +804,7 @@ export function initSeedanceRuntime(opts: {
         taskId: taskId || randomUUID(),
         threadId: typeof payload?.threadId === 'string' ? payload.threadId : undefined,
         ...(billing ? { billing } : {}),
+        ...(outputFormat === 'mov' ? { outputFormat } : {}),
       }, taskId ? persistDeps : { ...persistDeps, refreshVideoUrl: undefined })
       return { ok: true, localPath, remoteUrl }
     } catch (e) {
@@ -928,8 +931,9 @@ export function initSeedanceRuntime(opts: {
           prompt: String(payload?.prompt ?? '').trim() || '由样片生成成片',
           model,
           fromDraftTaskId,
-          // 样片升 4K:载荷来自渲染端,收窄成 1080p / 4k 之一(缺省与认不出的一律 1080p)。
-          finalResolution: coerceDraftFinalResolution(payload?.finalResolution),
+          // 样片升 4K / apihk 的 720p:载荷来自渲染端,收窄到值域(720p / 1080p / 4k,认不出的 1080p);
+          // 这个模型开不开放这一档由 taskManager.submit 判断并明说拒绝,这里不悄悄改。
+          finalResolution: coerceDraftFinalResolutionLoose(payload?.finalResolution),
         }
       : {
           prompt: String(payload?.prompt ?? ''),
@@ -969,6 +973,12 @@ export function initSeedanceRuntime(opts: {
           ...(typeof payload?.firstFrame === 'string' && payload.firstFrame ? { firstFrame: payload.firstFrame } : {}),
           ...(typeof payload?.lastFrame === 'string' && payload.lastFrame ? { lastFrame: payload.lastFrame } : {}),
           ...(Number.isFinite(seedRaw) && seedRaw >= 0 ? { seed: Math.round(seedRaw) } : {}),
+          // 输出封装(mp4 / mov):按能力表丢弃 —— 只有 apihk 的 2.5 声明了 `outputFormats`;样片不带
+          // (它只是 480p 预览,「样片出成片」文档示例里也没有这个字段)。
+          ...(() => {
+            const format = coerceVideoOutputFormat(payload?.outputFormat)
+            return !draft && format && caps.outputFormats?.includes(format) ? { outputFormat: format } : {}
+          })(),
           // 联网搜索:按能力表丢弃。卡片的开关默认是开的(cardSpec 缺省 true),不支持的模型(万相 / 可灵,
           // 以及哪天网关又拒 `tools` 的渠道)不按表丢的话,每一次默认提交都会被拒。
           // (Roneyun-cn 曾在 2026-11-17 被网关 400 掉 tools,2026-11-18 起放开,见 types/seedance.ts。)

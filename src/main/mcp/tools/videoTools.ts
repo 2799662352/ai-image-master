@@ -253,9 +253,13 @@ export const DRAFT_NEXT_STEP =
  * 要带上它的模型名,不然会按默认的 "2.5"(火山)去找而 `task_origin_not_exist`。
  */
 function draftNextStep(task: SeedanceTaskState): string {
-  return task.model === 'cn-seedance-2.5'
-    ? `${DRAFT_NEXT_STEP} This draft was made on "cn-seedance-2.5": pass model "cn-seedance-2.5" to finalize_video_draft too.`
-    : DRAFT_NEXT_STEP
+  if (task.model === 'cn-seedance-2.5') {
+    return `${DRAFT_NEXT_STEP} This draft was made on "cn-seedance-2.5": pass model "cn-seedance-2.5" to finalize_video_draft too.`
+  }
+  if (task.model === 'dreamina-seedance-2-5') {
+    return `${DRAFT_NEXT_STEP} This draft was made on apihk: pass model "dreamina-seedance-2-5" to finalize_video_draft too (the final is 1080p, and it must run under the same billing pool).`
+  }
+  return DRAFT_NEXT_STEP
 }
 
 function doneContent(task: SeedanceTaskState): { content: ToolContent } {
@@ -380,7 +384,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         'parameters appended at the end.',
       ),
       model: zEnumOf(ALL_VIDEO_MODEL_ALIASES).optional().describe(
-        'Video model alias. Default "2.0" (满血/full-quality — top quality, complex motion, 1080p). "2.5" for long takes (up to 30s), 30/10/10 materials, and edit/extend of an existing video — but it caps at 720p on a self-filled Key (platform balance also offers 1080p) and cannot erase subtitles. "2.5-flash" = Seedance 2.5 Flash, a cheaper tier of 2.5: same 4–30s, edit/extend taskMode and audio-only references, but ONLY 480p/720p (1080p/2k/4k are rejected upstream), NO draft (样片), and 10/5/5 materials instead of 30/10/10 — pick it when the user names Flash or wants 2.5 behavior at a lower price and does not need 1080p. "2.0-fast" when the user explicitly wants fast/cheap/draft; "2.0-mini" cheapest tier (480p/720p only). "cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5" = the SAME four Seedance models on a second channel (Roneyun-cn): durations, resolutions, materials and taskMode follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" respectively. Differences: this channel takes PUBLIC URLs only (nothing is registered into the portrait library; an asset:// reference is swapped for that asset\'s public URL before sending, and if it cannot be resolved the call fails with nothing submitted), draft (样片) exists only on "cn-seedance-2.5", exactly as on "2.5". Use these ONLY when the user asks for the Roneyun-cn / "cn" channel or the work already uses it; otherwise stay on the default channel. "dreamina-seedance-2-0" / "dreamina-seedance-2-0-fast" / "dreamina-seedance-2-0-mini" / "dreamina-seedance-2-5" / "dreamina-seedance-2-5-flash" = the same five models on a third channel (apihk, names exactly as on apihk): limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), NO draft, NO web search. Its content review is comparatively lenient — you may suggest it (ask first) when a prompt keeps being moderated on the other channels; otherwise use it only when the user asks for apihk / dreamina. "wan3" = 阿里万相 3.0 (All-in-One, different upstream): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, accepts one document/web-link reference, and is billed PER SECOND (¥0.3/0.6/1.2 per second by resolution) instead of per token. wan3 does NOT support 21:9, edit/extend, subtitle erase, or the portrait library — its references must be plain media, and its default ratio is "adaptive". "wan3-prime" = 万相 3.0 Prime: IDENTICAL to "wan3" in every capability and every input field — same modes, same 10/5/5 materials, same 2–30s, same 480P/720P/1080P, same document/web-link slot, same restrictions. The ONLY differences are the upstream model name and the price (≈1.33× wan3, i.e. ¥0.4/0.8/1.6 per second). Pick it when the user asks for the higher tier; otherwise "wan3". "kling4" = 可灵 4.0 (Kling via Miau gateway): 3–30s whole seconds (NO smart duration, duration -1 is rejected), 720p/1080p/2k/4k, ratios 16:9/9:16/1:1/21:9/adaptive, text-to-video / firstFrame / firstFrame+lastFrame ONLY — it takes NO referenceImages, referenceVideos or audio; no seed, no web search, no portrait library (asset:// rejected; local files and https URLs are uploaded to a public link automatically); billed PER SECOND through the platform balance (¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k, ×3 at 4k; failed tasks are refunded). "kling4-omni" = 可灵 4.0 Omni: everything "kling4" does, PLUS 全能参考 with up to 10 referenceImages + 5 referenceVideos (≤15 files in total, reference videos ≤30s combined) — still NO audio references; priced like "kling4" (a reference video raises the billed seconds to input+output, so it costs more). Pick Kling when the user asks for 可灵/Kling, a 2k/4k output, or 30s single-shot; the shared upstream account allows only ~5 Kling tasks at once — extra ones fail with a concurrency error (refunded), so do not queue a big Kling batch in one go. "depth" = 深度捕捉: NOT a generator but a ONE-SOURCE-VIDEO transform that outputs a grayscale depth video (near = bright, far = dark), useful as a motion/structure reference for a later generation. Pass the source ONLY via referenceVideos with exactly 1 item (local path or https URL; local files over 100 MB are rejected up front — compress with ffmpeg-win first; longer/larger sources than a few seconds are untested); no images, audio, firstFrame/lastFrame or taskMode. resolution is accepted (480p/720p/1080p) but every tier produces the SAME output at the SAME price — leave the default. Billed a flat per-call fee through the platform balance or Miau key (¥0.5 at time of writing, NOT per second). duration, ratio and generateAudio are ignored — output length and framing follow the source. The schema still requires a prompt: send a short label such as "深度捕捉"; it is not sent upstream.',
+        'Video model alias. Default "2.0" (满血/full-quality — top quality, complex motion, 1080p). "2.5" for long takes (up to 30s), 30/10/10 materials, and edit/extend of an existing video — but it caps at 720p on a self-filled Key (platform balance also offers 1080p) and cannot erase subtitles. "2.5-flash" = Seedance 2.5 Flash, a cheaper tier of 2.5: same 4–30s, edit/extend taskMode and audio-only references, but ONLY 480p/720p (1080p/2k/4k are rejected upstream), NO draft (样片), and 10/5/5 materials instead of 30/10/10 — pick it when the user names Flash or wants 2.5 behavior at a lower price and does not need 1080p. "2.0-fast" when the user explicitly wants fast/cheap/draft; "2.0-mini" cheapest tier (480p/720p only). "cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5" = the SAME four Seedance models on a second channel (Roneyun-cn): durations, resolutions, materials and taskMode follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" respectively. Differences: this channel takes PUBLIC URLs only (nothing is registered into the portrait library; an asset:// reference is swapped for that asset\'s public URL before sending, and if it cannot be resolved the call fails with nothing submitted), draft (样片) exists only on "cn-seedance-2.5", exactly as on "2.5". Use these ONLY when the user asks for the Roneyun-cn / "cn" channel or the work already uses it; otherwise stay on the default channel. "dreamina-seedance-2-0" / "dreamina-seedance-2-0-fast" / "dreamina-seedance-2-0-mini" / "dreamina-seedance-2-5" / "dreamina-seedance-2-5-flash" = the same five models on a third channel (apihk, names exactly as on apihk): limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), NO web search; draft (样片) exists only on "dreamina-seedance-2-5" (either wallet, final 720p or 1080p — never 4K), and on that model first/last-frame, edit and extend are sent with an adaptive ratio automatically. Its content review is comparatively lenient — you may suggest it (ask first) when a prompt keeps being moderated on the other channels; otherwise use it only when the user asks for apihk / dreamina. "wan3" = 阿里万相 3.0 (All-in-One, different upstream): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, accepts one document/web-link reference, and is billed PER SECOND (¥0.3/0.6/1.2 per second by resolution) instead of per token. wan3 does NOT support 21:9, edit/extend, subtitle erase, or the portrait library — its references must be plain media, and its default ratio is "adaptive". "wan3-prime" = 万相 3.0 Prime: IDENTICAL to "wan3" in every capability and every input field — same modes, same 10/5/5 materials, same 2–30s, same 480P/720P/1080P, same document/web-link slot, same restrictions. The ONLY differences are the upstream model name and the price (≈1.33× wan3, i.e. ¥0.4/0.8/1.6 per second). Pick it when the user asks for the higher tier; otherwise "wan3". "kling4" = 可灵 4.0 (Kling via Miau gateway): 3–30s whole seconds (NO smart duration, duration -1 is rejected), 720p/1080p/2k/4k, ratios 16:9/9:16/1:1/21:9/adaptive, text-to-video / firstFrame / firstFrame+lastFrame ONLY — it takes NO referenceImages, referenceVideos or audio; no seed, no web search, no portrait library (asset:// rejected; local files and https URLs are uploaded to a public link automatically); billed PER SECOND through the platform balance (¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k, ×3 at 4k; failed tasks are refunded). "kling4-omni" = 可灵 4.0 Omni: everything "kling4" does, PLUS 全能参考 with up to 10 referenceImages + 5 referenceVideos (≤15 files in total, reference videos ≤30s combined) — still NO audio references; priced like "kling4" (a reference video raises the billed seconds to input+output, so it costs more). Pick Kling when the user asks for 可灵/Kling, a 2k/4k output, or 30s single-shot; the shared upstream account allows only ~5 Kling tasks at once — extra ones fail with a concurrency error (refunded), so do not queue a big Kling batch in one go. "depth" = 深度捕捉: NOT a generator but a ONE-SOURCE-VIDEO transform that outputs a grayscale depth video (near = bright, far = dark), useful as a motion/structure reference for a later generation. Pass the source ONLY via referenceVideos with exactly 1 item (local path or https URL; local files over 100 MB are rejected up front — compress with ffmpeg-win first; longer/larger sources than a few seconds are untested); no images, audio, firstFrame/lastFrame or taskMode. resolution is accepted (480p/720p/1080p) but every tier produces the SAME output at the SAME price — leave the default. Billed a flat per-call fee through the platform balance or Miau key (¥0.5 at time of writing, NOT per second). duration, ratio and generateAudio are ignored — output length and framing follow the source. The schema still requires a prompt: send a short label such as "深度捕捉"; it is not sent upstream.',
       ),
       resolution: zEnumOf(ALL_VIDEO_RESOLUTIONS).optional().describe(
         'Output resolution. Default 720p. 480p = cheapest draft; 1080p works with model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3", Kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); 2k is Kling-only (Kling has no 480p). Do NOT pass "4k": 4K costs far more and must be confirmed twice by the USER in the video workbench UI — this tool refuses it, so tell the user to create the 4K card there instead. "depth" accepts 480p / 720p / 1080p but all three give the same result and price.',
@@ -432,8 +436,11 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         + 'decided by the path extension (pdf/doc/docx/xls/xlsx/ppt/pptx/txt/md/key/pages/numbers = document). '
         + 'Ignored by Seedance models.',
       ),
+      outputFormat: z.enum(['mp4', 'mov']).optional().describe(
+        '"dreamina-seedance-2-5" ONLY: output container "mp4" (default) or "mov" (post-production; some players cannot open it). Ignored by other models and by draft.',
+      ),
       draft: z.boolean().optional().describe(
-        'Seedance "2.5" or "cn-seedance-2.5" (NOT "2.5-flash", NOT the other cn-seedance-*) + platform balance ONLY. true = render a cheap 480p 样片 (draft preview, billed as normal '
+        'Seedance "2.5" or "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" (either wallet) — NOT "2.5-flash", NOT the other cn-seedance-* / dreamina-*. true = render a cheap 480p 样片 (draft preview, billed as normal '
         + '480p) to check composition/motion first. Resolution is forced to 480p. If the user likes it, call '
         + 'finalize_video_draft with its taskId to get the 1080p final (within 7 days) — do NOT regenerate from '
         + 'scratch. Use it when the user wants to preview cheaply, or for expensive long takes. '
@@ -458,7 +465,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       finalResolution?: unknown
     }
     if (p.draft && !supportsSeedanceDraft(p.model)) {
-      return textResult(buildErrorBanner('generate_video', new Error('draft (样片) is Seedance "2.5" only — pass model "2.5" (or "cn-seedance-2.5" on the Roneyun-cn channel).')))
+      return textResult(buildErrorBanner('generate_video', new Error('draft (样片) is Seedance 2.5 only — pass model "2.5" (or "cn-seedance-2.5" on the Roneyun-cn channel, "dreamina-seedance-2-5" on apihk).')))
     }
     // 分镜:{type:'off'} / 没带 shots 的 customize 都归一成「没有」,以后各层只认归一后的形状。
     // 但 customize 却没给镜头是明确的误用,不能悄悄退成单镜头(用户会拿到一条没分镜的片子)。
@@ -499,24 +506,28 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       'Turn a finished Seedance 2.5 样片 (a 480p draft made with generate_video draft:true) into the 1080p FINAL ' +
       'video. Pass ONLY the draft\'s taskId: upstream reuses the draft\'s prompt, references, duration, ratio, ' +
       'seed and audio setting — they cannot be changed or resent (to change anything, make a new draft). ' +
-      'Works within 7 days of the draft, on platform balance only, and must run under the same billing pool ' +
+      'Works within 7 days of the draft, on platform balance only ("dreamina-seedance-2-5" drafts work on either wallet), and must run under the same billing pool ' +
       'that made the draft. Always 1080p: a 4K final needs the USER to click "生成 4K 成片" in the workbench and ' +
       'confirm twice — there is no parameter for it and you cannot confirm on their behalf. Blocks and reports like generate_video.',
     annotations: WRITE_ADDITIVE_REMOTE,
     inputSchema: z.object({
       taskId: z.string().min(1).describe('taskId of the SUCCEEDED draft — the task_… id generate_video returned.'),
-      model: z.enum(['2.5', 'cn-seedance-2.5']).optional().describe(
-        'Model the draft was made with. Default "2.5"; pass "cn-seedance-2.5" for a draft made on the Roneyun-cn channel (the final must go to the same channel).',
+      model: z.enum(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5']).optional().describe(
+        'Model the draft was made with. Default "2.5"; pass "cn-seedance-2.5" for a draft made on the Roneyun-cn channel, or "dreamina-seedance-2-5" for one made on apihk (the final must go to the same channel).',
       ),
     }),
   }, async (params, ctx?: unknown) => {
-    const { taskId, model } = params as { taskId: string; model?: 'cn-seedance-2.5' | '2.5' }
+    const { taskId, model } = params as { taskId: string; model?: 'cn-seedance-2.5' | '2.5' | 'dreamina-seedance-2-5' }
     return renderAndWait(
       router,
       'finalize_video_draft',
       // 走 generate_video 同一条主进程链路;成片的组包在传输层按 fromDraftTaskId 换成 draft_task。
       // 模型只认这两个(样片只有 2.5 家族有),缺省 / 其它一律 "2.5"。
-      { prompt: '由样片生成成片', model: model === 'cn-seedance-2.5' ? 'cn-seedance-2.5' : '2.5', fromDraftTaskId: taskId.trim() },
+      {
+        prompt: '由样片生成成片',
+        model: model === 'cn-seedance-2.5' || model === 'dreamina-seedance-2-5' ? model : '2.5',
+        fromDraftTaskId: taskId.trim(),
+      },
       extractCodexThreadId(ctx),
     )
   })

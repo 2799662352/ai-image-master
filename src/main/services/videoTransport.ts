@@ -29,9 +29,12 @@ import { MediaKitApiError } from './mediaKit/client'
 import { SeedanceApiError } from './seedance/apiError'
 import { coerceDocumentOrLink } from '../../shared/wan3Document'
 import {
+  apihkNeedsAdaptiveRatio,
   buildSeedanceApihkCreateBody,
+  buildSeedanceApihkFinalFromDraftBody,
   buildSeedanceGatewayCreateBody,
   buildSeedanceGatewayFinalFromDraftBody,
+  type SeedanceApihkOmniTaskType,
 } from './seedanceGateway/request'
 import { describeMissingGatewayToken } from './seedanceGateway/credentials'
 import { gatewayPlatformHeaders } from './auth/gatewayToken'
@@ -50,7 +53,7 @@ import type {
 } from './seedance/types'
 import { resolveSeedanceModelId } from './seedance/modelIds'
 import { assertPublicUrlMediaOnly } from './seedance/assetPublicUrl'
-import type { VideoModelAlias } from '../../types/seedance'
+import { capabilitiesFor, supportsSeedanceDraft, type VideoModelAlias } from '../../types/seedance'
 
 /** 提交一次生成所需的全部已解析信息。收敛与校验由 taskManager 在上游做完。 */
 export interface VideoSubmitContext {
@@ -298,6 +301,19 @@ export function createSeedanceGatewayTransport(
 }
 
 /**
+ * `omni_reference_task_type`:卡片模式是「编辑 / 延长视频」就显式给 `edit` / `extend`(任务类型明确,且这两种有
+ * 比例 / 时长限制,让上游按类型校验比 `auto` 猜靠谱);「全能参考 / 参考图」给 `reference`;首帧、首尾帧、
+ * 文生视频一律 `auto`(= 不带字段,模型按素材判定)。`taskMode` 是 taskManager 按能力表算好的,优先于 `mode`。
+ */
+function omniTaskTypeFor(ctx: VideoSubmitContext): SeedanceApihkOmniTaskType | undefined {
+  if (ctx.taskMode === 'edit') return 'edit'
+  if (ctx.taskMode === 'extend') return 'extend'
+  const mode = ctx.input.mode
+  if (mode === 'multimodal_ref' || mode === 'reference_images') return 'reference'
+  return undefined
+}
+
+/**
  * apihk 渠道的 Seedance(`dreamina-seedance-*`)—— 经 Miau 网关的 doubao 任务插件。
  *
  * 与 `createSeedanceGatewayTransport` 同样造**两条**按钱包钉死的实例(平台余额 / 自填 Miau Key,理由见那边),
@@ -305,7 +321,13 @@ export function createSeedanceGatewayTransport(
  *  - 客户端配的是插件的方舟原生路由(`SEEDANCE_APIHK_TASKS_PATH`,相对网关根地址),提交与轮询同一段;
  *  - 请求体是方舟扁平形状(`buildSeedanceApihkCreateBody`),不是 `metadata` 信封。
  *
- * 不带样片 / 成片、不带联网搜索:能力表里这几行都没开,提交前的校验已经拦下;这里再见到也一律不发。
+ * 不带联网搜索(文档没有这个参数)。**样片 / 「样片出成片」只有 2.5 一行开**(能力表 `draft`):
+ *  - 样片:扁平体加 `draft: true`、分辨率强制 480p;
+ *  - 成片:`content` 只放样片的 `draft_task` + `resolution`(720p / 1080p),提示词 / 素材 / 时长 / 比例 /
+ *    seed / 音频开关一概不再发(沿用样片,重传会被拒;文档示例里的那句 text 不带)。
+ * 另外 2.5 才有的 `omni_reference_task_type`(编辑 / 延长 / 参考生视频按卡片模式显式给,其余走 `auto` = 不带)、
+ * `output_format`(只在选了 `mov` 时带)与「首帧 / 尾帧 / 编辑 / 延长任务比例必须 adaptive」都由能力表驱动,
+ * 别的模型(2.0 系、Flash)一个字段都不多发。
  */
 export function createSeedanceApihkTransport(
   client: SeedanceGatewayClient,
@@ -323,8 +345,26 @@ export function createSeedanceApihkTransport(
       } catch (e) {
         return Promise.reject(e)
       }
+      const model = resolveSeedanceModelId(ctx.model)
+      if (ctx.input.fromDraftTaskId) {
+        // 样片出成片:只有 draft_task + 分辨率。能不能走到这里由 taskManager 按能力表把过关
+        // (模型要开样片、钱包要在 draftBillings 里、分辨率要在 draftFinalResolutions 里);这里再核一道模型:
+        // 没开样片的模型绝不能落到下面的普通组包上 —— 那会悄悄发出一条要付费的正常生成。
+        if (!supportsSeedanceDraft(ctx.model)) return Promise.reject(new Error('样片模式只有 Seedance 2.5 支持'))
+        return client.createTask(
+          buildSeedanceApihkFinalFromDraftBody({
+            model,
+            draftTaskId: ctx.input.fromDraftTaskId,
+            resolution: ctx.input.finalResolution,
+          }),
+          resolveToken().token,
+        )
+      }
+      const caps = capabilitiesFor(ctx.model)
+      const omniTaskType = caps.omniTaskType ? omniTaskTypeFor(ctx) : undefined
+      const outputFormat = caps.outputFormats?.includes('mov') && !ctx.input.draft ? ctx.input.outputFormat : undefined
       const body = buildSeedanceApihkCreateBody({
-        model: resolveSeedanceModelId(ctx.model),
+        model,
         content: ctx.content,
         ratio: ctx.ratio,
         resolution: ctx.resolution,
@@ -332,6 +372,14 @@ export function createSeedanceApihkTransport(
         generateAudio: ctx.input.generateAudio,
         promptFallback: ctx.input.prompt,
         ...(typeof ctx.input.seed === 'number' ? { seed: ctx.input.seed } : {}),
+        // 样片:只有能力表开了样片的模型才会走到这(taskManager 已拦),再核一遍,别让别的行带出 draft。
+        ...(ctx.input.draft && caps.draft ? { draft: true } : {}),
+        ...(omniTaskType ? { omniTaskType } : {}),
+        ...(outputFormat ? { outputFormat } : {}),
+        // 文档:2.5 的首帧 / 首尾帧 / 编辑 / 延长不得指定具体比例。只对声明了 omniTaskType 的 2.5 生效。
+        ...(caps.omniTaskType && apihkNeedsAdaptiveRatio({ omniTaskType, content: ctx.content })
+          ? { adaptiveRatio: true }
+          : {}),
       })
       return client.createTask(body, resolveToken().token)
     },

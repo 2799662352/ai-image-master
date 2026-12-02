@@ -1825,6 +1825,8 @@ const electronAPI: ElectronAPI = {
       taskId?: string
       threadId?: string
       billing?: VideoBillingSource
+      /** 这条任务请求的输出封装(只有 mov 需要传:落盘按它定扩展名 / mime)。 */
+      outputFormat?: 'mov'
     }) =>
       safeInvoke<{ ok: boolean; localPath?: string; remoteUrl?: string; error?: string }>(
         'video-workbench:repersist', payload,

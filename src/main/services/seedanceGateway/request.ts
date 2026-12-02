@@ -30,9 +30,11 @@
  */
 
 import {
+  SEEDANCE_DRAFT_FINAL_RESOLUTION,
   SEEDANCE_DRAFT_RESOLUTION,
   coerceDraftFinalResolution,
   type SeedanceDraftFinalResolution,
+  type VideoOutputFormat,
 } from '../../../types/seedance'
 import type { SeedanceContentItem } from '../seedance/types'
 
@@ -83,7 +85,13 @@ export type SeedanceGatewayCreateTaskBody = SeedanceGatewayGenerateBody | Seedan
  * apihk 渠道的提交体:网关 doubao 任务插件的**方舟原生路由**收的是方舟扁平形状 —— 没有 `metadata`
  * 包裹、没有顶层 `prompt`,与文件头说的 vvdance 直连同形。插件自己从 `content[]` 的 text 拼提示词,
  * 再把整份当方舟请求体转给 apihk。`content[]` 同样原样透传,三条不变量的理由同上。
- * 样片 / 联网搜索这条渠道不开(见能力表),所以这里没有 `draft` / `tools`。
+ * 联网搜索这条渠道不开(见能力表),所以这里没有 `tools`。
+ *
+ * apihk 官方文档(apihelp.chinarouter.net/zh/videos/seedance)里 2.5 才有的三个入参都在这里,
+ * 且**只有能力表声明过的模型才会带**(`draft` / `omni_reference_task_type` / `output_format`):
+ *  - `draft: true` = 样片,分辨率只能 480p;
+ *  - `omni_reference_task_type` = `auto`(缺省,不带)/ `reference` / `edit` / `extend`;
+ *  - `output_format` = `mp4`(缺省,不带)/ `mov`。
  */
 export interface SeedanceApihkCreateBody {
   model: string
@@ -93,10 +101,30 @@ export interface SeedanceApihkCreateBody {
   resolution: string
   generate_audio: boolean
   seed?: number
+  draft?: true
+  omni_reference_task_type?: SeedanceApihkOmniTaskType
+  output_format?: VideoOutputFormat
+}
+
+/** 文档里除 `auto` 之外的三种(`auto` 等于不带,所以不出现在请求体里)。 */
+export type SeedanceApihkOmniTaskType = 'reference' | 'edit' | 'extend'
+
+/**
+ * apihk 的「样片出成片」:文档示例的 `content` 里放样片的 `draft_task`,外加 `resolution`(720p / 1080p)。
+ * 提示词 / 参考素材 / 时长 / 比例 / seed / 音频开关方舟沿用样片,**一样都不再发** —— 与网关信封那条路同一条
+ * 规则(重传会被拒);文档示例里的那句 text 只是示意,发了反而多一个被拒的可能,所以不带。
+ */
+export interface SeedanceApihkFinalFromDraftBody {
+  model: string
+  content: [{ type: 'draft_task'; draft_task: { id: string } }]
+  resolution: SeedanceDraftFinalResolution
 }
 
 /** 网关视频客户端收的全部提交体。 */
-export type SeedanceGatewayClientBody = SeedanceGatewayCreateTaskBody | SeedanceApihkCreateBody
+export type SeedanceGatewayClientBody =
+  | SeedanceGatewayCreateTaskBody
+  | SeedanceApihkCreateBody
+  | SeedanceApihkFinalFromDraftBody
 
 export interface SeedanceGatewayRequestInput {
   /** 已解析好的上游模型 id（如 `doubao-seedance-2-0-260128`），这里不做任何改写。 */
@@ -169,9 +197,43 @@ export function buildSeedanceGatewayCreateBody(
   }
 }
 
-export function buildSeedanceApihkCreateBody(
-  input: Omit<SeedanceGatewayRequestInput, 'draft' | 'webSearch'>,
-): SeedanceApihkCreateBody {
+export interface SeedanceApihkRequestInput extends Omit<SeedanceGatewayRequestInput, 'webSearch'> {
+  /**
+   * `omni_reference_task_type`:只有能力表声明过 `omniTaskType` 的模型(apihk 的 2.5)才会由调用方给;
+   * 缺省 = `auto`,请求体里不出现这个字段。
+   */
+  omniTaskType?: SeedanceApihkOmniTaskType
+  /** `output_format`:只有 `mov` 才写进请求体(`mp4` 是缺省值,不带字段上游就是它)。 */
+  outputFormat?: VideoOutputFormat
+  /**
+   * 比例锁成 `adaptive`。文档:2.5 的首帧 / 首尾帧 / 视频编辑 / 视频延长任务**不得指定具体比例**,
+   * 传了会在任务创建后以 `InvalidParameter.TaskTypeConstraint` 失败 —— 一次白等加一张失败卡片。
+   * 由调用方按能力表与素材角色判断(见 `apihkNeedsAdaptiveRatio`)。
+   */
+  adaptiveRatio?: boolean
+}
+
+/** `content[]` 里有没有首帧 / 尾帧(`role` 在条目顶层,见文件头第 1 条不变量)。 */
+export function hasFrameRole(content: readonly SeedanceContentItem[]): boolean {
+  return content.some((item) => {
+    const role = (item as { role?: unknown }).role
+    return role === 'first_frame' || role === 'last_frame'
+  })
+}
+
+/**
+ * 这次提交的比例是不是必须锁成 `adaptive`:带首帧 / 尾帧,或任务类型是编辑 / 延长。
+ * 这个函数只看素材与任务类型,**不看模型**;「只对 2.5(能力表 `omniTaskType`)生效、2.0 的比例照用户选的发」
+ * 这道闸在调用方(`createSeedanceApihkTransport`),文档只对 2.5 写了这条限制。
+ */
+export function apihkNeedsAdaptiveRatio(input: {
+  omniTaskType?: SeedanceApihkOmniTaskType
+  content: readonly SeedanceContentItem[]
+}): boolean {
+  return input.omniTaskType === 'edit' || input.omniTaskType === 'extend' || hasFrameRole(input.content)
+}
+
+export function buildSeedanceApihkCreateBody(input: SeedanceApihkRequestInput): SeedanceApihkCreateBody {
   // 没有顶层 `prompt` 可兜底:content 里一条 text 都没有时,把兜底提示词作为 text 放进去。
   const fallback = input.promptFallback ?? ''
   const hasText = input.content.some((item) => item.type === 'text')
@@ -179,12 +241,36 @@ export function buildSeedanceApihkCreateBody(
     model: input.model,
     content: hasText || !fallback ? input.content : [{ type: 'text', text: fallback }, ...input.content],
     duration: input.duration ?? SEEDANCE_GATEWAY_DEFAULTS.duration,
-    ratio: input.ratio ?? SEEDANCE_GATEWAY_DEFAULTS.ratio,
-    resolution: input.resolution ?? SEEDANCE_GATEWAY_DEFAULTS.resolution,
+    ratio: input.adaptiveRatio ? 'adaptive' : (input.ratio ?? SEEDANCE_GATEWAY_DEFAULTS.ratio),
+    // 样片只收 480p(其余分辨率方舟直接报错),所以这里强制,不信调用方带来的值。
+    resolution: input.draft
+      ? SEEDANCE_DRAFT_RESOLUTION
+      : (input.resolution ?? SEEDANCE_GATEWAY_DEFAULTS.resolution),
     generate_audio: input.generateAudio ?? SEEDANCE_GATEWAY_DEFAULTS.generateAudio,
     ...(typeof input.seed === 'number' && Number.isFinite(input.seed)
       ? { seed: Math.round(input.seed) }
       : {}),
+    ...(input.draft ? { draft: true as const } : {}),
+    ...(input.omniTaskType ? { omni_reference_task_type: input.omniTaskType } : {}),
+    ...(input.outputFormat === 'mov' ? { output_format: 'mov' as const } : {}),
+  }
+}
+
+/**
+ * apihk 的样片出成片。`resolution` 只认 720p / 1080p / 4k 这三个已知值(调用方已按模型收窄过一次),
+ * 其余一律回落 1080p,不把任意字符串写进上游请求。
+ */
+export function buildSeedanceApihkFinalFromDraftBody(input: {
+  model: string
+  draftTaskId: string
+  resolution?: SeedanceDraftFinalResolution
+}): SeedanceApihkFinalFromDraftBody {
+  const known: readonly string[] = ['720p', '1080p', '4k']
+  return {
+    model: input.model,
+    content: [{ type: 'draft_task', draft_task: { id: input.draftTaskId } }],
+    resolution:
+      input.resolution && known.includes(input.resolution) ? input.resolution : SEEDANCE_DRAFT_FINAL_RESOLUTION,
   }
 }
 

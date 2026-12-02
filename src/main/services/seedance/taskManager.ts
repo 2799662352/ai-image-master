@@ -25,13 +25,15 @@ import type {
 } from './types'
 import {
   SEEDANCE_DRAFT_FINAL_RESOLUTION,
-  SEEDANCE_DRAFT_FINAL_RESOLUTIONS,
   SEEDANCE_DRAFT_RESOLUTION,
   capabilitiesFor,
+  draftFinalResolutionsFor,
+  seedanceDraftBillingAllowed,
   supportsSeedanceDraft,
   validateSeedanceRequest,
 } from './types'
 import { joinKlingShotPrompts } from '../../../types/klingMultiShot'
+import { hasFrameRole } from '../seedanceGateway/request'
 import {
   transportFor,
   type VideoTransport,
@@ -321,12 +323,13 @@ export class SeedanceTaskManager {
     // (去选计费池 / 去填 Miau Key),不会指错路。
     this.transport(model, billing).requireApiKey()
 
-    // 样片 / 成片只在平台余额这条路上有(网关按「本人 + 已成功」查样片、锁渠道);
+    // 样片 / 成片缺省只在平台余额这条路上有(网关按「本人 + 已成功」查样片、锁渠道);
     // 自填 Key 与万相都没有,提前说清楚,别让上游回一句看不懂的参数错误。
+    // 例外是能力表 `draftBillings` 开了两个钱包的模型(apihk 的 2.5:两个钱包都是经 Miau 网关)。
     const isFinalFromDraft = Boolean(input.fromDraftTaskId)
     if (input.draft || isFinalFromDraft) {
       if (!supportsSeedanceDraft(model)) throw new Error('样片模式只有 Seedance 2.5 支持')
-      if (billing !== 'platform') throw new Error('样片模式只在平台余额下可用(自填 Key 不支持)')
+      if (!seedanceDraftBillingAllowed(model, billing)) throw new Error('样片模式只在平台余额下可用(自填 Key 不支持)')
     }
     if (isFinalFromDraft && content.some((item) => item.type !== 'text')) {
       throw new Error('由样片生成成片时不能再带参考素材 —— 方舟沿用样片的素材,重传会被拒')
@@ -334,9 +337,11 @@ export class SeedanceTaskManager {
 
     // 成片分辨率只认 1080p / 4k:这一层拒绝而不是悄悄改成 1080p —— 用户点的是 4K,
     // 却按 1080p 出片计费,比报错更糟。(渲染端 / MCP 的不可信输入在入口已收窄过一次。)
+    // 档位按模型来:缺省渠道是 1080p / 4k,apihk 的 2.5 是 720p / 1080p(没有 4k)。
     const finalResolution = input.finalResolution ?? SEEDANCE_DRAFT_FINAL_RESOLUTION
-    if (isFinalFromDraft && !SEEDANCE_DRAFT_FINAL_RESOLUTIONS.includes(finalResolution)) {
-      throw new Error(`成片分辨率只能是 ${SEEDANCE_DRAFT_FINAL_RESOLUTIONS.join(' / ')}`)
+    const allowedFinalResolutions = draftFinalResolutionsFor(model)
+    if (isFinalFromDraft && !allowedFinalResolutions.includes(finalResolution)) {
+      throw new Error(`成片分辨率只能是 ${allowedFinalResolutions.join(' / ')}`)
     }
     const resolution = isFinalFromDraft
       ? finalResolution
@@ -368,7 +373,10 @@ export class SeedanceTaskManager {
 
     // edit / extend 由上游强制 adaptive（文档 4.9）—— 与其让它悄悄改写我们传的
     // 比例、再让 UI 显示一个与成片不符的值，不如提交时就写成真实生效的那个。
-    const ratio = taskMode ? 'adaptive' : defaultRatio
+    // apihk 的 2.5(能力表 `omniTaskType`)还有一条:带首帧 / 尾帧也只能 adaptive(文档),传具体比例会在任务
+    // 创建后以 TaskTypeConstraint 失败。同样写成真实生效的值,卡片与任务详情才不会显示一个没生效的 16:9。
+    const ratio =
+      taskMode || (capabilitiesFor(model).omniTaskType === true && hasFrameRole(content)) ? 'adaptive' : defaultRatio
 
     // 组包归传输层 —— 各家 provider 的请求体毫无共同点,这里只交出已解析的事实。
     const { id } = await this.transport(model, billing).createTask({
@@ -395,6 +403,10 @@ export class SeedanceTaskManager {
       ...(referenceUrls ? { referenceUrls } : {}),
       ...(input.draft && !isFinalFromDraft ? { draft: true } : {}),
       ...(input.fromDraftTaskId ? { fromDraftTaskId: input.fromDraftTaskId } : {}),
+      // 只记「请求了非缺省的 mov」:落盘按它定扩展名。样片 / 成片不带 output_format,所以不记。
+      ...(input.outputFormat === 'mov' && !input.draft && !isFinalFromDraft && capabilitiesFor(model).outputFormats?.includes('mov')
+        ? { outputFormat: 'mov' as const }
+        : {}),
       status: 'queued',
       createdAt: this.now(),
       updatedAt: this.now(),

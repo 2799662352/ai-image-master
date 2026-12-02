@@ -108,6 +108,44 @@ describe('registerVideoTools / schemas', () => {
     )
   })
 
+  // apihk 的 2.5(`dreamina-seedance-2-5`)也有样片 / 样片出成片;apihk 的 2.0 系 / Flash 没有。
+  it('finalize_video_draft 带 model:dreamina-seedance-2-5 → 成片发给 apihk 的 2.5', async () => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+    const call = vi.mocked(router.call)
+    call.mockImplementation(async (name: string) =>
+      name === 'generate_video'
+        ? { taskId: 'task_final', status: 'queued' }
+        : { found: true, task: { taskId: 'task_final', status: 'failed', error: 'x' } },
+    )
+    await tools.find((t) => t.name === 'finalize_video_draft')!.handler(
+      { taskId: 'task_apihk_draft', model: 'dreamina-seedance-2-5' },
+      undefined,
+    )
+    expect(call).toHaveBeenCalledWith(
+      'generate_video',
+      { prompt: '由样片生成成片', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_apihk_draft' },
+      undefined,
+    )
+  })
+
+  it('generate_video 的 draft 放行 apihk 的 2.5,不放行 apihk 的 2.0 / Flash', async () => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+    router.call.mockResolvedValue({ taskId: 'task_apihk_d', status: 'queued' })
+    await tools.find((t) => t.name === 'generate_video')!.handler(
+      { prompt: 'x', model: 'dreamina-seedance-2-5', draft: true },
+      undefined,
+    )
+    expect(router.call).toHaveBeenCalledWith('generate_video', expect.objectContaining({ model: 'dreamina-seedance-2-5', draft: true }), undefined)
+    router.call.mockClear()
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash']) {
+      const res = await tools.find((t) => t.name === 'generate_video')!.handler({ prompt: 'x', model, draft: true }, undefined)
+      expect(JSON.stringify(res), model).toContain('Seedance 2.5 only')
+    }
+    expect(router.call).not.toHaveBeenCalled()
+  })
+
   it('finalize_video_draft 的模型参数只收 2.5 与 cn-seedance-2.5(样片只有 2.5 家族有)', () => {
     const { tools, server, router } = capture()
     registerVideoTools(server, router)
@@ -119,6 +157,9 @@ describe('registerVideoTools / schemas', () => {
     expect(schema.safeParse({ taskId: 't' }).success).toBe(true)
     expect(schema.safeParse({ taskId: 't', model: 'cn-seedance-2.0-mini' }).success).toBe(false)
     expect(schema.safeParse({ taskId: 't', model: '2.5-flash' }).success).toBe(false)
+    expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-5' }).success).toBe(true)
+    expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-0' }).success).toBe(false)
+    expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-5-flash' }).success).toBe(false)
   })
 
   describe('4K 只能由用户本人二次确认,AI 的调用一律挡下', () => {
@@ -193,7 +234,7 @@ describe('registerVideoTools / schemas', () => {
       { prompt: 'x', model: '2.0', draft: true },
       undefined,
     )
-    expect(JSON.stringify(res)).toContain('Seedance \\"2.5\\" only')
+    expect(JSON.stringify(res)).toContain('Seedance 2.5 only')
     expect(router.call).not.toHaveBeenCalled()
   })
 
@@ -213,7 +254,7 @@ describe('registerVideoTools / schemas', () => {
         { prompt: 'x', model, draft: true },
         undefined,
       )
-      expect(JSON.stringify(res), model).toContain('Seedance \\"2.5\\" only')
+      expect(JSON.stringify(res), model).toContain('Seedance 2.5 only')
     }
     expect(router.call).not.toHaveBeenCalled()
   })
@@ -521,6 +562,22 @@ describe('registerVideoTools / schemas', () => {
     const volcText = ((await checkB.handler({ taskId: 'task_v' })).content[0] as { text: string }).text
     expect(volcText).toContain('finalize_video_draft')
     expect(volcText).not.toContain('cn-seedance-2.5')
+  })
+
+  // 🧬 变异点:去掉 `draftNextStep` 里 dreamina 那一支,这条必红 —— agent 不知道要带 model,
+  // finalize_video_draft 缺省按火山 2.5 去找,网关答 task_origin_not_exist。
+  it('样片成功:apihk 的 2.5 提示里要求 finalize 也带 model,并提醒同一个计费池', async () => {
+    const apihk = makeTask({
+      status: 'succeeded', persistence: 'done', draft: true, model: 'dreamina-seedance-2-5',
+      localPath: 'D:/save/d.mp4', videoUrl: 'https://cdn/d.mp4',
+    })
+    const c = capture({ found: true, task: apihk })
+    registerVideoTools(c.server, c.router)
+    const text = ((await c.tools.find((t) => t.name === 'check_video_task')!.handler({ taskId: 'task_a' })).content[0] as {
+      text: string
+    }).text
+    expect(text).toContain('pass model "dreamina-seedance-2-5" to finalize_video_draft')
+    expect(text).toContain('same billing pool')
   })
 
   it('check_video_task unknown taskId returns explicit guidance', async () => {

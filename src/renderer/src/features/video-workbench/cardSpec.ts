@@ -20,7 +20,7 @@ import type {
 } from '../../../../types/videoWorkbench'
 import { DEFAULT_PROJECT_ID } from '../../../../types/videoWorkbench'
 import type { SeedanceModelAlias } from '../../../../types/seedance'
-import { capabilitiesFor } from '../../../../types/seedance'
+import { capabilitiesFor, coerceVideoOutputFormat } from '../../../../types/seedance'
 import { WORKBENCH_MODES } from './modes'
 import { coerceDocumentOrLink, serializeDocumentOrLink } from '../../../../shared/wan3Document'
 import type { KlingMultiShot } from '../../../../types/klingMultiShot'
@@ -267,6 +267,8 @@ export function normalizeSpec(input: VideoWorkbenchCardInput): VideoWorkbenchSpe
     webSearch: input.webSearch !== false,
     // 同 seed:只在开着时出现,关掉就是没有这个键(与「从未开过」不可区分才对)。
     ...(input.draft === true ? { draft: true } : {}),
+    // 输出封装:只记非缺省的 mov(mp4 = 不带字段 = 缺省),这样「显式选了 mp4」与「没选」不会被当成两种规格。
+    ...(coerceVideoOutputFormat(input.outputFormat) === 'mov' ? { outputFormat: 'mov' as const } : {}),
     // 归一成序列化形态:UI 写 JSON、MCP 写裸 URL,两种都认(coerce)。
     // 认不出的(坏数据/手改过的持久化)当没设置,而不是原样留着等提交时才炸。
     ...(() => {
@@ -327,6 +329,7 @@ export function pickSpec(spec: VideoWorkbenchSpec): VideoWorkbenchSpec {
     ...(spec.seed !== undefined ? { seed: spec.seed } : {}),
     webSearch: spec.webSearch,
     ...(spec.draft ? { draft: true } : {}),
+    ...(spec.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
     ...(spec.documentOrLink ? { documentOrLink: spec.documentOrLink } : {}),
     ...(spec.multiShot ? { multiShot: spec.multiShot } : {}),
     referenceImages: spec.referenceImages,
@@ -358,6 +361,7 @@ export function specEquals(a: VideoWorkbenchSpec, b: VideoWorkbenchSpec): boolea
     && a.seed === b.seed
     && a.webSearch === b.webSearch
     && (a.draft === true) === (b.draft === true)
+    && (a.outputFormat === 'mov') === (b.outputFormat === 'mov')
     // 序列化字符串直接比:同一个槽位值序列化结果稳定(字段顺序由 serialize 固定)。
     && (a.documentOrLink ?? '') === (b.documentOrLink ?? '')
     && klingMultiShotEquals(a.multiShot, b.multiShot)

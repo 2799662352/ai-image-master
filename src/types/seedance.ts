@@ -149,9 +149,33 @@ export interface SeedanceModelCapabilities {
   assetRefs: AssetRefPolicy
   /**
    * 是否支持样片(Seedance 2.5 Draft:先出 480p 预览,满意后用样片任务号出成片)。
-   * 另外还要求平台余额,见 `supportsSeedanceDraft` 的调用方。
+   * 另外还看钱包:缺省只有平台余额,见 `draftBillings` 与 `seedanceDraftBillingAllowed`。
    */
   draft: boolean
+  /**
+   * 样片 / 成片允许用哪几个钱包;缺省 = 只有平台余额(网关按「本人 + 已成功」查样片、锁它的渠道,
+   * 自填 Key 的直连没有这套能力)。apihk 的两个钱包都是经 Miau 网关(平台影子令牌 / 自填 Miau Key),
+   * 样片与成片落在同一个网关账号下就查得到,所以两个都开 —— 但**成片必须用出样片的那个钱包**
+   * (不同钱包是两个网关账号,换了就查不到样片),由 `draftFinalAvailability` 把关。
+   * 读取一律走 `seedanceDraftBillingAllowed`,别直接读这个字段。
+   */
+  draftBillings?: readonly VideoBillingSource[]
+  /**
+   * 样片出成片可选的分辨率;缺省 = `SEEDANCE_DRAFT_FINAL_RESOLUTIONS`(1080p / 4k,方舟直连与网关口径)。
+   * apihk 的 2.5 只到 1080p、没有 4k,而它的文档示例是样片出 720p 成片,所以是 720p / 1080p。
+   * 读取一律走 `draftFinalResolutionsFor`。
+   */
+  draftFinalResolutions?: readonly SeedanceDraftFinalResolution[]
+  /**
+   * 是否收 `omni_reference_task_type`(auto / reference / edit / extend,仅 Seedance 2.5)。
+   * 只有 apihk 的 2.5 一行声明过 —— 别的渠道没有证据收这个字段,多发一个未知字段只会换来一次 400。
+   */
+  omniTaskType?: boolean
+  /**
+   * 输出封装(`output_format`:mp4 / mov,仅 Seedance 2.5)。缺省 = 这个模型没有这个入参。
+   * 数组第一项是缺省值(不带字段时上游的行为)。
+   */
+  outputFormats?: readonly VideoOutputFormat[]
   /**
    * 这个模型接受的画幅。
    *
@@ -266,6 +290,23 @@ export interface SeedanceModelCapabilities {
 
 /** Seedance 全家的画幅集合。万相不一样（有 adaptive、没有 21:9），见它那行。 */
 const SEEDANCE_RATIOS: readonly string[] = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'] as const
+
+/**
+ * apihk 的画幅:官方文档(apihelp.chinarouter.net/zh/videos/seedance)列的是
+ * `16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 / adaptive`,比别的 Seedance 渠道多一个 `adaptive`
+ * (跟随首帧 / 参考素材自动定;2.5 的首帧、首尾帧、编辑、延长任务只能用它)。
+ */
+const APIHK_RATIOS: readonly string[] = [...SEEDANCE_RATIOS, 'adaptive'] as const
+
+/** 视频输出封装(`output_format`)。`mov` 适合专业后期,个别播放器可能不兼容。 */
+export type VideoOutputFormat = 'mp4' | 'mov'
+export const VIDEO_OUTPUT_FORMATS: readonly VideoOutputFormat[] = ['mp4', 'mov'] as const
+
+/** 不可信值收成合法的输出封装;认不出的返回 undefined(= 不带这个字段,上游走缺省 mp4)。 */
+export function coerceVideoOutputFormat(raw: unknown): VideoOutputFormat | undefined {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return (VIDEO_OUTPUT_FORMATS as readonly string[]).includes(value) ? (value as VideoOutputFormat) : undefined
+}
 
 /**
  * 万相的画幅。`adaptive` 是官方默认值（跟随输入素材与意图自动定），
@@ -609,7 +650,9 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
    *  - **提交与轮询走插件的方舟原生路由** `/doubao/api/v3/contents/generations/tasks`,不是
    *    `/v1/video/generations`(网关的统一入口对这几个名字回 503,见 `videoTransport.createSeedanceApihkTransport`);
    *  - 素材同 Roneyun-cn:`assetRefs: 'public-url'` + `publicUrlMediaOnly: true`(apihk 不认我们的人像库 id);
-   *  - **样片、联网搜索都不开**:插件原样透传 `draft` / `tools`,但 apihk 那一侧收不收没有证据;
+   *  - **联网搜索不开**:apihk 文档没有这个参数;**样片只开 2.5 一行**(文档:「仅适用于 Seedance 2.5」,样片出成片的
+   *    `draft_task` 同样),两个钱包都能用,成片可选 720p / 1080p(没有 4k)。2.5 另有两个只属于它的入参:
+   *    `omni_reference_task_type`(`omniTaskType`)与 `output_format`(`outputFormats`);画幅多一个 `adaptive`;
    *  - 能力数字(时长、分辨率、素材上限、edit / extend)照同名火山行抄;分辨率按插件的能力表收窄:
    *    2.0 到 4k、2.5 到 1080p(两个钱包同一套,没有 `platformResolutions`)、Fast / Mini / Flash 只到 720p。
    *
@@ -625,7 +668,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     channel: 'apihk',
     assetRefs: 'public-url',
     draft: false,
-    ratios: SEEDANCE_RATIOS,
+    ratios: APIHK_RATIOS,
     seedMax: 4_294_967_295,
     modes: ALL_VIDEO_WORKBENCH_MODES,
     duration: { min: 4, max: 15 },
@@ -650,7 +693,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     channel: 'apihk',
     assetRefs: 'public-url',
     draft: false,
-    ratios: SEEDANCE_RATIOS,
+    ratios: APIHK_RATIOS,
     seedMax: 4_294_967_295,
     modes: ALL_VIDEO_WORKBENCH_MODES,
     duration: { min: 4, max: 15 },
@@ -675,7 +718,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     channel: 'apihk',
     assetRefs: 'public-url',
     draft: false,
-    ratios: SEEDANCE_RATIOS,
+    ratios: APIHK_RATIOS,
     seedMax: 4_294_967_295,
     modes: ALL_VIDEO_WORKBENCH_MODES,
     duration: { min: 4, max: 15 },
@@ -699,8 +742,12 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     provider: 'vvdance',
     channel: 'apihk',
     assetRefs: 'public-url',
-    draft: false,
-    ratios: SEEDANCE_RATIOS,
+    draft: true,
+    draftBillings: ['platform', 'own-key'],
+    draftFinalResolutions: ['720p', '1080p'],
+    omniTaskType: true,
+    outputFormats: ['mp4', 'mov'],
+    ratios: APIHK_RATIOS,
     seedMax: 4_294_967_295,
     modes: ALL_VIDEO_WORKBENCH_MODES,
     duration: { min: 4, max: 30 },
@@ -725,7 +772,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     channel: 'apihk',
     assetRefs: 'public-url',
     draft: false,
-    ratios: SEEDANCE_RATIOS,
+    ratios: APIHK_RATIOS,
     seedMax: 4_294_967_295,
     modes: ALL_VIDEO_WORKBENCH_MODES,
     duration: { min: 4, max: 30 },
@@ -1046,8 +1093,10 @@ export interface SeedanceRequestShape {
  *   时长、比例、seed 与音频开关,**成片请求里重传任何一样都会被拒**;
  * - 样片任务号从创建起 7 天内有效。
  *
- * 只有 2.5 支持;桌面端只在平台余额(经网关)这条路开放 —— 网关按「本人 + 已成功」
- * 查样片并锁它的渠道(new-api #111 / #113),自填 Key 的直连没有这套能力。
+ * 只有 2.5 支持。钱包:缺省只在平台余额(经网关)开放 —— 网关按「本人 + 已成功」
+ * 查样片并锁它的渠道(new-api #111 / #113),自填 Key 的直连没有这套能力;apihk 的 2.5 例外,
+ * 两个钱包都是经 Miau 网关,所以都开(能力表 draftBillings),但成片必须与样片同一个钱包。
+ * apihk 的成片分辨率是 720p / 1080p(能力表 draftFinalResolutions),它的 2.5 没有 4k。
  */
 export const SEEDANCE_DRAFT_RESOLUTION = '480p'
 /** 成片缺省分辨率。老卡片 / 老载荷没有 `finalResolution` 时一律按它,行为与加 4K 之前完全一致。 */
@@ -1059,7 +1108,11 @@ export const SEEDANCE_DRAFT_FINAL_RESOLUTION = '1080p'
  * 值估价并原样透传给方舟。4K 单价以网关价目为准(见 new-api #194),桌面端不估价。
  */
 export const SEEDANCE_DRAFT_FINAL_RESOLUTIONS = ['1080p', '4k'] as const
-export type SeedanceDraftFinalResolution = (typeof SEEDANCE_DRAFT_FINAL_RESOLUTIONS)[number]
+/**
+ * 成片分辨率的值域。比上面的缺省清单多一个 720p:只有 apihk 的 2.5 开放(能力表 draftFinalResolutions),
+ * 别的渠道的 720p 一律不是合法成片档位 —— 收窄函数 coerceDraftFinalResolution 仍只认 1080p / 4k。
+ */
+export type SeedanceDraftFinalResolution = '720p' | '1080p' | '4k'
 
 /**
  * 把不可信的值收成合法的成片分辨率(渲染端载荷 / MCP 参数 / 旧存档)。
@@ -1105,6 +1158,38 @@ export const SEEDANCE_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000
  */
 export function supportsSeedanceDraft(alias: VideoModelAlias | undefined): boolean {
   return alias !== undefined && SEEDANCE_MODEL_CAPABILITIES[alias]?.draft === true
+}
+
+/**
+ * 这个模型的样片 / 成片能不能用这个钱包。缺省只有平台余额;apihk 的 2.5 两个钱包都行(见 draftBillings)。
+ * 只回答「钱包行不行」,模型有没有样片模式另看 supportsSeedanceDraft。
+ */
+export function seedanceDraftBillingAllowed(
+  alias: VideoModelAlias | undefined,
+  billing: VideoBillingSource | undefined,
+): boolean {
+  if (alias === undefined || billing === undefined) return false
+  const wallets = SEEDANCE_MODEL_CAPABILITIES[alias]?.draftBillings ?? ['platform']
+  return wallets.includes(billing)
+}
+
+/** 这个模型样片出成片可选的分辨率(缺省 1080p / 4k;apihk 的 2.5 是 720p / 1080p)。 */
+export function draftFinalResolutionsFor(alias: VideoModelAlias | undefined): readonly SeedanceDraftFinalResolution[] {
+  return (alias !== undefined ? SEEDANCE_MODEL_CAPABILITIES[alias]?.draftFinalResolutions : undefined) ?? SEEDANCE_DRAFT_FINAL_RESOLUTIONS
+}
+
+/**
+ * 把不可信的成片分辨率收成值域内的一个(720p / 1080p / 4k),认不出的回落 1080p。
+ *
+ * **不按模型收窄**:模型不开放的档位(apihk 的 4k、别的渠道的 720p)原样放过,由调用方用
+ * `draftFinalResolutionsFor(model).includes(...)` 判断并**明说拒绝** —— 用户点的是 4K,悄悄改成 1080p
+ * 出片计费,比报错更糟(`taskManager.submit` 与工作台 `finalizeDrafts` 都是这么做的)。
+ */
+export function coerceDraftFinalResolutionLoose(raw: unknown): SeedanceDraftFinalResolution {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  return (['720p', '1080p', '4k'] as readonly string[]).includes(value)
+    ? (value as SeedanceDraftFinalResolution)
+    : SEEDANCE_DRAFT_FINAL_RESOLUTION
 }
 
 /** 样片还能不能生成成片:从样片创建起 7 天内。缺创建时间时按可用处理(让网关来判)。 */
@@ -1295,6 +1380,8 @@ export interface SeedanceTaskState {
   draft?: boolean
   /** 这是由样片生成的成片:来源样片的任务号。 */
   fromDraftTaskId?: string
+  /** 这条任务请求的输出封装;只有请求了非缺省的 `mov` 才会有(缺省 = mp4),落盘按它定扩展名。 */
+  outputFormat?: VideoOutputFormat
   /** succeeded 时上游回传的 usage.completion_tokens（计费口径,文档 9.1）。 */
   completionTokens?: number
   /**
