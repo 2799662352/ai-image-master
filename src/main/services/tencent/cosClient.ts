@@ -14,7 +14,44 @@ type CosInstance = {
 
 let cosInstance: CosInstance | null = null
 let stsCosInstance: CosInstance | null = null
+let stsAccelerateCosInstance: CosInstance | null = null
 let mediaStsCosInstance: CosInstance | null = null
+
+/**
+ * 开了 COS「全球加速」的桶。往这些桶的 STS 上传**先走加速域名**
+ * (`<桶>.cos.accelerate.myqcloud.com`:就近接入腾讯的接入层,再走内网专线到广州),
+ * 失败再退回默认域名(见 `withAccelerateFallback`)。
+ *
+ * 为什么要:用户机器的出口不一定在境内 —— 挂着香港 / 新加坡出口的代理时,到广州桶的默认域名是一条
+ * 又长又不稳的公网链路,而视频结果转存、参考素材上传都是「用户按了生成」之后的必经步骤。
+ *
+ * 只列**确实开了加速**的桶:没开的桶访问加速域名会回 400 `BucketAccelerateNotEnabled`。
+ * 加速只影响「上传走哪个域名」,**返回 / 落库的链接永远是默认域名** —— 读的人多数在境内,走加速域名下载
+ * 要多付一笔加速流量费却不会更快。
+ */
+const ACCELERATE_BUCKETS: ReadonlySet<string> = new Set(['image-master-1345773498'])
+
+/**
+ * 加速域名的熔断,两档:
+ *
+ * - **短歇**(2 分钟):加速域名只要失败一次就先歇着,不管原因。这样同一次上传的后续重试(mediaRelay 会重试 3 次)
+ *   与同时在传的其它文件直接走默认域名 —— 断网 / 票据过期这类「两边都会失败」的场合,失败耗时不会因为加速翻倍。
+ * - **记过**(10 分钟起、连续中招翻倍、封顶 6 小时):**加速域名失败、紧接着默认域名成功** = 问题确实在加速域名
+ *   这一侧(桶上把加速关了、域名被本地网络拦了、接入层抖动)。被防火墙静默丢包的网络里一次加速尝试要等满
+ *   SDK 的 120 秒超时,不能每 10 分钟罚一次;加速域名成功一次就清零。
+ *
+ * 顺带也是服务端的总开关:在 COS 控制台把桶的全球加速关掉,所有客户端各付一次失败后就自动退回默认域名。
+ */
+const ACCELERATE_PAUSE_MS = 2 * 60 * 1000
+const ACCELERATE_COOLDOWN_BASE_MS = 10 * 60 * 1000
+const ACCELERATE_COOLDOWN_MAX_MS = 6 * 60 * 60 * 1000
+let accelerateStrikes = 0
+let accelerateStrikeUntil = 0
+let accelerateBlockedUntil = 0
+
+function accelerateAllowed(bucket: string): boolean {
+  return ACCELERATE_BUCKETS.has(bucket) && Date.now() >= accelerateBlockedUntil
+}
 
 onCredentialsInvalidated(() => {
   cosInstance = null
@@ -45,33 +82,86 @@ function getCosInstance(): CosInstance {
  * settles (even on fetch failure) so a down endpoint surfaces as a normal
  * upload rejection instead of hanging the SDK.
  */
+function createStsCos(extra: Record<string, unknown> = {}): CosInstance {
+  return new (COS as any)({
+    Protocol: 'https:',
+    Timeout: 120000,
+    ...extra,
+    getAuthorization: (_options: any, callback: any) => {
+      getStsCredentials()
+        .then((c) => {
+          callback({
+            TmpSecretId: c.tmpSecretId,
+            TmpSecretKey: c.tmpSecretKey,
+            SecurityToken: c.sessionToken,
+            StartTime: c.startTime,
+            ExpiredTime: c.expiredTime,
+          })
+        })
+        .catch((err) => {
+          logCosError('sts-getAuthorization', err)
+          // Hand back empty creds so the SDK fails signing and the putObject
+          // callback rejects with an error — never leave the callback unfired
+          // (that would wedge the upload).
+          callback({ TmpSecretId: '', TmpSecretKey: '', SecurityToken: '', StartTime: 0, ExpiredTime: 0 })
+        })
+    },
+  })
+}
+
 function getStsCosInstance(): CosInstance {
-  if (!stsCosInstance) {
-    stsCosInstance = new (COS as any)({
-      Protocol: 'https:',
-      Timeout: 120000,
-      getAuthorization: (_options: any, callback: any) => {
-        getStsCredentials()
-          .then((c) => {
-            callback({
-              TmpSecretId: c.tmpSecretId,
-              TmpSecretKey: c.tmpSecretKey,
-              SecurityToken: c.sessionToken,
-              StartTime: c.startTime,
-              ExpiredTime: c.expiredTime,
-            })
-          })
-          .catch((err) => {
-            logCosError('sts-getAuthorization', err)
-            // Hand back empty creds so the SDK fails signing and the putObject
-            // callback rejects with an error — never leave the callback unfired
-            // (that would wedge the upload).
-            callback({ TmpSecretId: '', TmpSecretKey: '', SecurityToken: '', StartTime: 0, ExpiredTime: 0 })
-          })
-      },
-    })
-  }
+  if (!stsCosInstance) stsCosInstance = createStsCos()
   return stsCosInstance!
+}
+
+/**
+ * 同一张 STS 票据、同一个桶,只是请求发往全球加速域名。SDK 的 `UseAccelerate` 是**实例级**开关
+ * (putObject / sliceUploadFile 不认单次请求的同名参数),所以单独一个实例。
+ */
+function getStsAccelerateCosInstance(): CosInstance {
+  if (!stsAccelerateCosInstance) stsAccelerateCosInstance = createStsCos({ UseAccelerate: true })
+  return stsAccelerateCosInstance!
+}
+
+/**
+ * 先走加速域名、失败退回默认域名(只对 `ACCELERATE_BUCKETS` 里的桶,且不在熔断期内)。
+ *
+ * **对外的失败语义与没有加速时逐字相同**:加速那一次失败从不直接抛给调用方,最后抛出来的一定是默认域名
+ * 那一次的错 —— 上层(mediaRelay 的重试、票据失效重签、Pic-Operations 回落)看到的还是原来那些错。
+ */
+async function withAccelerateFallback(
+  op: string,
+  ctx: Record<string, unknown>,
+  bucket: string,
+  run: (cos: CosInstance) => Promise<void>,
+): Promise<void> {
+  if (!accelerateAllowed(bucket)) {
+    await run(getStsCosInstance())
+    return
+  }
+  try {
+    await run(getStsAccelerateCosInstance())
+    accelerateStrikes = 0
+    return
+  } catch (err) {
+    console.warn(`[cosClient] ${op}: 加速域名上传失败,退回默认域名重传`, {
+      ...ctx,
+      code: (err as { code?: unknown })?.code,
+      statusCode: (err as { statusCode?: unknown })?.statusCode,
+      message: err instanceof Error ? err.message : (err as { message?: unknown })?.message,
+    })
+    accelerateBlockedUntil = Math.max(accelerateBlockedUntil, Date.now() + ACCELERATE_PAUSE_MS)
+  }
+  // 这一次抛错 = 两边都失败 → 不是加速域名的问题,只有上面的短歇、不记过。
+  await run(getStsCosInstance())
+  const now = Date.now()
+  // 同时在传的几个文件会一起撞上同一次故障:已经在记过期内就不重复记,否则一次故障会被算成好几次。
+  if (now >= accelerateStrikeUntil) {
+    accelerateStrikes += 1
+    accelerateStrikeUntil =
+      now + Math.min(ACCELERATE_COOLDOWN_MAX_MS, ACCELERATE_COOLDOWN_BASE_MS * 2 ** (accelerateStrikes - 1))
+  }
+  accelerateBlockedUntil = Math.max(accelerateBlockedUntil, accelerateStrikeUntil)
 }
 
 /**
@@ -229,32 +319,34 @@ async function withPicOperationsFallback(
  * stored link is a permanent COS URL instead of an expiring model URL.
  */
 export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): Promise<string> {
-  const cos = getStsCosInstance()
   await ensureStsCredentials()
   const Key = opts.key.replace(/^\/+/, '')
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key }
   await withPicOperationsFallback('uploadBufferToBucket', ctx, opts.picOperations, (Headers) =>
-    new Promise<void>((resolve, reject) => {
-      cos.putObject(
-        {
-          Bucket: opts.bucket,
-          Region: opts.region,
-          Key,
-          Body: opts.body,
-          ContentType: opts.contentType,
-          ...(Headers ? { Headers } : {}),
-        },
-        (err: any) => {
-          if (err) {
-            logCosError('uploadBufferToBucket', err, ctx)
-            reject(err)
-            return
-          }
-          resolve()
-        },
-      )
-    }),
+    withAccelerateFallback('uploadBufferToBucket', ctx, opts.bucket, (cos) =>
+      new Promise<void>((resolve, reject) => {
+        cos.putObject(
+          {
+            Bucket: opts.bucket,
+            Region: opts.region,
+            Key,
+            Body: opts.body,
+            ContentType: opts.contentType,
+            ...(Headers ? { Headers } : {}),
+          },
+          (err: any) => {
+            if (err) {
+              logCosError('uploadBufferToBucket', err, ctx)
+              reject(err)
+              return
+            }
+            resolve()
+          },
+        )
+      }),
+    ),
   )
+  // 链接永远是默认域名,哪怕这次是经加速域名传上去的(见 ACCELERATE_BUCKETS 的注释)。
   return `https://${opts.bucket}.cos.${opts.region}.myqcloud.com/${Key}`
 }
 
@@ -294,61 +386,61 @@ export interface UploadStreamToBucketOptions {
  * Returns the canonical public https URL of the uploaded object.
  */
 export async function uploadStreamToBucket(opts: UploadStreamToBucketOptions): Promise<string> {
-  const cos = getStsCosInstance()
   await ensureStsCredentials()
   const Key = opts.key.replace(/^\/+/, '')
   const hardTimeoutMs = opts.hardTimeoutMs ?? SLICE_UPLOAD_HARD_TIMEOUT_MS
 
-  // round-5 加固(同 uploadStream): 抓 taskId 以便异常分支显式 cancelTask,
-  // 强制 SDK evict 内部 TaskInfo Map 里的文件 fd。这里用 STS 实例自己的
-  // cancelTask(模块级 cancelUpload 绑的是永久 key 实例, 不通用)。
-  let taskId: string | undefined
-  const safeCancel = (): void => {
-    if (!taskId) return
-    try { cos.cancelTask(taskId) } catch { /* SDK 内部可能已 cleanup */ }
-  }
-
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key, filePath: opts.filePath }
   await withPicOperationsFallback('uploadStreamToBucket', ctx, opts.picOperations, (Headers) =>
-    new Promise<void>((resolve, reject) => {
-      taskId = undefined
-      const hardTimer = setTimeout(() => {
-        logCosError(
-          'uploadStreamToBucket-timeout',
-          new Error(`sliceUploadFile 超过 ${hardTimeoutMs}ms 仍未完成`),
-          { ...ctx, taskId },
-        )
-        safeCancel()
-        reject(new Error('sliceUploadFile timeout'))
-      }, hardTimeoutMs)
-      hardTimer.unref?.()
+    withAccelerateFallback('uploadStreamToBucket', ctx, opts.bucket, (cos) =>
+      new Promise<void>((resolve, reject) => {
+        // round-5 加固(同 uploadStream): 抓 taskId 以便异常分支显式 cancelTask,
+        // 强制 SDK evict 内部 TaskInfo Map 里的文件 fd。taskId 属于发起这一次上传的那个实例
+        // (默认域名与加速域名是两个实例),所以 cancel 必须打在同一个 `cos` 上,且每次尝试各记各的。
+        let taskId: string | undefined
+        const safeCancel = (): void => {
+          if (!taskId) return
+          try { cos.cancelTask(taskId) } catch { /* SDK 内部可能已 cleanup */ }
+        }
+        const hardTimer = setTimeout(() => {
+          logCosError(
+            'uploadStreamToBucket-timeout',
+            new Error(`sliceUploadFile 超过 ${hardTimeoutMs}ms 仍未完成`),
+            { ...ctx, taskId },
+          )
+          safeCancel()
+          reject(new Error('sliceUploadFile timeout'))
+        }, hardTimeoutMs)
+        hardTimer.unref?.()
 
-      cos.sliceUploadFile(
-        {
-          Bucket: opts.bucket,
-          Region: opts.region,
-          Key,
-          FilePath: opts.filePath,
-          ContentType: opts.contentType,
-          ...(Headers ? { Headers } : {}),
-          onProgress: opts.onProgress,
-          onTaskReady: (id: string) => {
-            taskId = id
+        cos.sliceUploadFile(
+          {
+            Bucket: opts.bucket,
+            Region: opts.region,
+            Key,
+            FilePath: opts.filePath,
+            ContentType: opts.contentType,
+            ...(Headers ? { Headers } : {}),
+            onProgress: opts.onProgress,
+            onTaskReady: (id: string) => {
+              taskId = id
+            },
           },
-        },
-        (err: any) => {
-          clearTimeout(hardTimer)
-          if (err) {
-            logCosError('uploadStreamToBucket', err, ctx)
-            safeCancel()
-            reject(err)
-            return
-          }
-          resolve()
-        },
-      )
-    }),
+          (err: any) => {
+            clearTimeout(hardTimer)
+            if (err) {
+              logCosError('uploadStreamToBucket', err, ctx)
+              safeCancel()
+              reject(err)
+              return
+            }
+            resolve()
+          },
+        )
+      }),
+    ),
   )
+  // 链接永远是默认域名,哪怕这次是经加速域名传上去的(见 ACCELERATE_BUCKETS 的注释)。
   return `https://${opts.bucket}.cos.${opts.region}.myqcloud.com/${Key}`
 }
 
