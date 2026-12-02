@@ -109,6 +109,7 @@ function exportCard(card: VideoWorkbenchCard): WorkbenchIRCard {
     ...(card.seed !== undefined ? { seed: card.seed } : {}),
     webSearch: card.webSearch,
     ...(card.draft ? { draft: true } : {}),
+    ...(card.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
     ...(card.documentOrLink ? { documentOrLink: card.documentOrLink } : {}),
     ...(card.multiShot ? { multiShot: card.multiShot } : {}),
     referenceImages: card.referenceImages.map((m, i) => exportMaterial(m, card.id, 'referenceImages', i)),
@@ -252,6 +253,9 @@ function describeSpecDrift(cur: VideoWorkbenchSpec, next: VideoWorkbenchSpec): s
   if ((cur.draft === true) !== (next.draft === true)) {
     parts.push(`draft(现 ${cur.draft === true} / 你写 ${next.draft === true})`)
   }
+  if ((cur.outputFormat === 'mov') !== (next.outputFormat === 'mov')) {
+    parts.push(`outputFormat(现 ${cur.outputFormat ?? 'mp4'} / 你写 ${next.outputFormat ?? 'mp4'})`)
+  }
   if ((cur.documentOrLink ?? '') !== (next.documentOrLink ?? '')) {
     // 只报「有/无」与展示名 —— 序列化 JSON 原样打进冲突提示没人读得懂。
     const label = (raw: string | undefined): string =>
@@ -327,7 +331,7 @@ function resolveMaterials(
  */
 const IR_CARD_CONTENT_KEYS = [
   'prompt', 'model', 'resolution', 'ratio', 'duration',
-  'generateAudio', 'mode', 'seed', 'webSearch', 'draft', 'documentOrLink', 'multiShot',
+  'generateAudio', 'mode', 'seed', 'webSearch', 'draft', 'outputFormat', 'documentOrLink', 'multiShot',
   'referenceImages', 'referenceVideos', 'referenceAudios',
 ] as const satisfies readonly (keyof WorkbenchIRCard)[]
 
@@ -367,6 +371,9 @@ function irCardToInput(
     seed: card.seed ?? null,
     webSearch: card.webSearch,
     draft: card.draft === true,
+    // 声明式:没写 = 缺省 mp4,而不是「沿用旧值」。updateCard 里 undefined 表示不动、null 才是清掉,
+    // 所以没写要落成 null(normalizeSpec 只留 mov)。
+    outputFormat: card.outputFormat ?? null,
     // 同样是声明式:没写就是「清掉」,不沿用旧值。
     documentOrLink: card.documentOrLink ?? '',
     // 同样是声明式:没写分镜 = 单镜头。
@@ -663,7 +670,13 @@ export function planApplyIR(
         }
         // seed / multiShot 是「没有就不出现键」的规格字段:先摘掉再铺新规格,IR 没写 seed
         // 才能真的清成随机、没写 multiShot(或写 off)才能真的退回单镜头,而不是被 cur 的旧值顶回来。
-        const { seed: _dropped, multiShot: _droppedMultiShot, ...rest } = cur
+        // outputFormat 同理:没写 = 回到缺省 mp4,不能被 cur 的 mov 顶回来。
+        const {
+          seed: _dropped,
+          multiShot: _droppedMultiShot,
+          outputFormat: _droppedOutputFormat,
+          ...rest
+        } = cur
         const next: VideoWorkbenchCard = {
           ...rest,
           ...claim.spec,

@@ -17,6 +17,7 @@ import type {
   SeedanceTaskMode,
   SeedanceTaskStatus,
   VideoBillingSource,
+  VideoOutputFormat,
   VideoResolution,
 } from './seedance'
 import type { VideoWorkbenchMode } from './videoModes'
@@ -48,8 +49,14 @@ export interface VideoWorkbenchSpec {
   /**
    * 样片模式(Seedance 2.5 + 平台余额):开着时出 480p 样片,满意后在卡上一键生成 1080p 成片。
    * 缺省 = 关。只在 2.5 下生效,切到别的模型时保留开关但不发(`effectiveDraft`)。
+   * 钱包:缺省模型只有平台余额;apihk 的 2.5 两个钱包都行(能力表 `draftBillings`)。
    */
   draft?: boolean
+  /**
+   * 输出封装(`mp4` / `mov`)。仅能力表声明了 `outputFormats` 的模型(apihk 的 2.5)有这个入参;
+   * 缺省 = 不带(上游走 mp4)。样片模式下不带。切到别的模型时保留值但不发。
+   */
+  outputFormat?: VideoOutputFormat
   /**
    * 文档 / 网页链接槽（仅万相 3.0）。存**序列化后的 JSON 字符串**，空/缺省 = 未设置。
    *
@@ -441,8 +448,10 @@ export interface VideoWorkbenchCardInput {
   /** 随机种子;传 null 表示清除（恢复随机）。 */
   seed?: number | null
   webSearch?: boolean
-  /** 样片模式(Seedance 2.5 + 平台余额)。 */
+  /** 样片模式(Seedance 2.5;缺省模型仅平台余额,apihk 的 2.5 两个钱包都行)。 */
   draft?: boolean
+  /** 输出封装(仅 apihk 的 2.5)。传 null = 清除(回到缺省 mp4)。 */
+  outputFormat?: VideoOutputFormat | null
   /** 文档 / 网页链接槽（仅万相）。序列化 JSON；空串 = 清除。 */
   documentOrLink?: string
   /** 分镜(仅可灵)。传 null = 清除(回到单镜头)。 */
@@ -611,8 +620,10 @@ export interface WorkbenchIRCard {
   mode?: VideoWorkbenchMode
   seed?: number
   webSearch?: boolean
-  /** 样片模式(Seedance 2.5 + 平台余额)。声明式:没写 = 关。 */
+  /** 样片模式(Seedance 2.5;缺省模型仅平台余额,apihk 的 2.5 两个钱包都行)。声明式:没写 = 关。 */
   draft?: boolean
+  /** 输出封装(仅 apihk 的 2.5)。声明式:没写 = 缺省 mp4。 */
+  outputFormat?: VideoOutputFormat
   documentOrLink?: string
   /** 分镜(仅可灵)。声明式:没写 = 单镜头。 */
   multiShot?: KlingMultiShot
@@ -807,8 +818,10 @@ export interface VideoWorkbenchSubmitPayload {
    * 缺省交给主进程兜底,那是给**没有渲染层**的 MCP `generate_video` 留的。
    */
   billing?: VideoBillingSource
-  /** Seedance 2.5 样片:出 480p 预览。仅平台余额。 */
+  /** Seedance 2.5 样片:出 480p 预览。缺省模型仅平台余额;apihk 的 2.5 两个钱包都行。 */
   draft?: boolean
+  /** 输出封装(仅 apihk 的 2.5;样片不带)。主进程按能力表再收窄一次。 */
+  outputFormat?: VideoOutputFormat
   /**
    * 由样片生成成片:样片的任务号。给了它,主进程只认这一样 ——
    * 提示词只进日志,素材 / 时长 / 比例 / seed / 音频一律沿用样片。

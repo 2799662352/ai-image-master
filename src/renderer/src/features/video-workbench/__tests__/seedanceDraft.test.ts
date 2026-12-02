@@ -87,3 +87,60 @@ describe('生成 1080P / 4K 成片', () => {
     expect(ownKey.show && !ownKey.enabled && ownKey.reason).toContain('平台余额')
   })
 })
+
+// ─── apihk 的 2.5(dreamina-seedance-2-5):样片两个钱包都开、成片 720P / 1080P、没有 4K ───────────────
+
+describe('apihk 2.5 的样片开关', () => {
+  it('开关生效;2.0 系 / Flash 不生效,提交分辨率不被压成 480p', () => {
+    expect(effectiveDraft({ draft: true, model: 'dreamina-seedance-2-5' })).toBe(true)
+    expect(submitResolution({ draft: true, model: 'dreamina-seedance-2-5', resolution: '1080p' })).toBe('480p')
+    for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash'] as const) {
+      expect(effectiveDraft({ draft: true, model }), model).toBe(false)
+      expect(submitResolution({ draft: true, model, resolution: '720p' }), model).toBe('720p')
+    }
+  })
+
+  // 🧬 变异点:把判据改回「只认平台余额」,自填 Key 那一行必红。
+  it('两个钱包都可用;火山 2.5 的自填 Key 仍置灰', () => {
+    expect(draftToggleAvailability('dreamina-seedance-2-5', 'platform')).toEqual({ available: true })
+    expect(draftToggleAvailability('dreamina-seedance-2-5', 'own-key')).toEqual({ available: true })
+    expect(draftToggleAvailability('2.5', 'own-key').available).toBe(false)
+    expect(draftToggleAvailability('dreamina-seedance-2-0', 'platform').available).toBe(false)
+  })
+})
+
+describe('apihk 2.5 的成片档位', () => {
+  const now = 1_800_000_000_000
+  const draft = {
+    draftRun: true,
+    status: 'succeeded' as const,
+    taskId: 'task_x',
+    startedAt: now - 1000,
+    model: 'dreamina-seedance-2-5' as const,
+  }
+
+  it('720P 是合法的成片档;火山 2.5 里它被当成不认识 → 1080P', () => {
+    expect(draftFinalLabel('720p')).toBe('720P')
+    expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5', draftFinalResolution: '720p' })).toBe('720p')
+    expect(draftFinalResolutionOf({ model: '2.5', draftFinalResolution: '720p' })).toBe('1080p')
+    // 缺省仍是 1080p
+    expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5' })).toBe('1080p')
+  })
+
+  it('这一轮实际分辨率:成片按所选档位(720p 也算)', () => {
+    expect(runResolution({ fromDraftTaskId: 'task_x', draftFinalResolution: '720p', resolution: '480p', model: 'dreamina-seedance-2-5' })).toBe('720p')
+  })
+
+  it('自填 Key 的样片在自填 Key 下可点;平台余额下置灰并要求同一个计费池', () => {
+    expect(draftFinalAvailability({ ...draft, billing: 'own-key' }, 'own-key', now)).toEqual({ show: true, enabled: true })
+    expect(draftFinalAvailability({ ...draft, billing: 'platform' }, 'platform', now)).toEqual({ show: true, enabled: true })
+    const wrong = draftFinalAvailability({ ...draft, billing: 'own-key' }, 'platform', now)
+    expect(wrong.show && !wrong.enabled && wrong.reason).toContain('同一个计费池')
+  })
+
+  it('老卡没有 billing 字段:不核对出样片的钱包,只看这个模型的钱包许不许', () => {
+    expect(draftFinalAvailability(draft, 'own-key', now)).toEqual({ show: true, enabled: true })
+    const volcano = draftFinalAvailability({ ...draft, model: '2.5' }, 'own-key', now)
+    expect(volcano.show && !volcano.enabled && volcano.reason).toContain('平台余额')
+  })
+})

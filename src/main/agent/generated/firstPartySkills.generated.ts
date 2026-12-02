@@ -521,7 +521,7 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 >   别套 Seedance 的八大要素公式和万相的六段时间轴 —— 那是别家的语法。
 >
 > 之所以默认 2.5:它是 \`taskMode\` 编辑 / 延长、30 秒时长、50 份素材和样片的全能档。
-> **同名模型还有两条线路**:Roneyun-cn(\`cn-seedance-2.0\` / \`-2.0-fast\` / \`-2.0-mini\` / \`-2.5\`)与 apihk(\`dreamina-seedance-2-0\` / \`-2-0-fast\` / \`-2-0-mini\` / \`-2-5\` / \`-2-5-flash\`)。规格与底座跟同名模型;只收公网链接(\`asset://\` 会换回公网地址,换不出来整单拦下);样片只有 \`2.5\` 与 \`cn-seedance-2.5\` 有(apihk 无样片、无联网),\`dreamina-seedance-2-5\` 可到 1080p。apihk 审核相对宽松:**用户点名才传对应名字;同一提示词在别的线路反复被审核拦下时可建议 apihk,先问,别替用户换线路。** cn-2.0 的 1080p、cn-2.5 的编辑 / 延长、cn 样片→成片整链没实测过;apihk 只在网关侧实测过 \`dreamina-seedance-2-0-mini\` 文生视频,别打包票。
+> **同名模型还有两条线路**:Roneyun-cn(\`cn-seedance-2.0\` / \`-2.0-fast\` / \`-2.0-mini\` / \`-2.5\`)与 apihk(\`dreamina-seedance-2-0\` / \`-2-0-fast\` / \`-2-0-mini\` / \`-2-5\` / \`-2-5-flash\`)。规格与底座跟同名模型;只收公网链接(\`asset://\` 会换回公网地址,换不出来整单拦下);apihk 无联网;apihk 2.5 到 1080p,有 \`outputFormat:"mov"\`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才传;同一提示词在别的线路反复被拦时可建议,先问,别替用户换线路。** 没实测过:cn-2.0 的 1080p、cn-2.5 的编辑 / 延长、cn / apihk 的样片→成片;apihk 只实测过 2.0-mini 文生视频与 2.5 样片,别打包票。
 >
 > 只在真要写 2.0 的八大要素公式时才去读那一份。三个都不占技法名额。
 >
@@ -801,14 +801,14 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 \`a
    = 自己分镜,**1–6 个镜头,每镜描述 ≤512 字、时长是整数秒,各镜头秒数之和必须等于 \`duration\`**,
    这时总 \`prompt\` 可留空(以各镜描述为准)。分镜不加价,仍按总秒数计费。其它模型传 \`multiShot\` 会被拒;
    时长对不上、镜头描述为空 / 超长,工具会当场说明,按提示改就行,别反复重试。
-   **例外:2.5 样片 → 1080p 成片**(平台余额才有;\`cn-seedance-2.5\` 同样有,成片要带 \`model:"cn-seedance-2.5"\`;\`2.5-flash\` 与其它 \`cn-seedance-*\` 没有):\`generate_video\` 带 \`draft: true\` 先出
+   **例外:2.5 样片 → 1080p 成片**(平台余额才有;\`cn-seedance-2.5\` 同样有,成片要带 \`model:"cn-seedance-2.5"\`;\`dreamina-seedance-2-5\` 同理、两钱包都有;\`2.5-flash\` 与其余 \`cn-*\` / \`dreamina-*\` 没有):\`generate_video\` 带 \`draft: true\` 先出
    480p 样片(按 480p 计费)看构图和动作;用户满意就 \`finalize_video_draft({ taskId })\` 出
    1080p 成片 —— 方舟沿用样片的提示词、素材、时长、比例、seed 与音频,改不了也不用重传,
    样片 7 天内有效。长镜头、贵的片子、用户说「先看看效果」时推荐走这条;要改内容就重出样片。
 3. Call \`generate_video\`:\`prompt\`(必填)、\`model\`(**显式传,且与你载的底座一致**:
    STEP 0 默认 \`2.5\` → 传 \`"2.5"\`;要 1080p / 4k 或用户点名满血画质 → \`"2.0"\` 并改载 \`sd2-pe\`;
    用户明确要快/便宜才 \`"2.0-fast"\`;用户点名 Flash、或要 2.5 的编辑 / 延长而不需要 1080p /
-   样片又想省钱,才 \`"2.5-flash"\`(**别给它 1080p 或 draft**);用户点名 Roneyun-cn / apihk 才传 \`cn-seedance-*\` / \`dreamina-seedance-*\`(**样片只给 \`cn-seedance-2.5\`**)。**别省略** —— 工具不传 model 时落到 \`2.0\`,一条按 2.5
+   样片又想省钱,才 \`"2.5-flash"\`(**别给它 1080p 或 draft**);用户点名 Roneyun-cn / apihk 才传 \`cn-seedance-*\` / \`dreamina-seedance-*\`。**别省略** —— 工具不传 model 时落到 \`2.0\`,一条按 2.5
    模板写的提示词就会被送去 2.0 渲染)、\`resolution\` / \`ratio\` / \`duration\`、
    \`referenceImages\`(**用户给过的图必须传**;支持 \`asset://assetId\`)、
    \`referenceVideos\` / \`referenceAudios\`(上限按 model,见「模式与素材规则」)、或显式要求时的
@@ -1807,7 +1807,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 > 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\`(万相 3.0)→ wan3-cinematic-30s;\`kling4\` / \`kling4-omni\`
 > (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
-> **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无样片、无联网,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
+> **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 \`dreamina-seedance-2-5\` 有样片(两个钱包都行,成片 720P / 1080P、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
 > (素材绑定、多镜拆卡、资产门、摘要、跨卡锚点)与模型无关,三个底座上都成立。
@@ -2069,7 +2069,7 @@ handoff 表这类导演级制片包时,走 create-storyboard 出包再回到「�
 | --- | --- |
 | 改提示词里几个词 | \`video_workbench_patch_prompt\`(给旧片段和新片段,不用重发整段) |
 | 一张卡多个字段 / 整段重写提示词 | \`video_workbench_update_task\` |
-| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | \`video_workbench_set_spec\`(样片 = \`draft: true\`,仅 \`2.5\` / \`cn-seedance-2.5\` + 平台余额;\`2.5-flash\`、其它 \`cn-seedance-*\` 与 \`dreamina-seedance-*\` 没有样片,别给它们开) |
+| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | \`video_workbench_set_spec\`(样片 = \`draft: true\`,仅 \`2.5\` / \`cn-seedance-2.5\`(平台余额)与 \`dreamina-seedance-2-5\`(两个钱包);\`2.5-flash\`、其它 \`cn-seedance-*\` / \`dreamina-seedance-*\` 没有样片,别给它们开) |
 | 样片满意了要 1080p 成片 | \`video_workbench_finalize_draft\`(\`status\` 里 \`draftRun: true\` 的卡;沿用样片一切,7 天内有效,成片是同卡新版本) |
 | 整页重排 | \`video_workbench_reorder\`(一次给出该页完整 id 顺序) |
 | 挪一张卡的位置 | \`video_workbench_move_task\`(**不要并发调**,重排没有交换律) |

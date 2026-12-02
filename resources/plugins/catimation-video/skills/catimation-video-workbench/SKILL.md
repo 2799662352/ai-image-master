@@ -27,7 +27,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 > 2.0 家族(含 `cn-seedance-2.0*` 与 `dreamina-seedance-2-0*`)→ `sd2-pe`;`wan3`(万相 3.0)→ wan3-cinematic-30s;`kling4` / `kling4-omni`
 > (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
-> **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无样片、无联网,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
+> **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 `dreamina-seedance-2-5` 有样片(两个钱包都行,成片 720P / 1080P、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
 > (素材绑定、多镜拆卡、资产门、摘要、跨卡锚点)与模型无关,三个底座上都成立。
@@ -289,7 +289,7 @@ handoff 表这类导演级制片包时,走 create-storyboard 出包再回到「�
 | --- | --- |
 | 改提示词里几个词 | `video_workbench_patch_prompt`(给旧片段和新片段,不用重发整段) |
 | 一张卡多个字段 / 整段重写提示词 | `video_workbench_update_task` |
-| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | `video_workbench_set_spec`(样片 = `draft: true`,仅 `2.5` / `cn-seedance-2.5` + 平台余额;`2.5-flash`、其它 `cn-seedance-*` 与 `dreamina-seedance-*` 没有样片,别给它们开) |
+| 一批卡同一个规格(整板 480p、都开联网、都先出样片) | `video_workbench_set_spec`(样片 = `draft: true`,仅 `2.5` / `cn-seedance-2.5`(平台余额)与 `dreamina-seedance-2-5`(两个钱包);`2.5-flash`、其它 `cn-seedance-*` / `dreamina-seedance-*` 没有样片,别给它们开) |
 | 样片满意了要 1080p 成片 | `video_workbench_finalize_draft`(`status` 里 `draftRun: true` 的卡;沿用样片一切,7 天内有效,成片是同卡新版本) |
 | 整页重排 | `video_workbench_reorder`(一次给出该页完整 id 顺序) |
 | 挪一张卡的位置 | `video_workbench_move_task`(**不要并发调**,重排没有交换律) |

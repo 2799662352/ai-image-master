@@ -90,7 +90,8 @@ const cardInputSchema = z.object({
     + '"dreamina-seedance-2-0" / "-2-0-fast" / "-2-0-mini" / "-2-5" / "-2-5-flash" = the same five models on a third '
     + 'channel (apihk, names exactly as on apihk); limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", '
     + 'except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), '
-    + 'NO draft, NO web search. Its content review is comparatively lenient — you may suggest it (ask first) when a '
+    + 'NO web search; draft (样片) exists only on "dreamina-seedance-2-5" (either wallet, final 720p/1080p, no 4K); on that model first/last-frame, '
+    + 'edit and extend cards are sent with an adaptive ratio automatically and outputFormat mp4/mov is available. Its content review is comparatively lenient — you may suggest it (ask first) when a '
     + 'prompt keeps being moderated on the other channels; otherwise only when the user asks for apihk / dreamina. '
     + '"wan3" = 阿里万相 3.0 (All-in-One): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, '
     + 'accepts one document or web link as reference, billed per second (¥) instead of per token. '
@@ -135,8 +136,11 @@ const cardInputSchema = z.object({
   ),
   generateAudio: z.boolean().optional().describe('Generate soundtrack. Default true.'),
   webSearch: z.boolean().optional().describe('Enable web search for the render. Default true. Seedance only (ignored by wan3 / kling / dreamina-seedance-*).'),
+  outputFormat: z.enum(['mp4', 'mov']).optional().describe(
+    'Output container, "dreamina-seedance-2-5" ONLY: "mp4" (default) or "mov" (for post-production; some players cannot open it). Ignored by every other model and by 样片 cards.',
+  ),
   draft: z.boolean().optional().describe(
-    '样片 mode — model "2.5" or "cn-seedance-2.5" (NOT "2.5-flash", NOT the other cn-seedance-*) + platform balance only. true = the card renders a cheap 480p draft (billed as '
+    '样片 mode — model "2.5", "cn-seedance-2.5" (platform balance only) or "dreamina-seedance-2-5" (either wallet; NOT "2.5-flash", NOT the other cn-seedance-* / dreamina-*). true = the card renders a cheap 480p draft (billed as '
     + '480p) instead of the full render; once it succeeds, call video_workbench_finalize_draft to turn it into '
     + 'the 1080p final (valid 7 days, reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
   ),
@@ -341,6 +345,7 @@ const cardSnapshotSchema = z.looseObject({
   seed: z.number().optional(),
   webSearch: z.boolean(),
   draft: z.boolean().optional().describe('样片 mode switch is on for this card.'),
+  outputFormat: z.literal('mov').optional().describe('Output container, present only when set to mov (default mp4).'),
   multiShot: z.looseObject({
     type: z.string(),
     shots: z.array(z.object({ prompt: z.string(), duration: z.number() })).optional(),
@@ -581,6 +586,7 @@ const irCardSchema = z.looseObject({
   seed: z.number().int().min(0).max(4294967295).optional(),
   webSearch: z.boolean().optional(),
   draft: z.boolean().optional(),
+  outputFormat: z.enum(['mp4', 'mov']).optional(),
   // 上限取全模型最宽（2.5 的 30/10/10）；按模型收窄由渲染端 canStart 与主进程
   // validateSeedanceRequest 负责 —— schema 写死 9/3/3 会让 2.5 的卡片直接被拒。
   referenceImages: z.array(irMaterialSchema).max(30).optional(),
@@ -956,6 +962,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       generateAudio: cardInputSchema.shape.generateAudio,
       webSearch: cardInputSchema.shape.webSearch,
       draft: cardInputSchema.shape.draft,
+      outputFormat: cardInputSchema.shape.outputFormat,
       // ⚠️ 不能写 `cardInputSchema.shape.mode` —— 那个 shape 里**没有** mode，取到
       // undefined，注册时 MCP SDK 读 `undefined._zod` 直接让整个服务器起不来
       // ("Cannot read properties of undefined (reading '_zod')")。TypeScript 早就报了
@@ -1265,7 +1272,8 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       '1080p FINAL (always 1080p — a 4K final is user-only: the user clicks 「生成 4K 成片」 on the card and ' +
       'confirms twice; there is no parameter for it and you cannot confirm for them). Upstream reuses each draft\'s prompt, materials, duration, ratio, seed and audio — nothing ' +
       'can be changed (to change something, edit the card and render a new draft). The final becomes a new ' +
-      'version on the same card; the draft stays in its version history. Seedance 2.5 on platform balance only, ' +
+      'version on the same card; the draft stays in its version history. Seedance 2.5 on platform balance only ' +
+      '("dreamina-seedance-2-5": either wallet, but the SAME wallet that made the draft), ' +
       'within 7 days of the draft, billed at the 1080p rate. Fire-and-forget like video_workbench_start: returns ' +
       'started/skipped immediately and you are pushed the batch summary when renders settle. Honors the ' +
       '「允许 AI 自动生成」 switch (blocked:true → ask the user to click 「生成 1080P 成片」 on the card).',

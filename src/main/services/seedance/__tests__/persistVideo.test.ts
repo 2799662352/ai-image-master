@@ -87,6 +87,34 @@ describe('persistVideoBytes', () => {
     await expect(persistVideoBytes(TASK, deps)).rejects.toThrow('ERR_CONNECTION_CLOSED')
   })
 
+  // apihk 的 2.5 选了 mov(output_format):上游给的就是 mov 封装,本地文件名 / 归档 mime / COS mime 都要对得上,
+  // 否则系统播放器按 .mp4 去开一个 mov 容器。
+  // 🧬 变异点:把 ext / mime 判断去掉(一律 mp4),这条必红;把 mp4 也当 mov,下一条必红。
+  it('outputFormat:mov → 文件名 .mov、归档与 COS 都按 video/quicktime', async () => {
+    const deps = makeDeps()
+    await persistVideoBytes({ ...TASK, outputFormat: 'mov' }, deps)
+
+    expect(deps.downloadVideo).toHaveBeenCalledWith(expect.any(String), 'D:/downloads/uuid-seedance-2_0-12345678.mov')
+    expect(deps.ingest).toHaveBeenCalledWith(
+      'fallback',
+      [expect.objectContaining({ name: 'seedance-2_0-12345678.mov', mime: 'video/quicktime' })],
+    )
+    expect(deps.relayFileToCos).toHaveBeenCalledWith('D:/attachments/v.mp4', 'video/quicktime', { fileSize: 1024 })
+  })
+
+  it('outputFormat:mp4 / 缺省 → 仍是 .mp4 / video/mp4(老任务不变)', async () => {
+    for (const outputFormat of ['mp4', undefined] as const) {
+      const deps = makeDeps()
+      await persistVideoBytes({ ...TASK, outputFormat }, deps)
+      expect(deps.downloadVideo).toHaveBeenCalledWith(expect.any(String), 'D:/downloads/uuid-seedance-2_0-12345678.mp4')
+      expect(deps.ingest).toHaveBeenCalledWith(
+        'fallback',
+        [expect.objectContaining({ name: 'seedance-2_0-12345678.mp4', mime: 'video/mp4' })],
+      )
+      expect(deps.relayFileToCos).toHaveBeenCalledWith('D:/attachments/v.mp4', 'video/mp4', { fileSize: 1024 })
+    }
+  })
+
   it('新鲜地址和任务号都没有才拒绝', async () => {
     await expect(persistVideoBytes({ ...TASK, videoUrl: undefined }, makeDeps()))
       .rejects.toThrow('no fresh nor stored videoUrl')

@@ -129,7 +129,7 @@ describe('面板结构', () => {
    * (审核相对宽松、只收公网链接),没有「样片」。
    * 🧬 变异点:把渠道从能力表里去掉或把叫法改成中文名,这条必红。
    */
-  it('apihk:打开时停在 apihk 栏,右栏是五个官网原名,说明写着审核相对宽松,行内没有样片', () => {
+  it('apihk:打开时停在 apihk 栏,右栏是五个官网原名,说明写着审核相对宽松,只有 2.5 一行写样片', () => {
     setup({ value: 'dreamina-seedance-2-5', billing: 'platform' })
     const panel = openPanel()
     expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
@@ -145,8 +145,10 @@ describe('面板结构', () => {
     const r = row(panel, 'dreamina-seedance-2-5')
     expect(r.querySelector('.vw-mp-opt__name')?.textContent).toBe('dreamina-seedance-2-5')
     expect(r.querySelector('.vw-mp-opt__desc')?.textContent).toBe(
-      '4–30 秒 · 最高 1080p · 参考 30 图 / 10 视频 / 10 音频 · 可编辑 / 延长',
+      '4–30 秒 · 最高 1080p · 参考 30 图 / 10 视频 / 10 音频 · 可编辑 / 延长 · 样片',
     )
+    expect(row(panel, 'dreamina-seedance-2-0').querySelector('.vw-mp-opt__desc')?.textContent).not.toContain('样片')
+    expect(row(panel, 'dreamina-seedance-2-5-flash').querySelector('.vw-mp-opt__desc')?.textContent).not.toContain('样片')
     expect(r.getAttribute('title')).toBe('dreamina-seedance-2-5')
     expect(row(panel, 'dreamina-seedance-2-5').getAttribute('aria-current')).toBe('true')
   })

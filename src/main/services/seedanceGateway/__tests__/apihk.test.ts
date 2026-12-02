@@ -9,7 +9,14 @@ import {
   SEEDANCE_GATEWAY_QUERY_PATH,
   createSeedanceGatewayClient,
 } from '../client'
-import { buildSeedanceApihkCreateBody, buildSeedanceGatewayCreateBody, type SeedanceApihkCreateBody } from '../request'
+import {
+  apihkNeedsAdaptiveRatio,
+  buildSeedanceApihkCreateBody,
+  buildSeedanceApihkFinalFromDraftBody,
+  buildSeedanceGatewayCreateBody,
+  hasFrameRole,
+  type SeedanceApihkCreateBody,
+} from '../request'
 import { parseSeedanceGatewayTaskResult } from '../response'
 import type { SeedanceContentItem } from '../../seedance/types'
 
@@ -188,6 +195,94 @@ describe('组包:buildSeedanceApihkCreateBody(方舟扁平体)', () => {
     // 兜底为空 → 不放一个空 text
     expect(buildSeedanceApihkCreateBody({ model: 'm', content: noText, promptFallback: '' }).content).toBe(noText)
     expect(buildSeedanceApihkCreateBody({ model: 'm', content: noText }).content).toBe(noText)
+  })
+})
+
+describe('组包:2.5 才有的文档字段(样片 / omni_reference_task_type / output_format / adaptive)', () => {
+  const content: SeedanceContentItem[] = [
+    { type: 'text', text: '@视频1 换成狗' },
+    { type: 'video_url', role: 'reference_video', video_url: { url: 'https://cos.example/v.mp4' } },
+  ]
+
+  // 🧬 变异点:不强制 480p、或漏掉 draft:true,这条必红。
+  it('样片:draft:true,分辨率不管传什么都是 480p;不是样片时分辨率照给', () => {
+    const draft = buildSeedanceApihkCreateBody({ model: 'dreamina-seedance-2-5', content, resolution: '1080p', draft: true })
+    expect(draft.draft).toBe(true)
+    expect(draft.resolution).toBe('480p')
+    const normal = buildSeedanceApihkCreateBody({ model: 'dreamina-seedance-2-5', content, resolution: '1080p' })
+    expect(normal).not.toHaveProperty('draft')
+    expect(normal.resolution).toBe('1080p')
+  })
+
+  it('omni_reference_task_type:给了才出现(reference / edit / extend),缺省 = auto = 不带', () => {
+    for (const omniTaskType of ['reference', 'edit', 'extend'] as const) {
+      expect(buildSeedanceApihkCreateBody({ model: 'm', content, omniTaskType }).omni_reference_task_type).toBe(omniTaskType)
+    }
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content })).not.toHaveProperty('omni_reference_task_type')
+  })
+
+  it('output_format:只有 mov 才带;mp4 / 缺省都不出现', () => {
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, outputFormat: 'mov' }).output_format).toBe('mov')
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, outputFormat: 'mp4' })).not.toHaveProperty('output_format')
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content })).not.toHaveProperty('output_format')
+  })
+
+  // 🧬 变异点:adaptiveRatio 不生效、或反过来把没要求的请求也锁成 adaptive,这条必红。
+  it('adaptiveRatio:true 才把比例改成 adaptive,不管调用方给的是什么;没有就照给', () => {
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, ratio: '9:16', adaptiveRatio: true }).ratio).toBe('adaptive')
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, adaptiveRatio: true }).ratio).toBe('adaptive')
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, ratio: '9:16' }).ratio).toBe('9:16')
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, ratio: '9:16', adaptiveRatio: false }).ratio).toBe('9:16')
+  })
+
+  it('比例 adaptive 本身也是合法的原样值(用户在卡片上直接选了自适应)', () => {
+    expect(buildSeedanceApihkCreateBody({ model: 'm', content, ratio: 'adaptive' }).ratio).toBe('adaptive')
+  })
+})
+
+describe('hasFrameRole / apihkNeedsAdaptiveRatio', () => {
+  const img = (role: string): SeedanceContentItem =>
+    ({ type: 'image_url', role, image_url: { url: 'https://cos.example/a.png' } }) as SeedanceContentItem
+
+  it('first_frame / last_frame 算首尾帧;reference_image / 纯文本 / 空数组都不算', () => {
+    expect(hasFrameRole([img('first_frame')])).toBe(true)
+    expect(hasFrameRole([img('last_frame')])).toBe(true)
+    expect(hasFrameRole([{ type: 'text', text: 'x' }, img('first_frame'), img('last_frame')])).toBe(true)
+    expect(hasFrameRole([img('reference_image')])).toBe(false)
+    expect(hasFrameRole([{ type: 'text', text: 'x' }])).toBe(false)
+    expect(hasFrameRole([])).toBe(false)
+  })
+
+  it('编辑 / 延长 / 带首尾帧 → 必须 adaptive;参考生视频 / 纯参考图 / 文生视频 → 不用', () => {
+    const none: SeedanceContentItem[] = [{ type: 'text', text: 'x' }]
+    expect(apihkNeedsAdaptiveRatio({ omniTaskType: 'edit', content: none })).toBe(true)
+    expect(apihkNeedsAdaptiveRatio({ omniTaskType: 'extend', content: none })).toBe(true)
+    expect(apihkNeedsAdaptiveRatio({ content: [img('first_frame')] })).toBe(true)
+    expect(apihkNeedsAdaptiveRatio({ omniTaskType: 'reference', content: [img('reference_image')] })).toBe(false)
+    expect(apihkNeedsAdaptiveRatio({ content: none })).toBe(false)
+  })
+})
+
+describe('组包:buildSeedanceApihkFinalFromDraftBody(样片出成片)', () => {
+  // 🧬 变异点:往里多塞 duration / ratio / generate_audio / seed / text 任何一样,这条必红。
+  it('只有 model + 一条 draft_task + resolution 三个键', () => {
+    const body = buildSeedanceApihkFinalFromDraftBody({ model: 'dreamina-seedance-2-5', draftTaskId: 'task_abc', resolution: '720p' })
+    expect(body).toEqual({
+      model: 'dreamina-seedance-2-5',
+      content: [{ type: 'draft_task', draft_task: { id: 'task_abc' } }],
+      resolution: '720p',
+    })
+    expect(Object.keys(body).sort()).toEqual(['content', 'model', 'resolution'])
+  })
+
+  it('分辨率:720p / 1080p / 4k 原样;缺省或不认识 → 1080p', () => {
+    for (const resolution of ['720p', '1080p', '4k'] as const) {
+      expect(buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't', resolution }).resolution).toBe(resolution)
+    }
+    expect(buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't' }).resolution).toBe('1080p')
+    expect(
+      buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't', resolution: '8k' as never }).resolution,
+    ).toBe('1080p')
   })
 })
 

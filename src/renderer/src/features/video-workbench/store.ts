@@ -22,9 +22,22 @@ import type {
   SeedanceTaskUpdate,
   VideoBillingSource,
 } from '../../../../types/seedance'
-import { capabilitiesFor, coerceDraftFinalResolution, resolutionsFor } from '../../../../types/seedance'
+import {
+  capabilitiesFor,
+  coerceDraftFinalResolutionLoose,
+  draftFinalResolutionsFor,
+  resolutionsFor,
+  seedanceDraftBillingAllowed,
+} from '../../../../types/seedance'
 import type { SeedanceDraftFinalResolution } from '../../../../types/seedance'
-import { draftFinalAvailability, effectiveDraft, runResolution, submitResolution } from './seedanceDraft'
+import {
+  draftFinalAvailability,
+  draftFinalLabel,
+  draftFinalResolutionOf,
+  effectiveDraft,
+  runResolution,
+  submitResolution,
+} from './seedanceDraft'
 import type { KlingMultiShot } from '../../../../types/klingMultiShot'
 import { coerceKlingMultiShot, validateKlingMultiShot } from '../../../../types/klingMultiShot'
 import { DEFAULT_PROJECT_ID, WORKBENCH_BOARD_SUMMARY_MAX } from '../../../../types/videoWorkbench'
@@ -188,6 +201,8 @@ export interface WorkbenchCardSnapshot {
   webSearch: boolean
   /** 样片模式开关(只在开着时出现)。 */
   draft?: boolean
+  /** 输出封装(只在选了 mov 时出现;缺省 mp4 不出现)。 */
+  outputFormat?: 'mov'
   /** 可灵分镜(只在设了时出现;各镜头描述同样截到 120 字,要原文走 export)。 */
   multiShot?: KlingMultiShot
   /**
@@ -252,12 +267,13 @@ export function snapshotCard(card: VideoWorkbenchCard): WorkbenchCardSnapshot {
     ...(card.seed !== undefined ? { seed: card.seed } : {}),
     webSearch: card.webSearch === true,
     ...(card.draft ? { draft: true } : {}),
+    ...(card.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
     ...(card.multiShot ? { multiShot: briefMultiShot(card.multiShot) } : {}),
     ...(card.draftRun ? { draftRun: true } : {}),
     ...(card.fromDraftTaskId
       ? {
           fromDraftTaskId: card.fromDraftTaskId,
-          draftFinalResolution: coerceDraftFinalResolution(card.draftFinalResolution),
+          draftFinalResolution: draftFinalResolutionOf(card),
         }
       : {}),
     referenceCounts: {
@@ -1767,6 +1783,8 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       // 重查地址得打回签发 taskId 的那条通道 —— 拿错通道只会回「任务不存在」,
       // 而这条路正是上游地址过期后唯一不用花钱的补救。
       ...(card.billing ? { billing: card.billing } : {}),
+      // 请求过 mov 的普通任务:落盘按 mov 命名(样片 / 样片出成片不带这个字段,所以不传)。
+      ...(card.outputFormat === 'mov' && !card.draftRun && !card.fromDraftTaskId ? { outputFormat: 'mov' as const } : {}),
     }).catch((e: unknown): Resaved => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
 
     set((s) => ({
@@ -1940,6 +1958,10 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
           ...(patch.webSearch !== undefined ? { webSearch: patch.webSearch === true } : {}),
           // 与 seed 的清除同一写法:关掉 = 键上是 undefined。
           ...(patch.draft !== undefined ? { draft: patch.draft === true ? true : undefined } : {}),
+          // 输出封装:只有 mov 是有意义的值;mp4 / null = 清除(缺省就是 mp4)。
+          ...(patch.outputFormat !== undefined
+            ? { outputFormat: patch.outputFormat === 'mov' ? ('mov' as const) : undefined }
+            : {}),
           // 分镜:给了就按宽松解析写入(认不出 / off / null = 清除),没给不动。是否留下 /
           // 要不要对齐总时长在下面统一收敛。
           ...(patch.multiShot !== undefined
@@ -2496,7 +2518,7 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
             // 「重新保存」都靠它决定去问谁。
             billing,
             // 这一轮出不出样片,由提交那一刻的开关 + 模型 + 计费定下(见 seedanceDraft)。
-            draftRun: effectiveDraft(c) && billing === 'platform' ? true : undefined,
+            draftRun: effectiveDraft(c) && seedanceDraftBillingAllowed(c.model, billing) ? true : undefined,
             fromDraftTaskId: undefined,
             draftFinalResolution: undefined,
             taskId: undefined,
@@ -2523,13 +2545,17 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       if (submitted) persistNow(submitted)
       result.started.push(card.id)
 
-      const draft = effectiveDraft(card) && billing === 'platform'
+      const draft = effectiveDraft(card) && seedanceDraftBillingAllowed(card.model, billing)
       const payload: VideoWorkbenchSubmitPayload = {
         clientId,
         prompt: card.prompt.trim(),
         model: card.model,
         resolution: draft ? submitResolution(card) : card.resolution,
         ...(draft ? { draft: true } : {}),
+        // 输出封装:样片不带;只有能力表声明了 mov 的模型才发,别的模型保留卡片值但不发。
+        ...(!draft && card.outputFormat === 'mov' && capabilitiesFor(card.model).outputFormats?.includes('mov')
+          ? { outputFormat: 'mov' as const }
+          : {}),
         ratio: card.ratio,
         duration: card.duration,
         generateAudio: card.generateAudio,
@@ -2569,8 +2595,9 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
   },
 
   finalizeDrafts: async (ids, resolution, finalizeOpts) => {
-    // 入口收窄:缺省与不认识的一律 1080p。选 4K 是用户明说的,不能被默认值悄悄吞掉。
-    const finalResolution = coerceDraftFinalResolution(resolution)
+    // 入口收窄到值域(720p / 1080p / 4k;缺省与不认识的一律 1080p)。选 4K 是用户明说的,不能被默认值悄悄吞掉;
+    // 这个模型开不开放那一档,下面逐卡判断并明说(apihk 的 2.5 没有 4k)。
+    const finalResolution = coerceDraftFinalResolutionLoose(resolution)
     // 4K 成片与普通 4K 同一道闸:只有界面弹窗走完两步才带 uhdConfirmed。agent 的入口
     // (AgentToolExecutor)既不传分辨率也不传这个标记,所以它永远只能出 1080p。
     const needsUhdConfirm = finalResolution === '4k' && !finalizeOpts?.uhdConfirmed
@@ -2597,6 +2624,14 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       }
       if (!gate.enabled) {
         result.skipped.push({ cardId: id, reason: gate.reason })
+        continue
+      }
+      const allowedFinal = draftFinalResolutionsFor(card.model)
+      if (!allowedFinal.includes(finalResolution)) {
+        result.skipped.push({
+          cardId: id,
+          reason: `这个模型的成片只能是 ${allowedFinal.map(draftFinalLabel).join(' / ')},不能出 ${draftFinalLabel(finalResolution)}`,
+        })
         continue
       }
       if (needsUhdConfirm) {

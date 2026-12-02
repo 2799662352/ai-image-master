@@ -186,9 +186,9 @@ describe('modelHint(每个模型下面那一行小字,读能力表)', () => {
    * apihk 的 2.5 能到 1080p、两个钱包同一套(火山 2.5 自填 Key 只到 720p、平台余额到 4k);
    * 没有样片,所以说明里不写「样片」。
    */
-  it('apihk:2.5 最高 1080p 两个钱包相同,且都不写「样片」', () => {
+  it('apihk:2.5 最高 1080p、两个钱包都有「样片」;2.0 系 / Flash 没有', () => {
     const platform = modelHint('dreamina-seedance-2-5', 'platform')
-    expect(platform).toBe('4–30 秒 · 最高 1080p · 参考 30 图 / 10 视频 / 10 音频 · 可编辑 / 延长')
+    expect(platform).toBe('4–30 秒 · 最高 1080p · 参考 30 图 / 10 视频 / 10 音频 · 可编辑 / 延长 · 样片')
     expect(modelHint('dreamina-seedance-2-5', 'own-key')).toBe(platform)
     expect(modelHint('dreamina-seedance-2-0', 'own-key')).toContain('最高 4k')
     expect(modelHint('dreamina-seedance-2-5-flash', 'platform')).toContain('最高 720p')
@@ -196,7 +196,6 @@ describe('modelHint(每个模型下面那一行小字,读能力表)', () => {
       'dreamina-seedance-2-0',
       'dreamina-seedance-2-0-fast',
       'dreamina-seedance-2-0-mini',
-      'dreamina-seedance-2-5',
       'dreamina-seedance-2-5-flash',
     ] as const) {
       expect(modelHint(m, 'platform'), m).not.toContain('样片')

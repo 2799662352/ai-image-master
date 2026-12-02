@@ -101,10 +101,24 @@ describe('finalizeDrafts 选分辨率', () => {
     const { submit } = mockApi()
     const id = addSucceededDraftCard()
 
-    await useVideoWorkbenchStore.getState().finalizeDrafts([id], '720p' as never)
+    await useVideoWorkbenchStore.getState().finalizeDrafts([id], '8k' as never)
 
     expect(submit.mock.calls[0][0]).toMatchObject({ resolution: '1080p', finalResolution: '1080p' })
     expect(cardOf(id).draftFinalResolution).toBe('1080p')
+  })
+
+  // 720p 是 apihk 的 2.5 才有的成片档;火山 / Roneyun-cn 的 2.5 不认 —— 明说「不行」,不悄悄改成 1080p 去花钱。
+  // 🧬 变异点:把 `draftFinalResolutionsFor` 的校验去掉,这条必红(会发出一个上游不认的档位)。
+  it('火山 2.5 选 720p:被拦并写明只能 1080P / 4K,不悄悄改档、不提交', async () => {
+    const { submit } = mockApi()
+    const id = addSucceededDraftCard()
+
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '720p')
+
+    expect(res.started).toEqual([])
+    expect(res.skipped[0].reason).toContain('1080P / 4K')
+    expect(res.skipped[0].reason).toContain('720P')
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('自填 Key 下照旧被拦(样片只在平台余额里有),不会因为选了 4K 就绕过去', async () => {
@@ -194,6 +208,71 @@ describe('样片 → 成片:卡上的上游任务号清掉,样片那一版里的
     await useVideoWorkbenchStore.getState().finalizeDrafts([id])
 
     expect(submit.mock.calls[0][0]).toMatchObject({ model: 'cn-seedance-2.5', fromDraftTaskId: 'task_draft' })
+  })
+})
+
+/** 一张已经成功的 apihk 2.5 样片卡;`billing` 是出样片那一刻用的钱包。 */
+function addSucceededApihkDraftCard(billing: 'platform' | 'own-key'): string {
+  const [id] = useVideoWorkbenchStore.getState().addCards([{ prompt: '一只橘猫', model: 'dreamina-seedance-2-5' }])
+  useVideoWorkbenchStore.setState((s) => ({
+    cards: s.cards.map((c) =>
+      c.id === id
+        ? { ...c, draft: true, draftRun: true, status: 'succeeded' as const, taskId: 'task_apihk_draft', billing, startedAt: Date.now() - 1000 }
+        : c,
+    ),
+  }))
+  return id
+}
+
+describe('apihk 的 2.5:样片出成片(两个钱包都行,但必须同一个钱包;成片 720P / 1080P)', () => {
+  // 🧬 变异点:把 `draftBillings` 改回只有 platform,自填 Key 那条必红。
+  it('自填 Key 的样片 → 自填 Key 出成片:载荷是 dreamina-seedance-2-5 + 720p + own-key', async () => {
+    const { submit } = mockApi()
+    useQuotaStore.setState({ billingSource: 'own-key' })
+    const id = addSucceededApihkDraftCard('own-key')
+
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '720p')
+
+    expect(res.started).toEqual([id])
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      model: 'dreamina-seedance-2-5',
+      fromDraftTaskId: 'task_apihk_draft',
+      resolution: '720p',
+      finalResolution: '720p',
+      billing: 'own-key',
+    })
+    expect(cardOf(id)).toMatchObject({ draftFinalResolution: '720p', fromDraftTaskId: 'task_apihk_draft' })
+  })
+
+  it('平台余额的样片 → 缺省 1080p', async () => {
+    const { submit } = mockApi()
+    const id = addSucceededApihkDraftCard('platform')
+    await useVideoWorkbenchStore.getState().finalizeDrafts([id])
+    expect(submit.mock.calls[0][0]).toMatchObject({ resolution: '1080p', billing: 'platform' })
+  })
+
+  // 🧬 变异点:去掉「与样片同一个钱包」的校验,这条必红 —— 网关按「本人 + 同一上游」查样片,换钱包就是 task_origin_not_exist。
+  it('样片是自填 Key 出的、现在切到平台余额:被拦,写明要同一个计费池', async () => {
+    const { submit } = mockApi()
+    useQuotaStore.setState({ billingSource: 'platform' })
+    const id = addSucceededApihkDraftCard('own-key')
+
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '1080p')
+
+    expect(res.started).toEqual([])
+    expect(res.skipped[0].reason).toContain('同一个计费池')
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('apihk 的 2.5 没有 4K 成片:选 4k 被拦并写明只能 720P / 1080P(即便已二次确认)', async () => {
+    const { submit } = mockApi()
+    const id = addSucceededApihkDraftCard('platform')
+
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '4k', { uhdConfirmed: true })
+
+    expect(res.started).toEqual([])
+    expect(res.skipped[0].reason).toContain('720P / 1080P')
+    expect(submit).not.toHaveBeenCalled()
   })
 })
 

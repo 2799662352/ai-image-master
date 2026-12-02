@@ -10,7 +10,7 @@
  * 二是让「ingest 失败时留不留文件」这个决策可以被测试钉住。
  */
 
-import type { VideoBillingSource } from '../../../types/seedance'
+import type { VideoBillingSource, VideoOutputFormat } from '../../../types/seedance'
 
 export interface PersistVideoTask {
   videoUrl?: string
@@ -22,6 +22,11 @@ export interface PersistVideoTask {
    * 缺省 = 自填 Key。
    */
   billing?: VideoBillingSource
+  /**
+   * 这条任务请求的输出封装。缺省 = mp4。只决定本地文件的扩展名与 mime
+   * (`.mov` / `video/quicktime`),不会去改上游给的字节。
+   */
+  outputFormat?: VideoOutputFormat
 }
 
 export interface PersistVideoResult {
@@ -99,7 +104,9 @@ export async function persistVideoBytes(
   task: PersistVideoTask,
   deps: PersistVideoDeps,
 ): Promise<PersistVideoResult> {
-  const name = `seedance-${task.model.replace('.', '_')}-${task.taskId.slice(-8)}.mp4`
+  const ext = task.outputFormat === 'mov' ? 'mov' : 'mp4'
+  const mime = task.outputFormat === 'mov' ? 'video/quicktime' : 'video/mp4'
+  const name = `seedance-${task.model.replace('.', '_')}-${task.taskId.slice(-8)}.${ext}`
   await deps.mkdir(deps.downloadsDir)
   const destPath = deps.join(deps.downloadsDir, `${deps.uuid()}-${name}`)
 
@@ -113,7 +120,7 @@ export async function persistVideoBytes(
   let archived = false
   try {
     const [saved] = await deps.ingest(task.threadId ?? deps.fallbackThreadId, [
-      { name, mime: 'video/mp4', size, path: filePath },
+      { name, mime, size, path: filePath },
     ])
     if (saved) {
       localPath = saved.localPath
@@ -133,7 +140,7 @@ export async function persistVideoBytes(
   // 仍在,降级用 file:// 路径。
   let remoteUrl: string | undefined
   try {
-    remoteUrl = await deps.relayFileToCos(localPath, 'video/mp4', { fileSize: size })
+    remoteUrl = await deps.relayFileToCos(localPath, mime, { fileSize: size })
   } catch (e) {
     console.warn('[seedance] video COS upload failed, falling back to local path:', e)
   }

@@ -12,11 +12,17 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { SeedanceModelAlias, VideoResolution } from '../../../../types/seedance'
 import type { PortraitAssetItem } from '../../features/portrait-library/portraitLibraryShared'
-import { capabilitiesFor, resolutionsFor, supportsSeedanceDraft } from '../../../../types/seedance'
+import {
+  capabilitiesFor,
+  draftFinalResolutionsFor,
+  resolutionsFor,
+  supportsSeedanceDraft,
+} from '../../../../types/seedance'
 import { askUhdConfirmIfHeld } from '../../features/video-workbench/uhdConfirm'
 import { useEffectiveBillingSource } from '../../stores/effectiveBilling'
 import {
   draftFinalAvailability,
+  draftFinalLabel,
   draftToggleAvailability,
   effectiveDraft,
   runResolution,
@@ -414,6 +420,8 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const draftToggle = draftToggleAvailability(card.model, billingSource)
   const draftOn = effectiveDraft(card) && draftToggle.available
   const draftFinal = draftFinalAvailability(card, billingSource)
+  // 成片档位按模型:缺省 1080P / 4K,apihk 的 2.5 是 720P / 1080P(没有 4K)。
+  const draftFinalOptions = draftFinalResolutionsFor(card.model)
   const durationLocked = card.mode === 'edit_video'
   const durationOptions = useMemo(
     () => durationOptionsFor(card.model, card.mode),
@@ -1155,7 +1163,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             // 样片固定 480p:显示实际要发的那一档并锁住;关掉样片后回到卡片原来的设置。
             value={draftOn ? submitResolution(card) : card.resolution}
             disabled={busy || draftOn}
-            title={draftOn ? '样片固定 480p;满意后在结果下方生成 1080P 或 4K 成片' : undefined}
+            title={draftOn ? `样片固定 480p;满意后在结果下方生成 ${draftFinalOptions.map(draftFinalLabel).join(' 或 ')} 成片` : undefined}
             className="bg-[#18181B] border border-[#3F3F46] text-white/80 px-2 py-1.5 focus:outline-none focus:border-[#FCE300] disabled:opacity-60"
             onChange={(e) =>
               updateCard(card.id, { resolution: e.target.value as VideoResolution })
@@ -1240,7 +1248,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             <label
               className={`flex items-center gap-1.5 select-none ${draftToggle.available ? 'text-white/70 cursor-pointer' : 'text-white/30 cursor-not-allowed'}`}
               title={draftToggle.available
-                ? '样片:先出 480p 预览(按 480p 计费),满意后在结果下方一键生成 1080P 成片;沿用样片的提示词、素材、时长、比例、seed 与音频,7 天内有效'
+                ? `样片:先出 480p 预览(按 480p 计费),满意后在结果下方一键生成 ${draftFinalOptions.map(draftFinalLabel).join(' 或 ')} 成片;沿用样片的提示词、素材、时长、比例、seed 与音频,7 天内有效`
                 : draftToggle.reason}
             >
               <input
@@ -1252,6 +1260,30 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                 onChange={(e) => updateCard(card.id, { draft: e.target.checked })}
               />
               🎞 样片
+            </label>
+          )}
+          {/* 输出封装(mp4 / mov)—— 仅能力表声明了 outputFormats 的模型(apihk 的 2.5)。
+              样片固定 mp4:它只是 480p 预览,「样片出成片」请求里也不带这个字段。 */}
+          {modelCaps.outputFormats && (
+            <label
+              className="flex items-center gap-1 text-white/70 select-none"
+              title={draftOn
+                ? '样片固定 mp4(它只是 480p 预览);样片出成片沿用 mp4'
+                : '输出封装:mp4 兼容性最好;mov 适合专业后期处理,个别播放器可能不兼容'}
+            >
+              <span>🎬</span>
+              <select
+                data-testid="vw-output-format"
+                aria-label="输出封装"
+                value={card.outputFormat === 'mov' && !draftOn ? 'mov' : 'mp4'}
+                disabled={busy || draftOn}
+                className="bg-[#18181B] border border-[#3F3F46] text-white/80 px-2 py-1.5 focus:outline-none focus:border-[#FCE300] disabled:opacity-60"
+                onChange={(e) => updateCard(card.id, { outputFormat: e.target.value === 'mov' ? 'mov' : null })}
+              >
+                {modelCaps.outputFormats.map((format) => (
+                  <option key={format} value={format}>{format}</option>
+                ))}
+              </select>
             </label>
           )}
         </div>
@@ -1450,6 +1482,25 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                   <span className="text-orange-400 text-[10px]">⚠ {gate.reason}</span>
                 )}
                 {/* 样片满意 → 1080p 成片。沿用样片的一切,作为本卡的新一轮;样片那版留在版本里 */}
+                {draftFinal.show && draftFinalOptions.includes('720p') && (
+                  <button
+                    type="button"
+                    data-testid="vw-draft-finalize-720"
+                    className="border border-[#FCE300]/60 text-[#FCE300] text-sm font-bold px-3 py-2 hover:bg-[#FCE300]/10 disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled={!draftFinal.enabled}
+                    title={draftFinal.enabled
+                      ? '用这条样片生成 720P 成片:沿用样片的提示词、素材、时长、比例、seed 与音频,按 720p 计费'
+                      : draftFinal.reason}
+                    onClick={() => {
+                      void finalizeDrafts([card.id], '720p').then((res) => {
+                        const skip = res.skipped[0]
+                        if (skip) useToastStore.getState().addToast({ type: 'warning', message: skip.reason })
+                      })
+                    }}
+                  >
+                    ⤴ 生成 720P 成片
+                  </button>
+                )}
                 {draftFinal.show && (
                   <button
                     type="button"
@@ -1471,7 +1522,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                 )}
                 {/* 样片升 4K:同一条样片,只是成片分辨率换成 4K。贵得多且不可撤销 →
                     store 先拦下,这里弹两步确认,用户走完才真提交。 */}
-                {draftFinal.show && (
+                {draftFinal.show && draftFinalOptions.includes('4k') && (
                   <button
                     type="button"
                     data-testid="vw-draft-finalize-4k"

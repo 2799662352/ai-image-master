@@ -5,6 +5,9 @@ import {
   VIDEO_MODEL_CHANNELS,
   WORKBENCH_VIDEO_MODEL_ALIASES,
   capabilitiesFor,
+  coerceVideoOutputFormat,
+  draftFinalResolutionsFor,
+  seedanceDraftBillingAllowed,
   supportsSeedanceDraft,
   validateSeedanceRequest,
   videoModelChannelLabel,
@@ -420,7 +423,8 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
     const withDraft = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter((alias) =>
       supportsSeedanceDraft(alias),
     )
-    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5'])
+    // apihk 的 2.5 也有(文档:「仅适用于 Seedance 2.5」);它的 Flash / 2.0 三档没有证据,不开。
+    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5'])
     expect(supportsSeedanceDraft('cn-seedance-2.0-mini')).toBe(false)
     expect(supportsSeedanceDraft(undefined)).toBe(false)
   })
@@ -495,6 +499,13 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
     'webSearch',
     'resolutions',
     'platformResolutions',
+    // 官方文档里 apihk 比别的渠道多出来的东西:画幅多 adaptive、2.5 的样片钱包 / 成片档位、
+    // omni_reference_task_type、output_format(别的渠道的行里没有这几个键)。
+    'ratios',
+    'draftBillings',
+    'draftFinalResolutions',
+    'omniTaskType',
+    'outputFormats',
   ] as const
   const withoutDiffering = (caps: ReturnType<typeof capabilitiesFor>) => {
     const copy: Record<string, unknown> = { ...caps }
@@ -535,11 +546,59 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
     for (const [name] of PAIRS) expect(capabilitiesFor(name).platformResolutions, name).toBeUndefined()
   })
 
-  it('样片与联网搜索都不开(没有证据 apihk 那一侧收),所以样片入口不会出现在它们身上', () => {
+  // 🧬 变异点:把 2.5 一行的 `draft` 改回 false,或给别的四行开 true,这条必红。
+  it('联网搜索都不开;样片只有 2.5 一行开(文档:样片「仅适用于 Seedance 2.5」),其余四个没有', () => {
     for (const [name] of PAIRS) {
-      expect(capabilitiesFor(name).draft, name).toBe(false)
       expect(capabilitiesFor(name).webSearch, name).toBe(false)
-      expect(supportsSeedanceDraft(name), name).toBe(false)
+      expect(supportsSeedanceDraft(name), name).toBe(name === 'dreamina-seedance-2-5')
+    }
+  })
+
+  // 🧬 变异点:把 `draftBillings` 删掉(退回只有平台余额)、或把成片档位改回 1080p / 4k,这条必红。
+  it('apihk 2.5 的样片两个钱包都行、成片是 720p / 1080p(没有 4k);火山 2.5 仍只有平台余额、1080p / 4k', () => {
+    expect(seedanceDraftBillingAllowed('dreamina-seedance-2-5', 'platform')).toBe(true)
+    expect(seedanceDraftBillingAllowed('dreamina-seedance-2-5', 'own-key')).toBe(true)
+    expect(seedanceDraftBillingAllowed('2.5', 'platform')).toBe(true)
+    expect(seedanceDraftBillingAllowed('2.5', 'own-key')).toBe(false)
+    expect(seedanceDraftBillingAllowed('cn-seedance-2.5', 'own-key')).toBe(false)
+    expect(seedanceDraftBillingAllowed(undefined, 'platform')).toBe(false)
+    expect(seedanceDraftBillingAllowed('2.5', undefined)).toBe(false)
+    expect(draftFinalResolutionsFor('dreamina-seedance-2-5')).toEqual(['720p', '1080p'])
+    expect(draftFinalResolutionsFor('2.5')).toEqual(['1080p', '4k'])
+    expect(draftFinalResolutionsFor('cn-seedance-2.5')).toEqual(['1080p', '4k'])
+    expect(draftFinalResolutionsFor(undefined)).toEqual(['1080p', '4k'])
+  })
+
+  // 🧬 变异点:把任一 apihk 行的画幅改回不含 adaptive,或给火山行加上 adaptive,这条必红。
+  it('画幅:官方文档比别的渠道多一个 adaptive;火山 / Roneyun-cn 不动', () => {
+    for (const [name, volc] of PAIRS) {
+      expect(capabilitiesFor(name).ratios, name).toEqual([...capabilitiesFor(volc).ratios, 'adaptive'])
+      expect(capabilitiesFor(volc).ratios, volc).not.toContain('adaptive')
+    }
+    for (const alias of ['cn-seedance-2.5', '2.5'] as const) {
+      expect(capabilitiesFor(alias).ratios, alias).not.toContain('adaptive')
+    }
+  })
+
+  // 🧬 变异点:给别的行(Flash / 2.0 系 / 火山)加上 omniTaskType 或 outputFormats,这条必红 ——
+  // 官方文档把这两个入参写成「仅适用于 Seedance 2.5」,别的行多发未知字段只会换来一次 400。
+  it('omni_reference_task_type 与 output_format 只有 apihk 的 2.5 一行声明', () => {
+    const withOmni = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter(
+      (alias) => capabilitiesFor(alias).omniTaskType === true,
+    )
+    const withFormats = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter(
+      (alias) => capabilitiesFor(alias).outputFormats !== undefined,
+    )
+    expect(withOmni).toEqual(['dreamina-seedance-2-5'])
+    expect(withFormats).toEqual(['dreamina-seedance-2-5'])
+    expect(capabilitiesFor('dreamina-seedance-2-5').outputFormats).toEqual(['mp4', 'mov'])
+  })
+
+  it('输出封装的收窄:只认 mp4 / mov(大小写 / 空白容错),其余 undefined', () => {
+    expect(coerceVideoOutputFormat('mov')).toBe('mov')
+    expect(coerceVideoOutputFormat(' MP4 ')).toBe('mp4')
+    for (const bad of [undefined, null, '', 'avi', 'mov;rm', 1, {}]) {
+      expect(coerceVideoOutputFormat(bad), String(bad)).toBeUndefined()
     }
   })
 

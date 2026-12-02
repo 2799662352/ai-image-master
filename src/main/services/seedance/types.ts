@@ -8,6 +8,7 @@ import type {
   SeedanceDraftFinalResolution,
   SeedanceModelAlias,
   SeedanceTaskMode,
+  VideoOutputFormat,
   VideoResolution,
 } from '../../../types/seedance'
 import type { VideoWorkbenchMode } from '../../../types/videoModes'
@@ -36,7 +37,11 @@ export {
   SEEDANCE_MODEL_CAPABILITIES,
   capabilitiesFor,
   coerceDraftFinalResolution,
+  coerceDraftFinalResolutionLoose,
+  coerceVideoOutputFormat,
+  draftFinalResolutionsFor,
   resolutionsFor,
+  seedanceDraftBillingAllowed,
   seedanceDraftExpired,
   supportsSeedanceDraft,
   validateSeedanceRequest,
@@ -105,16 +110,23 @@ export interface CreateVideoTaskInput {
   webSearch?: boolean
   /**
    * Seedance 2.5 样片(Draft):出一条 480p 预览,满意后再用 `fromDraftTaskId` 出 1080p 成片。
-   * 仅平台余额(经网关)可用,见 `supportsSeedanceDraft`。
+   * 缺省只在平台余额(经网关)可用;apihk 的 2.5 两个钱包都行。见 `supportsSeedanceDraft` /
+   * `seedanceDraftBillingAllowed`。
    */
   draft?: boolean
+  /**
+   * 输出封装(`mp4` / `mov`,仅能力表声明了 `outputFormats` 的模型 —— apihk 的 2.5)。
+   * runtime 在载荷入口按能力表收窄:别的模型带了会被丢掉。样片与「样片出成片」不带它。
+   */
+  outputFormat?: VideoOutputFormat
   /**
    * 由样片生成成片:样片在网关的公开任务号(`task_…`,不是方舟的 `cgt-…`)。
    * 提示词 / 素材 / 时长 / 比例 / seed / 音频一律沿用样片,请求里不能再带。
    */
   fromDraftTaskId?: string
   /**
-   * 成片分辨率(只在 `fromDraftTaskId` 存在时有意义):`1080p`(缺省)或 `4k` —— 样片升 4K。
+   * 成片分辨率(只在 `fromDraftTaskId` 存在时有意义):`1080p`(缺省)或 `4k` —— 样片升 4K;
+   * apihk 的 2.5 是 `720p` / `1080p`(没有 4k,见能力表 `draftFinalResolutions`)。
    * 与样片的 480p 无关,样片之后想出多高的清晰度由这里决定。
    */
   finalResolution?: SeedanceDraftFinalResolution

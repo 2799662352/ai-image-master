@@ -66,6 +66,8 @@ export interface ProjectFileCard {
   seed?: number
   webSearch: boolean
   draft?: boolean
+  /** 输出封装(只在选了 mov 时出现)。可选字段,旧版本读到会忽略。 */
+  outputFormat?: 'mov'
   documentOrLink?: string
   /** 分镜(仅可灵)。可选字段,旧版本读到会忽略;没有 = 单镜头。 */
   multiShot?: KlingMultiShot
@@ -246,6 +248,7 @@ export function buildProjectFile(input: BuildProjectFileInput): BuildProjectFile
           ...(card.seed !== undefined ? { seed: card.seed } : {}),
           webSearch: card.webSearch,
           ...(card.draft ? { draft: true } : {}),
+          ...(card.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
           ...(card.documentOrLink ? { documentOrLink: card.documentOrLink } : {}),
           ...(card.multiShot ? { multiShot: card.multiShot } : {}),
           referenceImages: materials('referenceImages'),
@@ -376,6 +379,7 @@ function parseCard(v: unknown, what: string): ProjectFileCard {
     ...(seed !== undefined ? { seed } : {}),
     webSearch: v.webSearch !== false,
     ...(v.draft === true ? { draft: true } : {}),
+    ...(v.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
     ...(documentOrLink ? { documentOrLink } : {}),
     ...(multiShot ? { multiShot } : {}),
     referenceImages: parseMaterials(v.referenceImages, `${what}.referenceImages`),
@@ -506,6 +510,7 @@ export function planImport(file: WorkbenchProjectFile): ImportPlan {
           ...(c.seed !== undefined ? { seed: c.seed } : {}),
           webSearch: c.webSearch,
           ...(c.draft ? { draft: true } : {}),
+          ...(c.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
           ...(c.documentOrLink ? { documentOrLink: c.documentOrLink } : {}),
           ...(c.multiShot ? { multiShot: c.multiShot } : {}),
           referenceImages: c.referenceImages.map((m) => ({ name: m.name, src: m.src })),
