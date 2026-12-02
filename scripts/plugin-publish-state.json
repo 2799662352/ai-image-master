@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T16:40:21.668Z",
+  "generatedAt": "2026-12-02T09:27:53.139Z",
   "plugins": {
     "catimation-director": {
       "sig": "ed9297e1ee569776844a277ff24675ca6570fc7c3542d5b1d4a0b3a3f66c84fc",
@@ -18,8 +18,8 @@
       "version": "1.0.17"
     },
     "catimation-video": {
-      "sig": "5f0e37bcaf2f4fd135ee26fd19f0bdb145ffe90795ede3e970a9ba940232a4de",
-      "version": "1.0.50"
+      "sig": "c959244348756c113a088186a30c317cfd7fa48080a50d61ea641b06f36266e2",
+      "version": "1.0.51"
     },
     "catimation-core": {
       "sig": "3f9797f3fa383dfc4815dbed90b1b359acb8fc205dae3a3ebf1de4aadda2ad0c",
