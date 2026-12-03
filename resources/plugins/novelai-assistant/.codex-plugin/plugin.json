@@ -1,7 +1,7 @@
 {
   "name": "novelai-assistant",
-  "version": "1.0.0",
-  "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT),V5 通用。",
+  "version": "1.0.4",
+  "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT),V5 通用。虚拟AI真人照片级成人图走 apihk 的 dola-seedream-5-5-261028。",
   "author": {
     "name": "歌靡Abyss",
     "url": "https://github.com/2332239652"
@@ -20,8 +20,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "NovelAI 提示词助手",
-    "shortDescription": "NovelAI V5 通用提示词专家,附 Danbooru 标签表与画师串",
-    "longDescription": "第三方项目 novelai-assistant(歌靡Abyss,MIT),收录的是本团队 fork 的版本,与上游的差别只有「V5 通用」的措辞调整,词表与其余资源未动。覆盖 V5 / V4.5 / V4 / NAI3:自然语言场景描述 + 角色框分工 + 少量标签锚定、整页漫画直出、中英日文文字渲染、原生透明背景,并附 Danbooru Top Tags / Tag Aliases / 中英对照 / 全角色表、画师串与场景模板。SKILL.md 体量较大(约 100 KB),安装后按需读取随包资源。",
+    "shortDescription": "NovelAI V5 通用提示词专家,附 Danbooru 标签表与画师串；虚拟AI真人走 dola-seedream-5-5-261028",
+    "longDescription": "第三方项目 novelai-assistant(歌靡Abyss,MIT),收录的是本团队 fork 的版本,与上游的差别只有「V5 通用」的措辞调整,词表与其余资源未动。覆盖 V5 / V4.5 / V4 / NAI3:自然语言场景描述 + 角色框分工 + 少量标签锚定、整页漫画直出、中英日文文字渲染、原生透明背景,并附 Danbooru Top Tags / Tag Aliases / 中英对照 / 全角色表、画师串与场景模板。SKILL.md 体量较大(约 100 KB),安装后按需读取随包资源。 2026-12-02 起另含虚拟AI真人照片级成人图，提示词是英文摄影散文，出图模型为 apihk 的 dola-seedream-5-5-261028。",
     "developerName": "歌靡Abyss",
     "category": "Creative",
     "capabilities": [

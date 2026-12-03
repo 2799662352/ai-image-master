@@ -532,8 +532,9 @@
 | 牵引绳 | leash |
 | 束缚带 | restraints / harness |
 | 开腿棒 | spreader bar |
-| 支配 | domination |
-| 服从 | submission |
+| 女主支配 | femdom / dominatrix |
+| 男主支配 | 无稳定 tag；用 size difference, pinned, grabbing another's hair, collar, leash 写场面 |
+| 服从/奴隶 | slave / pet |
 | 女王 | dominatrix / mistress |
 | 奴隶 | slave |
 | 羞辱 | humiliation |
@@ -567,6 +568,35 @@
 
 ---
 
+
+### 血腥 / 断肢 / ryona
+
+`gore` 不在 Danbooru Top 50000。血腥氛围用 `guro`，不要写 `gore`。`ryona` 不能单挂，要配衣物撕裂和痛感。`torture` 必须和具体伤一起写。
+
+| 中文描述 | Danbooru 标签 | Top50000 帖子量 |
+|---------|---------------|----------------|
+| 血腥氛围 | guro | 5692 |
+| 血 | blood | 153087 |
+| 脸上有血 | blood on face | 46266 |
+| 衣服上有血 | blood on clothes | 27739 |
+| 血溅 | blood splatter | 9881 |
+| 嘴角流血 | blood from mouth | 9163 |
+| 血泊 | pool of blood | 1784 |
+| 受伤 | injury | 33031 |
+| 断头 | severed head / decapitation / headless | 2661 / 1252 / 1913 |
+| 断肢 | severed limb / severed arm / dismemberment / missing limb | 1340 / 693 / 438 / 1326 |
+| 开膛 | intestines / entrails / exposed bone / exposed muscle | 1466 / 236 / 545 / 613 |
+| 刺穿/捅刺 | impaled / stab | 2831 / 2855 |
+| 尸体 | corpse | 4262 |
+| 肉体恐怖 | body horror | 1358 |
+| ryona | ryona | 2580 |
+| 撕破衣服 | torn clothes | 172574 |
+| 痛/叫/怕 | pain / screaming / scared | 2959 / 4604 / 17375 |
+| 挣扎 | struggling | 1979 |
+| 淤青 | bruise | 10649 |
+| 掐脖 | strangling / hand on another's neck | 4856 / 4499 |
+| 非自愿 | rape / imminent rape / after rape / forced | 36517 / 6518 / 2150 / 545 |
+
 ## 常见场景标签模板
 
 ### 校园恋爱 (SFW)
@@ -589,6 +619,17 @@
 1girl, beach, swimsuit, sunset, ocean, wind, flowing hair, smile, {masterpiece}, {best quality}, rating:questionable
 ```
 
+
+### 性向 + 开膛断肢 (NSFW)
+```
+1girl, 1boy, yuri 换成 2girls, guro, blood, pool of blood, severed arm, intestines, torn clothes, crying, dark room, rating:explicit
+```
+女女把 `1girl, 1boy` 换成 `2girls, yuri`；男男换成 `2boys, yaoi`。血腥词只留 3 个。
+
+### Ryona 痛感支配 (NSFW)
+```
+1girl, 1boy, ryona, torn clothes, bound wrists, crying, streaming tears, scared, struggling, strangling, size difference, against wall, rating:explicit
+```
 ### 卧室私密 (NSFW)
 ```
 1girl, solo, nude, on bed, lying down, spread legs, looking at viewer, seductive smile, {masterpiece}, {best quality}, rating:explicit
