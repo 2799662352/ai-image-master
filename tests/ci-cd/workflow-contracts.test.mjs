@@ -500,12 +500,31 @@ test('obsolete release side doors and fixed latest channel are absent', () => {
   assert.doesNotMatch(builderConfig, /^\s*channel:\s*latest\s*$/m)
 })
 
-test('Codex bump validation matches the Windows-only release target', () => {
+test('Codex bump validation covers every target pinned in the runtime lock', () => {
   const workflowText = readFileSync(
     path.join(workflowsDirectory, 'codex-auto-update.yml'),
     'utf8',
   )
-  assert.match(workflowText, /CODEX_TARGETS:\s*win32-x64/)
+  const lockedCodexTargets = Object.keys(
+    JSON.parse(
+      readFileSync(
+        path.join(repoRoot, 'scripts', 'runtime-assets.lock.json'),
+        'utf8',
+      ),
+    ).components.codex.targets,
+  ).sort()
+  assert.deepEqual(
+    lockedCodexTargets,
+    ['darwin-arm64', 'win32-x64'],
+    'the Codex lock must pin exactly the targets we ship',
+  )
+  const targetsLine = workflowText.match(/CODEX_TARGETS:\s*([^\r\n#]+)/)
+  assert.ok(targetsLine, 'codex-auto-update.yml must set CODEX_TARGETS')
+  assert.deepEqual(
+    targetsLine[1].trim().split(',').map((target) => target.trim()).sort(),
+    lockedCodexTargets,
+    'CODEX_TARGETS must list every locked Codex target or a bump is refused',
+  )
   assert.match(workflowText, /scripts\/runtime-assets\.lock\.json/)
-  assert.doesNotMatch(workflowText, /darwin-|linux-x64/)
+  assert.doesNotMatch(workflowText, /linux-x64|win32-arm64|darwin-x64/)
 })

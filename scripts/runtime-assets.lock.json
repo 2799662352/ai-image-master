@@ -10,6 +10,11 @@
           "codex-command-runner-x86_64-pc-windows-msvc.exe": "sha256:22d435e7c32114b5b3a7a36e36437494bed04cc459c4360896537ddf8526726f",
           "codex-code-mode-host-x86_64-pc-windows-msvc.exe": "sha256:3b0da0e72c5a788c972ccbd5551ebd6fbf5888082afeeb3cd03645309ac4dfb3",
           "codex-responses-api-proxy-x86_64-pc-windows-msvc.exe": "sha256:5f0593efb7d6985d7880f19e5a5e9bdcee3183e5ed8873e963e004ed1b736ff4"
+        },
+        "darwin-arm64": {
+          "codex-aarch64-apple-darwin.tar.gz": "sha256:b86f5558ea21fbbbbd17bab6144484ef22988cc9cefb3e58e2d438b463ad949e",
+          "codex-code-mode-host-aarch64-apple-darwin.tar.gz": "sha256:ee9283ce93e73728f4c9563f4d606daa085620a6d684f8eb9ceb435136fa2fe0",
+          "codex-responses-api-proxy-aarch64-apple-darwin.tar.gz": "sha256:e33cb006ea30179c1470f6e6cf66e6449ca3e9631e6a90a96665387bf7c7983b"
         }
       }
     },
@@ -26,6 +31,9 @@
       "targets": {
         "win32-x64": {
           "docker-mcp-windows-amd64.tar.gz": "sha256:be9ac6d05dd1908cd738a5e904bc324207ba4d5bcc067b772c8059e154cd76c9"
+        },
+        "darwin-arm64": {
+          "docker-mcp-darwin-arm64.tar.gz": "sha256:512c2f30c8716830b710c4b5ec137b1443c4deddd85a6965bdcbbe29a8d1bd91"
         }
       }
     }

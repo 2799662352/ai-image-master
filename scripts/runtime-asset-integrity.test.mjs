@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 
 import {
+  assertBumpCoversLockedTargets,
   expectedRuntimeAssetDigest,
   githubAssetDigest,
   verifyRuntimeAssetBytes,
@@ -56,5 +57,69 @@ test('accepts only GitHub SHA-256 asset digests', () => {
   assert.throws(
     () => githubAssetDigest({ name: 'codex.exe', digest: null }),
     /no SHA-256 digest/,
+  )
+})
+
+const twoTargetLock = {
+  schemaVersion: 1,
+  components: {
+    codex: {
+      version: '1.2.3',
+      targets: {
+        'win32-x64': { 'codex.exe': digest },
+        'darwin-arm64': { 'codex-aarch64-apple-darwin.tar.gz': digest },
+      },
+    },
+  },
+}
+
+test('a version bump must cover every locked target, or the others lose their digests', () => {
+  assert.throws(
+    () =>
+      assertBumpCoversLockedTargets(twoTargetLock, {
+        component: 'codex',
+        nextVersion: '1.3.0',
+        recordedTargets: { 'win32-x64': { 'codex.exe': digest } },
+      }),
+    /Missing: darwin-arm64/,
+  )
+  assert.doesNotThrow(() =>
+    assertBumpCoversLockedTargets(twoTargetLock, {
+      component: 'codex',
+      nextVersion: '1.3.0',
+      recordedTargets: {
+        'win32-x64': { 'codex.exe': digest },
+        'darwin-arm64': { 'codex-aarch64-apple-darwin.tar.gz': digest },
+      },
+    }),
+  )
+})
+
+test('bump coverage check: same version and unknown components are not bumps', () => {
+  assert.doesNotThrow(() =>
+    assertBumpCoversLockedTargets(twoTargetLock, {
+      component: 'codex',
+      nextVersion: '1.2.3',
+      recordedTargets: {},
+    }),
+  )
+  assert.doesNotThrow(() =>
+    assertBumpCoversLockedTargets(twoTargetLock, {
+      component: 'brand-new',
+      nextVersion: '0.1.0',
+      recordedTargets: {},
+    }),
+  )
+})
+
+test('bump coverage check: an empty recorded entry for a locked target does not count as covered', () => {
+  assert.throws(
+    () =>
+      assertBumpCoversLockedTargets(twoTargetLock, {
+        component: 'codex',
+        nextVersion: '1.3.0',
+        recordedTargets: { 'win32-x64': { 'codex.exe': digest }, 'darwin-arm64': undefined },
+      }),
+    /Missing: darwin-arm64/,
   )
 })
