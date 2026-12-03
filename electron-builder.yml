@@ -147,9 +147,19 @@ nsis:
   differentialPackage: true
 
 mac:
+  # Apple Silicon only (Mac Beta). Pinned explicitly so a stray `--mac` can
+  # never produce an x64/universal build that resources/codex/darwin-x64 (not
+  # shipped) would leave without a Codex runtime.
   target:
-    - dmg
-    - zip
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  # Product name has a space; keep release asset names URL-friendly and
+  # distinguishable from the Windows installer. Shared by dmg and zip.
+  artifactName: ${name}-${version}-mac-${arch}.${ext}
   icon: build/icon.png
   category: public.app-category.graphics-design
   darkModeSupport: true
@@ -166,7 +176,7 @@ mac:
 dmg:
   title: ${productName}
   icon: build/icon.png
-  artifactName: ${productName}-${version}.${ext}
+  artifactName: ${name}-${version}-mac-${arch}.${ext}
 
 linux:
   target:
