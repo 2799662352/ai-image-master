@@ -462,6 +462,78 @@ test('migration and rollback are manual protected serialized operations', () => 
   )
 })
 
+function withoutFullLineComments(text) {
+  return text.replace(/^[ \t]*#.*$/gm, '')
+}
+
+test('Mac Beta workflow is manual-only and never touches the Windows release channel', () => {
+  const raw = readFileSync(path.join(workflowsDirectory, 'mac-beta.yml'), 'utf8')
+  const workflow = loadWorkflow('mac-beta.yml')
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'])
+  assert.deepEqual(workflow.permissions, { contents: 'read' })
+  assert.equal(workflow.jobs.build['runs-on'], 'macos-15')
+  assert.equal(workflow.jobs.build.environment, undefined)
+  const executable = withoutFullLineComments(raw)
+  for (const forbidden of [
+    /latest\.yml/,
+    /cos-release\.mjs/,
+    /github-release\.mjs/,
+    /release-ready/,
+    /_windows-release-build/,
+    /gh release/,
+  ]) {
+    assert.doesNotMatch(executable, forbidden, `mac-beta.yml must not reference ${forbidden}`)
+  }
+  assert.equal(
+    JSON.stringify(workflow.jobs.build).includes('COS_SECRET'),
+    false,
+    'the macOS build job must never see COS credentials',
+  )
+  for (const step of workflow.jobs.build.steps) {
+    if (/\belectron-builder\s+--/.test(step.run ?? '')) {
+      assert.match(step.run, /--publish never/, `${step.name} must not let electron-builder publish`)
+    }
+  }
+})
+
+test('Mac Beta publishing is opt-in, main-only, approval-gated and writes the pointer last', () => {
+  const workflow = loadWorkflow('mac-beta.yml')
+  assert.equal(workflow.on.workflow_dispatch.inputs.publish.type, 'boolean')
+  assert.equal(workflow.on.workflow_dispatch.inputs.publish.default, false)
+  const publish = workflow.jobs.publish
+  assert.ok(publish)
+  assert.equal(publish.needs, 'build')
+  assert.equal(publish.environment, 'production')
+  assert.ok(publish['runs-on'].includes('cos-publisher'))
+  assert.match(publish.if, /inputs\.publish/)
+  assert.match(publish.if, /github\.ref == 'refs\/heads\/main'/)
+  assert.match(publish.if, /inputs\.ref == ''/, 'a custom ref must never be published')
+  assert.deepEqual(publish.permissions, { contents: 'read' })
+
+  const names = publish.steps.map((step) => step.name)
+  const upload = names.indexOf('Upload immutable Mac Beta objects and move the pointer last')
+  const verify = names.indexOf('Verify the public COS endpoint')
+  assert.ok(upload > 0 && verify > upload, 'verification must follow the upload')
+  assert.equal(names.at(-1), 'Verify the public COS endpoint')
+  const uploadStep = publish.steps[upload]
+  assert.match(uploadStep.run, /mac-beta-publish\.mjs upload/)
+  assert.equal(uploadStep.env.COS_SECRET_ID, '${{ secrets.COS_SECRET_ID }}')
+  assert.equal(uploadStep.env.RELEASE_SHA, '${{ needs.build.outputs.release_sha }}')
+  assert.match(publish.steps[verify].run, /mac-beta-publish\.mjs verify/)
+  const install = publish.steps.find((step) => step.name === 'Install dependencies')
+  assert.match(install.run, /--ignore-scripts/)
+
+  const page = workflow.jobs['update-download-page']
+  assert.equal(page.needs, 'publish')
+  assert.match(page.if, /needs\.publish\.result == 'success'/)
+  assert.deepEqual(page.permissions, { contents: 'read', actions: 'write' })
+  assert.match(
+    page.steps.find((step) => step.name === 'Dispatch GitHub Pages deployment').run,
+    /gh workflow run pages\.yml/,
+  )
+  assert.equal(page.steps.some((step) => /git push/.test(step.run ?? '')), false)
+})
+
 test('third-party actions are pinned to immutable commit SHAs', () => {
   for (const workflowName of [
     'ci.yml',
@@ -473,6 +545,7 @@ test('third-party actions are pinned to immutable commit SHAs', () => {
     'migrate-release-baseline.yml',
     'rollback-hot-update.yml',
     'codex-auto-update.yml',
+    'mac-beta.yml',
   ]) {
     for (const usage of collectUses(loadWorkflow(workflowName))) {
       if (usage.startsWith('./')) continue

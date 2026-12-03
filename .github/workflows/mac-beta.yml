@@ -8,6 +8,11 @@ name: Mac Beta Build
 #     app cannot be auto-updated by electron-updater, so updates are manual from
 #     the download page).
 #
+# Publishing is opt-in (`publish: true`), main-only and behind the protected
+# `production` environment. It writes ONLY under <COS_PREFIX>/mac-beta/ — version
+# directories are immutable (forbid-overwrite) and `mac-beta/latest.json` is the
+# single mutable pointer, written last — and then refreshes the download page.
+#
 # Signing: without Apple secrets the app is ad-hoc signed (not Developer-ID
 # signed, not notarized) — Gatekeeper blocks the first launch and the user has to
 # allow it explicitly. When MAC_CERTIFICATE + APPLE_* secrets exist the build is
@@ -22,6 +27,11 @@ on:
         required: false
         default: ''
         type: string
+      publish:
+        description: Publish to COS and refresh the download page (main only, no custom ref, needs production approval)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -202,3 +212,71 @@ jobs:
             release/SHA256SUMS-mac.txt
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    name: Publish Mac Beta to COS
+    needs: build
+    # Only the dispatched main commit can be published: a custom `ref` builds
+    # something that is not what main says, and branches are never published.
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' && inputs.ref == '' }}
+    # The ~490 MB installer is uploaded from the Hong Kong relay next to COS.
+    runs-on: [self-hosted, Linux, X64, tencent-hongkong, cos-publisher]
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout publish scripts
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.build.outputs.release_sha }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install dependencies
+        # Pure-JS release scripts only; skip Electron's native rebuild on the relay.
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: mac-release
+      - name: Upload immutable Mac Beta objects and move the pointer last
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ vars.COS_BUCKET }}
+          COS_REGION: ${{ vars.COS_REGION }}
+          COS_PREFIX: ${{ vars.COS_PREFIX }}
+          RELEASE_DIR: mac-release
+          RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+        run: node scripts/release/mac-beta-publish.mjs upload
+      - name: Verify the public COS endpoint
+        env:
+          COS_BUCKET: ${{ vars.COS_BUCKET }}
+          COS_REGION: ${{ vars.COS_REGION }}
+          COS_PREFIX: ${{ vars.COS_PREFIX }}
+          RELEASE_DIR: mac-release
+          RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+        run: node scripts/release/mac-beta-publish.mjs verify
+
+  update-download-page:
+    name: Update Download Page
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # pages.yml reads mac-beta/latest.json from the public COS channel at deploy
+      # time (and tolerates it being absent), so dispatching it is enough.
+      - name: Dispatch GitHub Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

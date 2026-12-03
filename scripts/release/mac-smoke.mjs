@@ -14,7 +14,7 @@
 //   EXPECT_VERSION        app version (default: package.json version)
 //   MAC_SMOKE_SKIP_LAUNCH=1  only run the static bundle checks
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   accessSync,
   constants,
@@ -38,6 +38,17 @@ export function matchesCodexVersion(output, expected) {
   // `codex --version` prints e.g. "codex-cli 0.173.0".
   const escaped = expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(^|\\s)${escaped}(\\s|$)`).test(String(output).trim())
+}
+
+// On macOS the Cmd+C / Cmd+V / Cmd+A shortcuts only work through application
+// menu items, so a packaged app must carry the standard Edit roles.
+// `menu` is [{ label, submenuRoles: string[] }] as read from the running app.
+export function menuHasEditShortcuts(menu) {
+  if (!Array.isArray(menu)) return false
+  const roles = new Set(
+    menu.flatMap((item) => item?.submenuRoles ?? []).map((role) => String(role).toLowerCase()),
+  )
+  return ['undo', 'redo', 'cut', 'copy', 'paste', 'selectall'].every((role) => roles.has(role))
 }
 
 export function findFilesByName(root, fileName, { maxDepth = 8 } = {}) {
@@ -69,14 +80,12 @@ function run(command, args, options = {}) {
   })
 }
 
+// codesign writes its details (Signature=, Authority=) to stderr even on success,
+// so both streams are always captured.
 function runCapturingBoth(command, args) {
-  try {
-    return { ok: true, output: run(command, args) }
-  } catch (error) {
-    const stderr = error?.stderr ? String(error.stderr) : ''
-    const stdout = error?.stdout ? String(error.stdout) : ''
-    return { ok: false, output: `${stdout}${stderr}`.trim() || String(error) }
-  }
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 60_000 })
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim()
+  return { ok: result.status === 0, output: output || (result.error ? String(result.error) : '') }
 }
 
 function isExecutable(file) {
@@ -198,6 +207,17 @@ async function main() {
       record('renderer initialises (service bridge / window.app)', ready)
       const url = page.url()
       record('renderer did not land on an error page', !url.startsWith('chrome-error://'), url)
+      const menu = await app.evaluate(({ Menu }) =>
+        (Menu.getApplicationMenu()?.items ?? []).map((item) => ({
+          label: item.label,
+          submenuRoles: (item.submenu?.items ?? []).map((sub) => sub.role ?? ''),
+        })),
+      )
+      record(
+        'application menu carries the standard Edit shortcuts (undo/redo/cut/copy/paste/select all)',
+        menuHasEditShortcuts(menu),
+        menu.map((item) => item.label).join(' | '),
+      )
       await page.screenshot({ path: path.join(outDir, 'window.png') }).catch(() => {})
       writeFileSync(path.join(outDir, 'renderer-errors.json'), JSON.stringify({ pageErrors, consoleErrors: consoleErrors.slice(0, 50) }, null, 2))
       console.log(`INFO  renderer pageErrors=${pageErrors.length} consoleErrors=${consoleErrors.length}`)
