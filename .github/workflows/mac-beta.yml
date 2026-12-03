@@ -106,6 +106,9 @@ jobs:
 
       - name: Package macOS arm64 (ad-hoc signed)
         if: steps.signing.outputs.status == 'adhoc'
+        # A first run sat in this step for 20+ minutes (7za at maximum compression);
+        # fail fast instead of burning the whole job budget on a hang.
+        timeout-minutes: 30
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # Hardened runtime + library validation refuses to load frameworks that
@@ -114,6 +117,7 @@ jobs:
 
       - name: Package macOS arm64 (Developer ID signed and notarized)
         if: steps.signing.outputs.status == 'signed'
+        timeout-minutes: 45
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}

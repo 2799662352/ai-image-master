@@ -160,6 +160,11 @@ mac:
   # Product name has a space; keep release asset names URL-friendly and
   # distinguishable from the Windows installer. Shared by dmg and zip.
   artifactName: ${name}-${version}-mac-${arch}.${ext}
+  # The top-level `compression: maximum` is for the Windows NSIS installer. On
+  # the 3-core macOS runner the mac zip target (7za at maximum) was still running
+  # after 18 minutes, while the dmg finished in ~90 s; `normal` keeps the Mac Beta
+  # build to minutes. Windows keeps `maximum`.
+  compression: normal
   icon: build/icon.png
   category: public.app-category.graphics-design
   darkModeSupport: true
