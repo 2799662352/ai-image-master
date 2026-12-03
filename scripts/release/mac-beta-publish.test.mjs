@@ -14,6 +14,7 @@ import {
   macBetaPointerKey,
 } from './mac-beta-manifest.mjs'
 import {
+  COS_REQUEST_TIMEOUT_MS,
   createCosStore,
   loadMacBetaRelease,
   publishMacBeta,
@@ -337,6 +338,171 @@ test('createCosStore needs real credentials and refuses keys outside mac-beta/',
     await assert.rejects(store.headObject(key), /outside releases\/mac-beta\//, key)
     await assert.rejects(store.getObject(key), /outside releases\/mac-beta\//, key)
     await assert.rejects(store.putObject({ key }), /outside releases\/mac-beta\//, key)
+  }
+})
+
+test('createCosStore sets an explicit request timeout (the SDK default is none, which hung the first publish)', () => {
+  const seen = []
+  const base = { secretId: 'id', secretKey: 'key', bucket: 'b', region: 'ap-guangzhou', prefix: 'releases' }
+  createCosStore({ ...base, createClient: (options) => (seen.push(options), {}) })
+  createCosStore({ ...base, timeoutMs: 5000, createClient: (options) => (seen.push(options), {}) })
+  assert.ok(COS_REQUEST_TIMEOUT_MS > 0 && COS_REQUEST_TIMEOUT_MS <= 300_000)
+  assert.equal(seen[0].Timeout, COS_REQUEST_TIMEOUT_MS)
+  assert.equal(seen[0].SecretId, 'id')
+  assert.equal(seen[0].SecretKey, 'key')
+  assert.equal(seen[1].Timeout, 5000)
+})
+
+test('createCosStore maps SDK answers: 404 is "absent", other errors surface, uploads use the right call', async () => {
+  const calls = []
+  const notFound = Object.assign(new Error('nope'), { statusCode: 404 })
+  const boom = Object.assign(new Error('boom'), { statusCode: 500, code: 'InternalError' })
+  const client = {
+    async headObject(p) {
+      calls.push(['head', p])
+      if (p.Key.endsWith('missing')) throw notFound
+      if (p.Key.endsWith('broken')) throw boom
+      return { headers: { 'Content-Length': '12', 'X-Cos-Meta-Sha256': 'ab' } }
+    },
+    async getObject(p) {
+      calls.push(['get', p])
+      if (p.Key.endsWith('missing')) throw notFound
+      if (p.Key.endsWith('broken')) throw boom
+      return { Body: Buffer.from('hello') }
+    },
+    async putObject(p) {
+      calls.push(['put', p])
+    },
+    async sliceUploadFile(p) {
+      calls.push(['slice', p])
+    },
+  }
+  const store = createCosStore({
+    secretId: 'id',
+    secretKey: 'key',
+    bucket: 'bucket-1',
+    region: 'ap-guangzhou',
+    prefix: 'releases',
+    createClient: () => client,
+  })
+  const dir = 'releases/mac-beta/4.9.51/'
+
+  assert.deepEqual(await store.headObject(`${dir}present`), { size: 12, sha256: 'ab' })
+  assert.equal(await store.headObject(`${dir}missing`), null)
+  assert.equal(await store.getObject(`${dir}missing`), null)
+  assert.equal((await store.getObject(`${dir}present`)).toString(), 'hello')
+  await assert.rejects(store.headObject(`${dir}broken`), /boom|InternalError|500/)
+  await assert.rejects(store.getObject(`${dir}broken`), /boom|InternalError|500/)
+  assert.equal(calls[0][1].Bucket, 'bucket-1')
+  assert.equal(calls[0][1].Region, 'ap-guangzhou')
+
+  calls.length = 0
+  await store.putObject({
+    key: `${dir}big.dmg`,
+    filePath: '/tmp/big.dmg',
+    size: 5,
+    sha256: 'cd',
+    contentType: 'application/x-apple-diskimage',
+    cacheControl: 'public, immutable',
+    forbidOverwrite: true,
+  })
+  await store.putObject({
+    key: 'releases/mac-beta/latest.json',
+    body: Buffer.from('{}'),
+    size: 2,
+    sha256: 'ef',
+    contentType: 'application/json',
+    cacheControl: 'no-cache',
+    forbidOverwrite: false,
+  })
+  assert.deepEqual(calls.map(([kind]) => kind), ['slice', 'put'])
+  const [, slice] = calls[0]
+  assert.equal(slice.FilePath, '/tmp/big.dmg')
+  assert.equal(slice.SliceSize, 5 * 1024 * 1024)
+  assert.deepEqual(slice.Headers, { 'x-cos-forbid-overwrite': 'true' })
+  assert.equal(slice['x-cos-meta-sha256'], 'cd')
+  assert.equal(slice.ContentType, 'application/x-apple-diskimage')
+  assert.equal(slice.CacheControl, 'public, immutable')
+  const [, put] = calls[1]
+  assert.equal(put.Body.toString(), '{}')
+  assert.equal(put.ContentLength, 2)
+  assert.equal(put.Headers, undefined, 'the pointer is the one object that may be overwritten')
+  assert.equal(put['x-cos-meta-sha256'], 'ef')
+})
+
+/** Same as fakeStore but every call answers only after `delayMs`. */
+function slowStore(delayMs, inner = fakeStore()) {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, delayMs))
+  return {
+    objects: inner.objects,
+    log: inner.log,
+    async headObject(key) {
+      await pause()
+      return inner.headObject(key)
+    },
+    async getObject(key) {
+      await pause()
+      return inner.getObject(key)
+    },
+    async putObject(input) {
+      await pause()
+      return inner.putObject(input)
+    },
+  }
+}
+
+test('a COS call that stalls is reported while it waits, so the job log is never silent', async () => {
+  const release = makeRelease()
+  const lines = []
+  try {
+    await publish(release, slowStore(60), { heartbeatMs: 10, log: (message) => lines.push(message) })
+    const waiting = lines.filter((line) => /^still waiting for /.test(line))
+    assert.ok(waiting.some((line) => line.includes('releases/mac-beta/latest.json (read)')), waiting.join('\n'))
+    assert.ok(waiting.some((line) => /\(check\)/.test(line)))
+    assert.ok(waiting.some((line) => /\.dmg \(upload\)/.test(line)))
+    assert.ok(waiting.some((line) => /\(verify\)/.test(line)))
+    assert.ok(waiting.some((line) => line.includes('releases/mac-beta/latest.json (write)')))
+  } finally {
+    release.cleanup()
+  }
+})
+
+test('a normal run logs each phase in order and never prints a heartbeat', async () => {
+  const release = makeRelease()
+  const lines = []
+  try {
+    await publish(release, fakeStore(), { log: (message) => lines.push(message) })
+    assert.deepEqual(lines.filter((line) => /still waiting/.test(line)), [])
+    const at = (pattern) => lines.findIndex((line) => pattern.test(line))
+    const order = [
+      /^verifying the release files on disk$/,
+      /^release files verified: version 4\.9\.51, 4 objects$/,
+      /^reading releases\/mac-beta\/latest\.json$/,
+      /^uploading .*\.dmg \(/,
+      /^uploaded .*\.dmg in [0-9.]+ s$/,
+      /^moving pointer /,
+    ].map(at)
+    assert.ok(order.every((index) => index >= 0), `missing phase log: ${JSON.stringify(order)}\n${lines.join('\n')}`)
+    assert.deepEqual([...order].sort((a, b) => a - b), order, 'phase logs must appear in execution order')
+  } finally {
+    release.cleanup()
+  }
+})
+
+test('the heartbeat stops once a call settles, including when it fails', async () => {
+  const release = makeRelease()
+  const lines = []
+  const failing = slowStore(25, fakeStore({ failOn: '.dmg' }))
+  try {
+    await assert.rejects(
+      publish(release, failing, { heartbeatMs: 5, log: (message) => lines.push(message) }),
+      /simulated failure/,
+    )
+    const settled = lines.length
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(lines.length, settled, 'no timer may keep logging after the publish has failed')
+  } finally {
+    release.cleanup()
   }
 })
 
