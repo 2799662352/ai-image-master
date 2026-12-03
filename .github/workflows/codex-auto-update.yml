@@ -8,7 +8,7 @@ name: Auto-update Codex CLI
 # main. The PR locks the specific version in `package.json.codexCliVersion`,
 # which keeps `pnpm codex:fetch` reproducible for all downstream builds.
 #
-# The workflow also fetches the Windows x64 binary we currently ship — if the
+# The workflow also fetches the binaries we ship (Windows x64, macOS arm64) — if the
 # upstream release is missing the asset needed at build time, the fetch
 # fails here BEFORE the PR is opened, so we never propose a broken bump.
 
@@ -49,8 +49,10 @@ jobs:
         env:
           # Authenticated GitHub API call avoids the 60/hr unauth rate limit.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Windows x64 is the only release target in the current pipeline.
-          CODEX_TARGETS: win32-x64
+          # Every target pinned in scripts/runtime-assets.lock.json must be
+          # re-pinned by a bump (fetch-codex.ts refuses a partial bump), so
+          # this list must match the lock: Windows x64 + macOS Apple Silicon.
+          CODEX_TARGETS: win32-x64,darwin-arm64
         run: pnpm codex:fetch:latest
 
       - name: Detect version bump
@@ -85,7 +87,7 @@ jobs:
 
             * Release notes: https://github.com/openai/codex/releases/tag/rust-v${{ steps.diff.outputs.version }}
             * Triggered by: `${{ github.event_name }}` (workflow `codex-auto-update.yml`)
-            * Validated asset: `win32-x64` with pinned SHA-256 digests
+            * Validated assets: `win32-x64` and `darwin-arm64` with pinned SHA-256 digests
 
             ### Reviewer checklist
             - [ ] Scan release notes for protocol / wire-format changes that touch `codexNotificationRouter` or `AgentManager`

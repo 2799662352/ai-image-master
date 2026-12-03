@@ -32,6 +32,7 @@ import path from 'node:path'
 import process from 'node:process'
 import JSZip from 'jszip'
 import {
+  assertBumpCoversLockedTargets,
   expectedRuntimeAssetDigest,
   githubAssetDigest,
   readRuntimeAssetLock,
@@ -39,6 +40,14 @@ import {
   writeRuntimeAssetComponent,
 } from './runtime-asset-integrity.mjs'
 import { compareCodexVersions, versionFromRustTag } from './codex-version.mjs'
+import {
+  darwinCodexAssetName,
+  darwinCodexInnerName,
+  darwinHelperBinaries,
+  findUnlistedDarwinBinaries,
+  isDarwinTarget,
+} from './codex-darwin-assets.mjs'
+import { extractFileFromTarGz } from './tar-extract.mjs'
 
 type GitHubReleaseAsset = {
   name: string
@@ -225,17 +234,21 @@ function getTargetAliases(target: string): string[] {
   return [target, ...(aliases[target] ?? [])]
 }
 
-function getArchiveKind(assetName: string): 'zip' | 'raw' | 'unsupported' {
+function getArchiveKind(assetName: string): 'zip' | 'tar.gz' | 'raw' | 'unsupported' {
   const lowerName = assetName.toLowerCase()
 
   if (lowerName.endsWith('.zip')) {
     return 'zip'
   }
 
+  // macOS ships `codex-<triple>.tar.gz` (one executable inside). Read in-process
+  // by scripts/tar-extract.mjs so the result does not depend on the host's `tar`.
+  if (lowerName.endsWith('.tar.gz') || lowerName.endsWith('.tgz')) {
+    return 'tar.gz'
+  }
+
   if (
-    lowerName.endsWith('.tar.gz')
-    || lowerName.endsWith('.tgz')
-    || lowerName.endsWith('.tar.xz')
+    lowerName.endsWith('.tar.xz')
     || lowerName.endsWith('.tar')
     || lowerName.endsWith('.gz')
     || lowerName.endsWith('.xz')
@@ -415,6 +428,19 @@ async function fetchLatestStableRustRelease(): Promise<{ release: GitHubRelease;
 }
 
 function findAssetForTarget(release: GitHubRelease, target: string): GitHubReleaseAsset {
+  if (isDarwinTarget(target)) {
+    // A darwin release has ~20 assets whose names contain "codex" and the triple
+    // (.dmg, .zst, -package, -symbols, -npm-…). The loose filter below would pick
+    // the `.dmg`, so the main archive is selected by its exact name.
+    const exactName = darwinCodexAssetName(target)
+    const exact = release.assets.find((candidate) => candidate.name === exactName)
+    if (!exact) {
+      const available = release.assets.map((candidate) => candidate.name).join(', ') || '<none>'
+      throw new Error(`No Codex release asset "${exactName}" for ${target}. Available assets: ${available}`)
+    }
+    return exact
+  }
+
   const aliases = getTargetAliases(target)
   const candidates = release.assets.filter((candidate) => {
     const lowerName = candidate.name.toLowerCase()
@@ -465,7 +491,7 @@ async function writeCodexBinary(
   const archiveKind = getArchiveKind(asset.name)
 
   if (archiveKind === 'unsupported') {
-    throw new Error(`Unsupported Codex asset archive format for ${asset.name}. Only .zip and raw binary assets are supported.`)
+    throw new Error(`Unsupported Codex asset archive format for ${asset.name}. Only .zip, .tar.gz and raw binary assets are supported.`)
   }
 
   const bytes = await fetchBytes(asset.browser_download_url)
@@ -483,12 +509,22 @@ async function writeCodexBinary(
 
   const binaryBytes = archiveKind === 'zip'
     ? await extractBinaryFromZip(bytes, binaryName)
-    : bytes
+    : archiveKind === 'tar.gz'
+      ? extractFileFromTarGz(bytes, (name) => name === darwinCodexInnerName(target))
+      : bytes
 
   await writeFile(binaryPath, binaryBytes)
   await chmod(binaryPath, 0o755)
   console.log(`Fetched Codex ${version} for ${target}: ${path.relative(process.cwd(), binaryPath)}`)
 
+  await writeMacHelperBinaries(
+    release,
+    target,
+    targetDir,
+    version,
+    recordNewDigests,
+    recordedTargets,
+  )
   await writeWindowsHelperBinaries(
     release,
     target,
@@ -535,6 +571,51 @@ async function writeWindowsHelperBinaries(
     )
     const helperPath = path.join(targetDir, helper.fileName)
     await writeFile(helperPath, bytes)
+    await chmod(helperPath, 0o755)
+    console.log(`Fetched Codex helper ${version} for ${target}: ${path.relative(process.cwd(), helperPath)}`)
+  }
+}
+
+/**
+ * macOS counterpart of {@link writeWindowsHelperBinaries}: codex resolves its
+ * helpers next to its own executable, so each `codex-<helper>-<triple>.tar.gz`
+ * is unpacked to the plain `codex-<helper>` name it probes for. macOS needs no
+ * sandbox helper (Seatbelt is the system `sandbox-exec`).
+ */
+async function writeMacHelperBinaries(
+  release: GitHubRelease,
+  target: string,
+  targetDir: string,
+  version: string,
+  recordNewDigests: boolean,
+  recordedTargets: Record<string, Record<string, string>>,
+): Promise<void> {
+  if (!isDarwinTarget(target)) return
+
+  const unlisted = findUnlistedDarwinBinaries(release.assets.map((asset) => asset.name), target)
+  if (unlisted.length > 0) {
+    throw new Error(
+      `Codex release ships ${unlisted.length} unlisted macOS binary/binaries: ${unlisted.join(', ')}. `
+      + 'Either add them to darwinHelperBinaries() or list them in '
+      + 'INTENTIONALLY_UNBUNDLED_DARWIN_PREFIXES (scripts/codex-darwin-assets.mjs) with a reason. '
+      + 'Shipping without a sibling codex spawns produces a runtime "cannot find file" error, not a build failure.',
+    )
+  }
+
+  for (const helper of darwinHelperBinaries(target)) {
+    const asset = release.assets.find((candidate) => candidate.name === helper.assetName)
+    if (!asset) {
+      throw new Error(
+        `Codex release is missing macOS helper asset "${helper.assetName}" required for ${target}. `
+        + 'Codex spawns these siblings from its own directory; without one the user gets a '
+        + '"cannot find file" error instead of the feature.',
+      )
+    }
+    const bytes = await fetchBytes(asset.browser_download_url)
+    verifyDownloadedAsset(bytes, target, asset, version, recordNewDigests, recordedTargets)
+    const helperBytes = extractFileFromTarGz(bytes, (name) => name === helper.innerName)
+    const helperPath = path.join(targetDir, helper.fileName)
+    await writeFile(helperPath, helperBytes)
     await chmod(helperPath, 0o755)
     console.log(`Fetched Codex helper ${version} for ${target}: ${path.relative(process.cwd(), helperPath)}`)
   }
@@ -608,6 +689,15 @@ async function main(): Promise<void> {
     tag = result.tag
   }
 
+  if (isLatestBump) {
+    // Fail before downloading hundreds of MB: see the post-fetch check below for why.
+    assertBumpCoversLockedTargets(runtimeAssetLock, {
+      component: 'codex',
+      nextVersion: resolvedVersion,
+      recordedTargets: Object.fromEntries(targets.map((target) => [target, {}])),
+    })
+  }
+
   for (const target of targets) {
     const asset = findAssetForTarget(release, target)
     await writeCodexBinary(
@@ -626,6 +716,13 @@ async function main(): Promise<void> {
         'Codex version bumps must fetch win32-x64 to update the production digest lock',
       )
     }
+    // One lock entry = one version for all targets, and the write below replaces the
+    // whole entry: a bump that skipped a locked target (darwin-arm64) would erase its digests.
+    assertBumpCoversLockedTargets(runtimeAssetLock, {
+      component: 'codex',
+      nextVersion: resolvedVersion,
+      recordedTargets,
+    })
     writeRuntimeAssetComponent(runtimeAssetLockPath, runtimeAssetLock, {
       component: 'codex',
       version: resolvedVersion,

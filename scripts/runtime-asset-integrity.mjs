@@ -53,6 +53,31 @@ export function verifyRuntimeAssetBytes(bytes, expectedDigest, assetName) {
   }
 }
 
+/**
+ * A component's lock entry carries ONE version for ALL of its targets, and
+ * {@link writeRuntimeAssetComponent} replaces the whole entry. So a version
+ * bump that fetched only some of the locked targets (say `win32-x64` on a Windows
+ * dev box while the lock also pins `darwin-arm64`) would silently erase the other
+ * targets' digests — and the next build for that platform would fail with "lock
+ * is missing …", far from the cause.
+ *
+ * Call this before writing a bumped entry. Same-version writes are not a bump and
+ * are not checked.
+ */
+export function assertBumpCoversLockedTargets(lock, { component, nextVersion, recordedTargets }) {
+  const entry = lock.components?.[component]
+  if (!entry || entry.version === nextVersion) return
+  const missing = Object.keys(entry.targets ?? {}).filter((target) => !recordedTargets?.[target])
+  if (missing.length > 0) {
+    throw new Error(
+      `Bumping ${component} ${entry.version} → ${nextVersion} must fetch every locked target, `
+      + `otherwise their digests are dropped from the lock. Missing: ${missing.join(', ')}. `
+      + `Fetch all of [${Object.keys(entry.targets).join(', ')}] in the same run `
+      + '(for codex: CODEX_TARGETS=win32-x64,darwin-arm64).',
+    )
+  }
+}
+
 export function writeRuntimeAssetComponent(
   filePath,
   lock,
