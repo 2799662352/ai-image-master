@@ -4,6 +4,10 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import {
+  MAC_BETA_COS_DIR,
+  validateMacBetaManifest,
+} from './mac-beta-manifest.mjs'
 import { expectedCosUpdateUrl } from './update-url-contract.mjs'
 
 const PRODUCT_NAME = 'CATIMATION-Cyberpunk Master'
@@ -102,12 +106,87 @@ function formatBytes(bytes) {
   return `${bytes} B`
 }
 
+// Copy for the experimental macOS download card. It lives here (not in app.js)
+// so it ships inside data.json and is covered by the generator tests.
+export const MAC_BETA_COPY = {
+  label: 'macOS 版 · Apple Silicon',
+  badge: 'Beta / 实验版',
+  summary:
+    '面向 Apple Silicon(M 系列芯片)Mac 的实验版本,独立于 Windows 稳定版发布,尚未经过大范围真机验证。',
+  appName: 'CATIMATION-Cyberpunk Master',
+  installStep: '打开下载的 .dmg,把「CATIMATION-Cyberpunk Master」拖进「应用程序」文件夹。',
+  unsignedSteps: [
+    '首次打开时 macOS 会提示无法验证开发者(本版本没有做 Apple 签名与公证)。请打开「系统设置 → 隐私与安全性」,滚动到底部,在被拦截的应用旁点「仍要打开」,再确认一次。',
+    '如果找不到「仍要打开」,可以在「终端」里执行下面的命令,再重新打开应用:',
+  ],
+  limitsAlways: [
+    '仅支持 Apple Silicon(M1 及之后的芯片),暂不提供 Intel Mac 版本。',
+    '不支持应用内自动更新:有新版本时请回到本页重新下载安装。',
+    '本安装包未内置 ffmpeg。',
+  ],
+  limitsUnsigned: [
+    '未签名、未公证:每次新下载的版本,首次打开都需要重新放行一次。',
+  ],
+}
+
+function quarantineCommand() {
+  return `xattr -dr com.apple.quarantine "/Applications/${MAC_BETA_COPY.appName}.app"`
+}
+
+function describeMacBetaFile(file, baseUrl) {
+  return {
+    name: file.name,
+    size: file.size,
+    sizeLabel: formatBytes(file.size),
+    sha256: file.sha256,
+    downloadUrl: `${baseUrl}/${file.name}`,
+  }
+}
+
+/**
+ * Builds the `macBeta` block of data.json from `mac-beta/latest.json`.
+ * Returns null when the Mac Beta has never been published, so the page simply
+ * has no Mac card. A manifest that fails validation throws.
+ */
+export function buildMacBetaBlock({ manifest, cosBaseUrl }) {
+  if (!manifest) return null
+  validateMacBetaManifest(manifest)
+  const baseUrl = `${cosBaseUrl.replace(/\/+$/, '')}/${MAC_BETA_COS_DIR}/${manifest.version}`
+  const byExtension = (extension) =>
+    manifest.files.find((file) => file.name.endsWith(`.${extension}`))
+  const signed = manifest.signing.status === 'signed'
+
+  return {
+    schemaVersion: 1,
+    channel: manifest.channel,
+    label: MAC_BETA_COPY.label,
+    badge: MAC_BETA_COPY.badge,
+    summary: MAC_BETA_COPY.summary,
+    arch: manifest.arch,
+    version: manifest.version,
+    publishedAt: manifest.builtAt,
+    releaseSha: manifest.releaseSha,
+    signing: manifest.signing,
+    autoUpdate: manifest.autoUpdate,
+    dmg: describeMacBetaFile(byExtension('dmg'), baseUrl),
+    zip: describeMacBetaFile(byExtension('zip'), baseUrl),
+    openSteps: signed
+      ? [MAC_BETA_COPY.installStep]
+      : [MAC_BETA_COPY.installStep, ...MAC_BETA_COPY.unsignedSteps],
+    quarantineCommand: signed ? null : quarantineCommand(),
+    limits: signed
+      ? [...MAC_BETA_COPY.limitsAlways]
+      : [...MAC_BETA_COPY.limitsUnsigned, ...MAC_BETA_COPY.limitsAlways],
+  }
+}
+
 export function buildDownloadPageData({
   manifest,
   cosBaseUrl,
   githubReleaseUrl,
   releaseNotesMarkdown = '',
   repository,
+  macBetaManifest = null,
 }) {
   const installer = findInstaller(manifest.files)
   const normalizedBase = cosBaseUrl.replace(/\/+$/, '')
@@ -134,6 +213,7 @@ export function buildDownloadPageData({
     },
     githubReleaseUrl,
     hotUpdateUrl: `${normalizedBase}/${manifest.channelManifest}`,
+    macBeta: buildMacBetaBlock({ manifest: macBetaManifest, cosBaseUrl: normalizedBase }),
     highlights,
     site: SITE_COPY,
     updatedAt: new Date().toISOString(),
