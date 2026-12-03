@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "components": {
     "codex": {
-      "version": "0.170.0",
+      "version": "0.173.0",
       "targets": {
         "win32-x64": {
-          "codex-x86_64-pc-windows-msvc.exe": "sha256:8d06dc231dba649c7d48d3eecab239c452a1ac498c41dd6492a6f301b90a22ce",
-          "codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe": "sha256:c89beedbcac142cc28c74399acd66b52c3584537d4572a0d0e6d92d72c7226ec",
-          "codex-command-runner-x86_64-pc-windows-msvc.exe": "sha256:0160aab54c60f622b27f8c911f2bfbe48e99e5c39fb44bea3a48bcf525276053",
-          "codex-code-mode-host-x86_64-pc-windows-msvc.exe": "sha256:4dd22666894cbad119023ed64c973105050146f59847bacb8094dfe456efbb62",
-          "codex-responses-api-proxy-x86_64-pc-windows-msvc.exe": "sha256:6cb8802db6ad2015d6b64387aa9ae520f3dab3f159769200e36c4556920b8d49"
+          "codex-x86_64-pc-windows-msvc.exe": "sha256:ca2ad541683b3743e62bc3fb8b4d226bb4b88b555314e902a9851b45dd5fcaf7",
+          "codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe": "sha256:2502a9fa574c169dcc27fc3a9d702774f99cece88e922cc9d28ee40ee431958d",
+          "codex-command-runner-x86_64-pc-windows-msvc.exe": "sha256:22d435e7c32114b5b3a7a36e36437494bed04cc459c4360896537ddf8526726f",
+          "codex-code-mode-host-x86_64-pc-windows-msvc.exe": "sha256:3b0da0e72c5a788c972ccbd5551ebd6fbf5888082afeeb3cd03645309ac4dfb3",
+          "codex-responses-api-proxy-x86_64-pc-windows-msvc.exe": "sha256:5f0593efb7d6985d7880f19e5a5e9bdcee3183e5ed8873e963e004ed1b736ff4"
         }
       }
     },
