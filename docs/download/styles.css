@@ -648,3 +648,47 @@ h1 {
     grid-template-columns: 1fr;
   }
 }
+
+/* macOS Beta card: optional, hidden until a Mac Beta has been published.
+   `.button { display: inline-flex }` would otherwise beat the hidden attribute. */
+.hero-actions a[hidden] {
+  display: none;
+}
+
+.mac-beta-badge {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 196, 61, 0.45);
+  background: rgba(255, 196, 61, 0.08);
+  color: #ffc43d;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  vertical-align: middle;
+}
+
+.mac-beta-card > * + * {
+  margin-top: 18px;
+}
+
+.mac-beta-card .stat-grid {
+  margin-bottom: 0;
+}
+
+.mac-beta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.mac-beta-steps {
+  margin: 0;
+  padding-left: 1.4em;
+  color: var(--muted);
+  line-height: 1.75;
+}
+
+.mac-beta-steps li + li {
+  margin-top: 8px;
+}

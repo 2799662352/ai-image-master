@@ -1,0 +1,282 @@
+name: Mac Beta Build
+
+# Experimental macOS (Apple Silicon) distribution — an EXTRA channel next to the
+# Windows release, deliberately independent from release.yml:
+#   * it never touches the Windows hot-update feed (latest.yml) or the Windows
+#     GitHub Release;
+#   * it ships a dmg + zip and its own manifest, no latest-mac.yml (an unsigned
+#     app cannot be auto-updated by electron-updater, so updates are manual from
+#     the download page).
+#
+# Publishing is opt-in (`publish: true`), main-only and behind the protected
+# `production` environment. It writes ONLY under <COS_PREFIX>/mac-beta/ — version
+# directories are immutable (forbid-overwrite) and `mac-beta/latest.json` is the
+# single mutable pointer, written last — and then refreshes the download page.
+#
+# Signing: without Apple secrets the app is ad-hoc signed (not Developer-ID
+# signed, not notarized) — Gatekeeper blocks the first launch and the user has to
+# allow it explicitly. When MAC_CERTIFICATE + APPLE_* secrets exist the build is
+# Developer-ID signed and notarized instead (that path has NOT been exercised yet:
+# no certificates are available).
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA or branch to build (defaults to the workflow ref)
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: Publish to COS and refresh the download page (main only, no custom ref, needs production approval)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-beta-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and smoke-test macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 75
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_sha: ${{ steps.version.outputs.sha }}
+      signing_status: ${{ steps.signing.outputs.status }}
+      artifact_name: ${{ steps.artifact-name.outputs.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Resolve version and commit
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          sha=$(git rev-parse HEAD)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "Building ${version} at ${sha}"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve signing mode
+        id: signing
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "${MAC_CERTIFICATE:-}" ] && [ -n "${MAC_CERTIFICATE_PASSWORD:-}" ] \
+            && [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ] \
+            && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            echo "status=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=adhoc" >> "$GITHUB_OUTPUT"
+            echo "::warning::Apple signing secrets are not configured; building an ad-hoc signed (non-notarized) Beta."
+          fi
+          {
+            echo "## macOS signing"
+            echo "- Mode: $(grep '^status=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch macOS runtime binaries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pnpm codex:fetch
+          pnpm docker-mcp:fetch
+          # gyan ships Windows only: this only creates the empty target dir that
+          # electron-builder's extraResources entry expects.
+          pnpm ffmpeg:fetch
+
+      - name: Build Electron application
+        run: pnpm run build:vite
+
+      - name: Package macOS arm64 (ad-hoc signed)
+        if: steps.signing.outputs.status == 'adhoc'
+        # A first run sat in this step for 20+ minutes (7za at maximum compression);
+        # fail fast instead of burning the whole job budget on a hang.
+        timeout-minutes: 30
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        # Hardened runtime + library validation refuses to load frameworks that
+        # are not signed by the same Team ID, which an ad-hoc build has none of.
+        run: pnpm exec electron-builder --mac --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+
+      - name: Package macOS arm64 (Developer ID signed and notarized)
+        if: steps.signing.outputs.status == 'signed'
+        timeout-minutes: 45
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm exec electron-builder --mac --arm64 --publish never -c.mac.notarize=true
+
+      - name: List build output
+        run: ls -la release
+
+      - name: Extract app from the DMG
+        id: dmg
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          dmg="release/catimation-cyberpunk-master-${RELEASE_VERSION}-mac-arm64.dmg"
+          test -f "$dmg"
+          mount_dir=$(mktemp -d)
+          out_dir="${RUNNER_TEMP}/dmg-extract"
+          mkdir -p "$out_dir"
+          hdiutil attach "$dmg" -mountpoint "$mount_dir" -nobrowse -readonly -quiet
+          app=$(find "$mount_dir" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          ditto "$app" "${out_dir}/$(basename "$app")"
+          hdiutil detach "$mount_dir" -quiet
+          echo "app=${out_dir}/$(basename "$app")" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the zip extracts to a valid signature
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          zip="release/catimation-cyberpunk-master-${RELEASE_VERSION}-mac-arm64.zip"
+          test -f "$zip"
+          out_dir="${RUNNER_TEMP}/zip-extract"
+          mkdir -p "$out_dir"
+          ditto -x -k "$zip" "$out_dir"
+          app=$(find "$out_dir" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Smoke-test the packaged app
+        env:
+          MAC_APP_PATH: ${{ steps.dmg.outputs.app }}
+          MAC_SMOKE_OUT: ${{ runner.temp }}/mac-smoke-out
+        run: node scripts/release/mac-smoke.mjs
+
+      - name: Upload smoke report and screenshot
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-smoke-${{ steps.version.outputs.version }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/mac-smoke-out
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Create manifest and checksums
+        env:
+          RELEASE_DIR: release
+          MAC_BETA_VERSION: ${{ steps.version.outputs.version }}
+          MAC_BETA_SIGNING: ${{ steps.signing.outputs.status }}
+          RELEASE_SHA: ${{ steps.version.outputs.sha }}
+        run: node scripts/release/mac-beta-manifest.mjs
+
+      - name: Define artifact name
+        id: artifact-name
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          COMMIT_SHA: ${{ steps.version.outputs.sha }}
+        run: echo "name=release-mac-${RELEASE_VERSION}-${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.artifact-name.outputs.name }}
+          path: |
+            release/*-mac-arm64.dmg
+            release/*-mac-arm64.zip
+            release/mac-beta-manifest.json
+            release/SHA256SUMS-mac.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish Mac Beta to COS
+    needs: build
+    # Only the dispatched main commit can be published: a custom `ref` builds
+    # something that is not what main says, and branches are never published.
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' && inputs.ref == '' }}
+    # The ~490 MB installer is uploaded from the Hong Kong relay next to COS.
+    runs-on: [self-hosted, Linux, X64, tencent-hongkong, cos-publisher]
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout publish scripts
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.build.outputs.release_sha }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install dependencies
+        # Pure-JS release scripts only; skip Electron's native rebuild on the relay.
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download build artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: mac-release
+      - name: Upload immutable Mac Beta objects and move the pointer last
+        env:
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ vars.COS_BUCKET }}
+          COS_REGION: ${{ vars.COS_REGION }}
+          COS_PREFIX: ${{ vars.COS_PREFIX }}
+          RELEASE_DIR: mac-release
+          RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+        run: node scripts/release/mac-beta-publish.mjs upload
+      - name: Verify the public COS endpoint
+        env:
+          COS_BUCKET: ${{ vars.COS_BUCKET }}
+          COS_REGION: ${{ vars.COS_REGION }}
+          COS_PREFIX: ${{ vars.COS_PREFIX }}
+          RELEASE_DIR: mac-release
+          RELEASE_SHA: ${{ needs.build.outputs.release_sha }}
+        run: node scripts/release/mac-beta-publish.mjs verify
+
+  update-download-page:
+    name: Update Download Page
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # pages.yml reads mac-beta/latest.json from the public COS channel at deploy
+      # time (and tolerates it being absent), so dispatching it is enough.
+      - name: Dispatch GitHub Pages deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

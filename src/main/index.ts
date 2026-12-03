@@ -5,6 +5,9 @@ import * as fs from 'fs'
 import { randomBytes } from 'node:crypto'
 import { getAutoUpdaterInstance, AutoUpdater } from './updater'
 import { resolveMainWindowShortcut } from './keyboardShortcuts'
+import { installMacApplicationMenu } from './macAppMenu'
+import { fixMacProcessPath } from './agent/macPath'
+import { registerManualUpdateIpc, usesManualUpdates } from './macManualUpdate'
 import { classifyContextMenuLink } from './contextMenuLink'
 import {
   submitSplit,
@@ -267,8 +270,17 @@ function getGalleryStore(): StoreInstance {
 // 记录启动时间
 const startTime = Date.now()
 
-// 性能优化：禁用默认应用菜单
-Menu.setApplicationMenu(null)
+// 性能优化：Windows / Linux 禁用默认应用菜单。macOS 不能置空 —— ⌘C / ⌘V / ⌘Q 等
+// 系统快捷键是靠菜单 role 注册的,置空后输入框连复制粘贴都不工作(见 macAppMenu.ts)。
+if (process.platform === 'darwin') {
+  void app.whenReady().then(() => installMacApplicationMenu(Menu))
+} else {
+  Menu.setApplicationMenu(null)
+}
+
+// macOS: Finder / Dock 启动的 GUI 应用 PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin,
+// Codex 里跑的 node / git / Homebrew 工具会找不到。非 darwin 为空操作(见 agent/macPath.ts)。
+void fixMacProcessPath(process.env, process.platform, (message) => console.log(message))
 
 // 抑制 GPU 缓存警告
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
@@ -1297,6 +1309,11 @@ app.whenReady().then(async () => {
     return
   }
   console.log(`[Performance] App ready: ${Date.now() - startTime}ms`)
+  // macOS Beta 没有可用的 electron-updater 路径(ad-hoc 签名、无 latest-mac.yml):
+  // 不创建 AutoUpdater,只注册同名 IPC 通道把用户指向下载页(见 macManualUpdate.ts)。
+  if (usesManualUpdates()) {
+    registerManualUpdateIpc(ipcMain, { getVersion: () => app.getVersion() })
+  }
   installLocalFileHandler()
   installVoiceProtocol()
   registerFsIpc()
@@ -1465,8 +1482,8 @@ function deferNonCriticalInit(): void {
   }, 5000)
 
   // 非关键路径：初始化自动更新（仅生产环境，延迟 15 秒）
-  // 用户完全交互后再检查更新，避免网络争用
-  if (!isDev) {
+  // 用户完全交互后再检查更新，避免网络争用。macOS Beta 不走 electron-updater。
+  if (!isDev && !usesManualUpdates()) {
     // 捕获当前 mainWindow 引用，避免闭包问题
     const currentWindow = mainWindow
     setTimeout(() => {
@@ -1493,7 +1510,7 @@ function deferNonCriticalInit(): void {
       }
     }, 15000)
   } else {
-    console.log('[Dev] Auto-updater skipped in development mode')
+    console.log(isDev ? '[Dev] Auto-updater skipped in development mode' : '[Updater] 自动更新已禁用 (macOS Beta,手动更新)')
   }
 
   // 非关键路径：预热 Gallery store（延迟 20 秒）

@@ -104,6 +104,72 @@ async function copyText(text) {
   document.body.removeChild(area)
 }
 
+function setText(id, value) {
+  document.getElementById(id).textContent = value
+}
+
+function fillList(id, items) {
+  const list = document.getElementById(id)
+  list.replaceChildren()
+  for (const item of items) {
+    const li = document.createElement('li')
+    li.textContent = item
+    list.appendChild(li)
+  }
+}
+
+function bindCopyButton(id, getText) {
+  const button = document.getElementById(id)
+  button.onclick = async () => {
+    await copyText(getText())
+    button.textContent = '已复制'
+    window.setTimeout(() => {
+      button.textContent = '复制'
+    }, 1600)
+  }
+}
+
+function macSigningLabel(signing) {
+  return signing?.status === 'signed' ? '已签名并公证' : '未签名 / 未公证'
+}
+
+// The Mac card is optional: data.json has `macBeta: null` until the first Mac
+// Beta is published, and then the card (and its two shortcut links) stay hidden.
+function renderMacBeta(macBeta) {
+  const visible = Boolean(macBeta)
+  for (const id of ['mac-beta', 'mac-beta-nav', 'mac-beta-hero-link']) {
+    document.getElementById(id).hidden = !visible
+  }
+  if (!visible) return
+
+  setText('mac-beta-label', macBeta.label)
+  setText('mac-beta-badge', macBeta.badge)
+  setText('mac-beta-summary', macBeta.summary)
+  setText('mac-beta-version', macBeta.version)
+  setText('mac-beta-size', macBeta.dmg.sizeLabel)
+  setText('mac-beta-signing', macSigningLabel(macBeta.signing))
+  setText('mac-beta-published', formatDate(macBeta.publishedAt))
+  setText('mac-beta-dmg-name', macBeta.dmg.name)
+  setText('mac-beta-sha256', macBeta.dmg.sha256)
+
+  const dmgButton = document.getElementById('mac-beta-dmg-button')
+  dmgButton.href = macBeta.dmg.downloadUrl
+  dmgButton.setAttribute('download', macBeta.dmg.name)
+  const zipLink = document.getElementById('mac-beta-zip-link')
+  zipLink.href = macBeta.zip.downloadUrl
+  zipLink.setAttribute('download', macBeta.zip.name)
+
+  fillList('mac-beta-steps', macBeta.openSteps ?? [])
+  fillList('mac-beta-limits', macBeta.limits ?? [])
+
+  const commandBox = document.getElementById('mac-beta-command-box')
+  commandBox.hidden = !macBeta.quarantineCommand
+  setText('mac-beta-command', macBeta.quarantineCommand ?? '')
+
+  bindCopyButton('copy-mac-beta-sha256', () => macBeta.dmg.sha256)
+  bindCopyButton('copy-mac-beta-command', () => macBeta.quarantineCommand ?? '')
+}
+
 function applyData(data) {
   const site = { ...SITE_COPY, ...(data.site ?? {}) }
 
@@ -150,6 +216,7 @@ function applyData(data) {
   document.title = `下载 v${data.version} · ${data.productName}`
   renderHighlights(data.highlights ?? [])
   renderFeatures(site.features)
+  renderMacBeta(data.macBeta ?? null)
 
   const copyButton = document.getElementById('copy-sha256')
   copyButton.addEventListener('click', async () => {

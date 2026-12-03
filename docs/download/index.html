@@ -35,6 +35,7 @@
         <a href="#about">这是什么</a>
         <a href="#features">能力</a>
         <a href="#download">下载</a>
+        <a id="mac-beta-nav" href="#mac-beta" hidden>macOS Beta</a>
         <a id="github-nav-link" href="#" rel="noopener noreferrer">GitHub</a>
       </nav>
     </header>
@@ -53,6 +54,9 @@
             </a>
             <a class="button ghost" id="hero-release-button" href="#" rel="noopener noreferrer">
               查看 Release 说明
+            </a>
+            <a class="button ghost" id="mac-beta-hero-link" href="#mac-beta" hidden>
+              macOS 版 (Beta)
             </a>
           </div>
 
@@ -113,6 +117,65 @@
             </div>
           </div>
         </aside>
+      </section>
+
+      <section class="section mac-beta" id="mac-beta" aria-labelledby="mac-beta-heading" hidden>
+        <div class="section-head">
+          <p class="section-kicker">macOS · Experimental</p>
+          <h2 id="mac-beta-heading">
+            <span id="mac-beta-label">macOS 版 · Apple Silicon</span>
+            <span class="mac-beta-badge" id="mac-beta-badge">Beta / 实验版</span>
+          </h2>
+        </div>
+        <div class="glass-card mac-beta-card">
+          <p id="mac-beta-summary"></p>
+
+          <div class="stat-grid">
+            <article class="stat">
+              <span class="stat-label">版本</span>
+              <strong id="mac-beta-version">…</strong>
+            </article>
+            <article class="stat">
+              <span class="stat-label">安装包 (.dmg)</span>
+              <strong id="mac-beta-size">…</strong>
+            </article>
+            <article class="stat">
+              <span class="stat-label">签名</span>
+              <strong id="mac-beta-signing">…</strong>
+            </article>
+            <article class="stat">
+              <span class="stat-label">构建时间</span>
+              <strong id="mac-beta-published">…</strong>
+            </article>
+          </div>
+
+          <div class="mac-beta-actions">
+            <a class="button primary" id="mac-beta-dmg-button" href="#" rel="noopener">下载 macOS 安装包 (.dmg)</a>
+            <a class="button ghost" id="mac-beta-zip-link" href="#" rel="noopener">备用:.zip 压缩包</a>
+          </div>
+          <p class="hint" id="mac-beta-dmg-name"></p>
+
+          <div class="checksum">
+            <div class="checksum-head">
+              <span>SHA-256 (.dmg)</span>
+              <button class="text-button" id="copy-mac-beta-sha256" type="button">复制</button>
+            </div>
+            <code id="mac-beta-sha256"></code>
+          </div>
+
+          <h3>怎么安装、怎么打开</h3>
+          <ol class="mac-beta-steps" id="mac-beta-steps"></ol>
+          <div class="checksum" id="mac-beta-command-box" hidden>
+            <div class="checksum-head">
+              <span>终端命令</span>
+              <button class="text-button" id="copy-mac-beta-command" type="button">复制</button>
+            </div>
+            <code id="mac-beta-command"></code>
+          </div>
+
+          <h3>已知限制</h3>
+          <ul class="highlights" id="mac-beta-limits"></ul>
+        </div>
       </section>
 
       <section class="section" id="about" aria-labelledby="about-heading">
