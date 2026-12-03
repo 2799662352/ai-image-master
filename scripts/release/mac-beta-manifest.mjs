@@ -15,34 +15,68 @@ import { pathToFileURL } from 'node:url'
 
 export const MAC_BETA_CHANNEL = 'mac-beta'
 export const MAC_BETA_ARCH = 'arm64'
+// Everything the Mac Beta publishes lives under `<COS_PREFIX>/mac-beta/`, a
+// sibling of (never inside) the Windows `versions/` tree and `latest.yml`.
+export const MAC_BETA_COS_DIR = 'mac-beta'
+export const MAC_BETA_POINTER_NAME = 'latest.json'
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
 export function macBetaAssetName(version, extension) {
   return `catimation-cyberpunk-master-${version}-mac-${MAC_BETA_ARCH}.${extension}`
 }
 
+function trimSlashes(value) {
+  return value.replace(/^\/+|\/+$/g, '')
+}
+
+/** `<prefix>/mac-beta/<version>/<name>` — immutable, never overwritten. */
+export function macBetaObjectKey(prefix, version, name) {
+  return `${trimSlashes(prefix)}/${MAC_BETA_COS_DIR}/${version}/${name}`
+}
+
+/** `<prefix>/mac-beta/latest.json` — the only mutable object of the channel. */
+export function macBetaPointerKey(prefix) {
+  return `${trimSlashes(prefix)}/${MAC_BETA_COS_DIR}/${MAC_BETA_POINTER_NAME}`
+}
+
 export function sha256Hex(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-export function buildMacBetaManifest({
-  version,
-  releaseSha,
-  signingStatus,
-  builtAt,
-  files,
-}) {
-  if (!SEMVER.test(version ?? '')) {
-    throw new Error(`Invalid Mac Beta version: ${version}`)
+/**
+ * Validates a complete manifest (the shape `buildMacBetaManifest` returns and
+ * `mac-beta/latest.json` contains). Throws on the first problem; returns the
+ * manifest unchanged so callers can chain.
+ */
+export function validateMacBetaManifest(manifest) {
+  if (!manifest || typeof manifest !== 'object') {
+    throw new Error('Mac Beta manifest must be an object')
   }
-  if (!/^[a-f0-9]{40}$/.test(releaseSha ?? '')) {
+  if (manifest.channel !== MAC_BETA_CHANNEL) {
+    throw new Error(`Mac Beta manifest channel must be ${MAC_BETA_CHANNEL}`)
+  }
+  if (manifest.platform !== 'darwin' || manifest.arch !== MAC_BETA_ARCH) {
+    throw new Error(`Mac Beta manifest must target darwin/${MAC_BETA_ARCH}`)
+  }
+  if (!SEMVER.test(manifest.version ?? '')) {
+    throw new Error(`Invalid Mac Beta version: ${manifest.version}`)
+  }
+  if (!/^[a-f0-9]{40}$/.test(manifest.releaseSha ?? '')) {
     throw new Error('releaseSha must be a full 40-character commit SHA')
   }
-  if (signingStatus !== 'adhoc' && signingStatus !== 'signed') {
-    throw new Error(`signingStatus must be adhoc or signed, got: ${signingStatus}`)
+  const status = manifest.signing?.status
+  if (status !== 'adhoc' && status !== 'signed') {
+    throw new Error(`signingStatus must be adhoc or signed, got: ${status}`)
   }
-  const expected = [macBetaAssetName(version, 'dmg'), macBetaAssetName(version, 'zip')]
-  const names = files.map((file) => file.name)
+  if (manifest.autoUpdate !== false) {
+    throw new Error('Mac Beta manifest must declare autoUpdate: false')
+  }
+  const files = Array.isArray(manifest.files) ? manifest.files : []
+  const expected = [
+    macBetaAssetName(manifest.version, 'dmg'),
+    macBetaAssetName(manifest.version, 'zip'),
+  ]
+  const names = files.map((file) => file?.name)
   if (
     names.length !== expected.length ||
     expected.some((name) => !names.includes(name))
@@ -55,11 +89,21 @@ export function buildMacBetaManifest({
     if (!Number.isInteger(file.size) || file.size <= 0) {
       throw new Error(`${file.name} has an invalid size`)
     }
-    if (!/^[a-f0-9]{64}$/.test(file.sha256)) {
+    if (!/^[a-f0-9]{64}$/.test(file.sha256 ?? '')) {
       throw new Error(`${file.name} has an invalid sha256`)
     }
   }
-  return {
+  return manifest
+}
+
+export function buildMacBetaManifest({
+  version,
+  releaseSha,
+  signingStatus,
+  builtAt,
+  files,
+}) {
+  return validateMacBetaManifest({
     schemaVersion: 1,
     channel: MAC_BETA_CHANNEL,
     version,
@@ -73,10 +117,10 @@ export function buildMacBetaManifest({
     // electron-updater cannot update an unsigned app, so the Mac Beta never
     // publishes a latest-mac.yml. Updates are manual from the download page.
     autoUpdate: false,
-    files: [...files]
+    files: [...(files ?? [])]
       .sort((left, right) => left.name.localeCompare(right.name))
       .map(({ name, size, sha256 }) => ({ name, size, sha256 })),
-  }
+  })
 }
 
 export function collectMacBetaFiles(directory, version) {
