@@ -36,6 +36,13 @@ const POINTER_CACHE_CONTROL = 'no-cache, max-age=0'
 const MANIFEST_FILE = 'mac-beta-manifest.json'
 const SUMS_FILE = 'SHA256SUMS-mac.txt'
 
+// The COS SDK's default is Timeout: 0 = no timeout at all, so one request that
+// is never answered hangs the job silently (the first publish sat 16 minutes
+// without a single log line while the relay-to-COS path stalled). With a
+// timeout the SDK's own retries (ChunkRetryTimes) get a chance to recover.
+export const COS_REQUEST_TIMEOUT_MS = 120_000
+const HEARTBEAT_MS = 30_000
+
 function sha256OfBytes(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
@@ -44,6 +51,19 @@ async function sha256OfFile(filePath) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(filePath)) hash.update(chunk)
   return hash.digest('hex')
+}
+
+/** Logs "still waiting" while `promise` is pending, so a stalled call is visible. */
+async function withHeartbeat(label, promise, { log, intervalMs }) {
+  const started = Date.now()
+  const timer = setInterval(() => {
+    log(`still waiting for ${label} (${Math.round((Date.now() - started) / 1000)} s)`)
+  }, intervalMs)
+  try {
+    return await promise
+  } finally {
+    clearInterval(timer)
+  }
 }
 
 /**
@@ -127,10 +147,14 @@ export async function publishMacBeta({
   expectedSha,
   allowDowngrade = false,
   dryRun = false,
+  heartbeatMs = HEARTBEAT_MS,
   log = () => {},
 }) {
+  const waiting = (label, promise) => withHeartbeat(label, promise, { log, intervalMs: heartbeatMs })
+  log('verifying the release files on disk')
   const release = await loadMacBetaRelease({ releaseDir, expectedSha })
   const { manifest, manifestBytes, objects } = release
+  log(`release files verified: version ${manifest.version}, ${objects.length} objects`)
   const plan = objects.map((object) => ({
     key: macBetaObjectKey(prefix, manifest.version, object.name),
     object,
@@ -138,7 +162,8 @@ export async function publishMacBeta({
   const pointerKey = macBetaPointerKey(prefix)
 
   // Decide up-front whether the pointer may move, so a refusal leaves COS untouched.
-  const currentBytes = await store.getObject(pointerKey)
+  log(`reading ${pointerKey}`)
+  const currentBytes = await waiting(`${pointerKey} (read)`, store.getObject(pointerKey))
   let pointerAction = 'write'
   if (currentBytes) {
     const current = validateMacBetaManifest(JSON.parse(currentBytes.toString('utf8')))
@@ -154,7 +179,7 @@ export async function publishMacBeta({
   const uploaded = []
   const skipped = []
   for (const { key, object } of plan) {
-    const existing = await store.headObject(key)
+    const existing = await waiting(`${key} (check)`, store.headObject(key))
     if (existing) {
       if (existing.size === object.size && existing.sha256 === object.sha256) {
         skipped.push(key)
@@ -170,16 +195,21 @@ export async function publishMacBeta({
       continue
     }
     log(`uploading ${key} (${object.size} B)`)
-    await store.putObject({
-      key,
-      ...(object.filePath ? { filePath: object.filePath } : { body: object.body }),
-      size: object.size,
-      sha256: object.sha256,
-      contentType: object.contentType,
-      cacheControl: IMMUTABLE_CACHE_CONTROL,
-      forbidOverwrite: true,
-    })
-    const stored = await store.headObject(key)
+    const uploadStarted = Date.now()
+    await waiting(
+      `${key} (upload)`,
+      store.putObject({
+        key,
+        ...(object.filePath ? { filePath: object.filePath } : { body: object.body }),
+        size: object.size,
+        sha256: object.sha256,
+        contentType: object.contentType,
+        cacheControl: IMMUTABLE_CACHE_CONTROL,
+        forbidOverwrite: true,
+      }),
+    )
+    log(`uploaded ${key} in ${((Date.now() - uploadStarted) / 1000).toFixed(1)} s`)
+    const stored = await waiting(`${key} (verify)`, store.headObject(key))
     if (!stored || stored.size !== object.size || stored.sha256 !== object.sha256) {
       throw new Error(`${key} did not verify after upload (size/sha256 mismatch); pointer left untouched`)
     }
@@ -188,15 +218,18 @@ export async function publishMacBeta({
 
   if (!dryRun && pointerAction === 'write') {
     log(`moving pointer ${pointerKey} -> ${manifest.version}`)
-    await store.putObject({
-      key: pointerKey,
-      body: manifestBytes,
-      size: manifestBytes.length,
-      sha256: sha256OfBytes(manifestBytes),
-      contentType: 'application/json',
-      cacheControl: POINTER_CACHE_CONTROL,
-      forbidOverwrite: false,
-    })
+    await waiting(
+      `${pointerKey} (write)`,
+      store.putObject({
+        key: pointerKey,
+        body: manifestBytes,
+        size: manifestBytes.length,
+        sha256: sha256OfBytes(manifestBytes),
+        contentType: 'application/json',
+        cacheControl: POINTER_CACHE_CONTROL,
+        forbidOverwrite: false,
+      }),
+    )
   }
 
   return {
@@ -243,11 +276,19 @@ function isNotFound(error) {
   return error?.statusCode === 404 || error?.code === 'NoSuchKey' || error?.code === 'NotFound'
 }
 
-export function createCosStore({ secretId, secretKey, bucket, region, prefix }) {
+export function createCosStore({
+  secretId,
+  secretKey,
+  bucket,
+  region,
+  prefix,
+  timeoutMs = COS_REQUEST_TIMEOUT_MS,
+  createClient = (options) => new COS(options),
+}) {
   if (!secretId || !secretKey || !bucket || !region || !prefix) {
     throw new Error('COS credentials, bucket, region, and prefix are required')
   }
-  const cos = new COS({ SecretId: secretId, SecretKey: secretKey })
+  const cos = createClient({ SecretId: secretId, SecretKey: secretKey, Timeout: timeoutMs })
   const root = `${prefix.replace(/^\/+|\/+$/g, '')}/mac-beta/`
   const params = (key) => ({ Bucket: bucket, Region: region, Key: key })
   const assertScoped = (key) => {
