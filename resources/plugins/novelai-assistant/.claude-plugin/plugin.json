@@ -1,7 +1,7 @@
 {
   "name": "novelai-assistant",
   "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT):V5 / V4.5 / V4 / NAI3 全模型,自然语言场景 + 角色框分工 + 少量标签锚定,附 Danbooru 标签表、画师串、提示词模板与 aitag.win 咒语检索反解脚本。虚拟AI真人照片级成人图走 apihk 的 dola-seedream-5-5-261028。",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "author": {
     "name": "歌靡Abyss",
     "url": "https://github.com/2332239652"

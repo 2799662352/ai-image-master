@@ -25,6 +25,6 @@
 
 2026-12-02:`skills/novelai-assistant/` 以一份本地技能包为底(含 NX-13 / NX-14 / NX-15),并加了「虚拟 AI 真人」英文摄影提示词,出图模型是 apihk 的 `dola-seedream-5-5-261028`。升级上游时先保住这两处,不要整目录覆盖。
 
-2026-12-03:新增零依赖命令行工具 `skills/novelai-assistant/scripts/aitag-cli.mjs`(Node ≥ 18),支持 `aitag.win` 关键词/榜单/作者检索、NAI/SD/ComfyUI 真实 prompt 与参数反解、以及带 Referer 拉取站内参考图。
+2026-12-03:新增零依赖命令行工具 `skills/novelai-assistant/scripts/aitag-cli.mjs`(Node ≥ 18),支持 `aitag.win` 关键词/榜单/作者检索(`--with-prompt` 批量反解)、`tags` 高频标签与画师串聚合、NAI/SD/ComfyUI 真实 prompt 与参数反解(含 NAI `A1`–`E5` 角色定位解码)、以及带 Referer 拉取站内图或 Pixiv 原图。
 
 > 经 CATIMATION 应用「技能商城」→ 🧩 Plugins 安装;`plugin.json` 的仓库 / 作者 URL 仅作展示,COS 安装不读取。
