@@ -1036,34 +1036,40 @@ EXIF 0x9286 UserComment      = {"Comment": "<完整参数 JSON 字符串>"}
 **常用命令**（路径为本技能目录下的 `scripts/aitag-cli.mjs`）：
 
 ```bash
-# 1. 关键词 / Prompt 检索（q 支持 -排除、OR、"双引号精准"）
-node scripts/aitag-cli.mjs search "<关键词>" --type NAI --limit 10
+# 1. 关键词 / Prompt 检索（q 支持 -排除、OR、"双引号精准"；加 --with-prompt N 自动反解前 N 条咒语）
+node scripts/aitag-cli.mjs search "<关键词>" --type NAI --limit 10 --with-prompt 5
 node scripts/aitag-cli.mjs search "" --prompt "1girl, masterpiece" --type NAI --limit 10
 
-# 2. 按作者检索（推荐先拿数字 userId 最准；脚本本地按收藏数/浏览数重排，突破服务端只按最新排序的限制）
-node scripts/aitag-cli.mjs author <userId或作者名> --sort bookmarks --type NAI --limit 20
+# 2. 按作者检索（推荐先拿数字 userId 最准；本地按收藏/浏览重排，可一次带出前 N 条真实咒语）
+node scripts/aitag-cli.mjs author <userId或作者名> --sort bookmarks --type NAI --limit 20 --with-prompt 5
 node scripts/aitag-cli.mjs author "<作者名>" --exact --sort views --max-pages 5 --limit 20
 
-# 3. 排行榜（当月实时 / 历史定榜 / 期榜）
-node scripts/aitag-cli.mjs rank --type NAI --limit 10
+# 3. 排行榜（当月实时 / 历史定榜 / 期榜；同样支持 --with-prompt N）
+node scripts/aitag-cli.mjs rank --type NAI --limit 10 --with-prompt 5
 node scripts/aitag-cli.mjs rank --mode fixed --month 2026-11 --type NAI --limit 10
 
-# 4. 单作品反解（支持直接丢 /i/ 链接或数字 ID；默认解第 1 张，--all-images 解全部）
+# 4. 实时高频 Tag & 画师串聚合（从榜单 / 搜索 / 作者抽样反解并统计最热门标签与画师）
+node scripts/aitag-cli.mjs tags --source rank --type NAI --sample 8 --top 40
+node scripts/aitag-cli.mjs tags "<关键词>" --source search --type NAI --sample 8 --top 40
+node scripts/aitag-cli.mjs tags <userId> --source author --type NAI --sample 8 --top 30
+
+# 5. 单作品反解（支持直接丢 /i/ 链接或数字 ID；统一输出 prompt_summary，默认解第 1 张，--all-images 解全部）
 node scripts/aitag-cli.mjs work https://aitag.win/i/<id>
 node scripts/aitag-cli.mjs work <id> --all-images
 
-# 5. 下载站内参考图（自动带 Referer: https://aitag.win/，不带会 403；默认落盘到系统临时目录，--out 可指定目录）
+# 6. 下载图片（支持一次传多个 ID/链接；gallery 下站内 WebP、original 下 Pixiv 原图 PNG/JPG）
 node scripts/aitag-cli.mjs download https://aitag.win/i/<id> --out <目录>
+node scripts/aitag-cli.mjs download <id1> <id2> --source original --out <目录>
 node scripts/aitag-cli.mjs download <id> --all --out <目录>
 ```
 
 **筛选与解析说明**：
-- `--type NAI|SD|ComfyUI` 与 `--r18 0|1|all` 均在脚本本地过滤（服务端列表接口 `show_r18` 仍会混返回，`page_size` 自动固定 ≥60，返回前已裁剪到 `--limit` 条，避免撑爆上下文）。
-- **三种格式统一反解**：
-  - **NAI**：自动识别 V3 / V4 / V4.5 / V5，拆出 `prompt`、`negative_prompt`（`uc`）、`characters[]`（V4/V5 角色框与坐标 `centers`）以及 `steps / scale / cfg_rescale / seed / sampler / noise_schedule / width / height`。
+- `--type NAI|SD|ComfyUI` 与 `--r18 0|1|all` 均在脚本本地过滤（服务端列表接口 `show_r18` 仍会混返回，`page_size` 自动固定 ≥60，返回前已裁剪到 `--limit` 条，避免撑爆上下文）；`--with-prompt N` 与 `tags --sample N` 上限 15 条并自带 150 ms 间隔。
+- **三种格式统一反解**：每张图都附统一字段 `prompt_summary`（`positive` / `negative` / `model`），另保留结构化 `parsed`：
+  - **NAI**：自动识别 V3 / V4 / V4.5 / V5，拆出 `prompt`、`negative_prompt`（`uc`）、`characters[]`（V4/V5 角色框、原始坐标 `centers` 与 `A1`–`E5` 网格位 `position`）以及 `steps / scale / cfg_rescale / seed / sampler / noise_schedule / width / height`。
   - **SD**：从 `ai_json.parameters` 拆出正负向提示词、模型名和完整参数键值。
   - **ComfyUI**：即使服务端 `prompt_text` 为空、`model` 为 `null`，脚本也会沿节点图的 `positive` / `negative` 连线回溯提取正负向提示词、UNET/CLIP/VAE 模型、LoRA 及权重和采样参数。
-- **拉图与防盗链**：站内图床 `ai-img.10118899.xyz` 强制校验 `Referer: https://aitag.win/`，必须用 `download` 命令落盘到本地后再读图或二次使用，不要直接把图床 URL 交给外部接口去拉。
+- **拉图与防盗链**：`--source gallery`（默认）带 `Referer: https://aitag.win/` 拉站内图床 `ai-img.10118899.xyz`（WebP）；`--source original` 带 `Referer: https://www.pixiv.net/` 拉 Pixiv 原图（PNG/JPG，依赖代理能访问 `i.pximg.net`）。必须先下载到本地再读图或复用，不要直接把图床 URL 交给外部接口去拉。
 - **异常处理**：站点前有 Cloudflare，若返回非 JSON 的 `HTTP 403`（被 CF 拦截），**立刻如实报告并停止，不要循环重试**。
 
 ---
