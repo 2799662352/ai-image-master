@@ -33,7 +33,7 @@ concurrency:
 jobs:
   build:
     name: Build and smoke-test macOS arm64
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 75
     outputs:
       version: ${{ steps.version.outputs.version }}
