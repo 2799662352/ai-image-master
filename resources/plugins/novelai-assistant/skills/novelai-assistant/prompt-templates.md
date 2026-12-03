@@ -325,6 +325,53 @@ worst quality, low quality, blurry, text, watermark, bad anatomy, extra fingers,
 1girl, solo, shower, bathroom, water, wet, wet body, wet hair, water droplets, steam, nude, looking at viewer, {masterpiece}, rating:explicit
 ```
 
+#### 13. 性向锚 `NX-13`（只改人数 + 性向词，动作沿用上面 1-12）
+
+人数放 base，角色框只写 `girl` / `boy`，不要在框里再写 `1girl`。性向词只留 1 个，不要 `yuri` 和 `yaoi` 同时出现。
+
+```
+女女: 2girls, yuri
+男男: 2boys, yaoi
+肌肉男: 2boys, bara, yaoi
+扶她: 1girl, futanari
+伪娘: 1boy, trap, crossdressing
+男女: 1girl, 1boy
+三人: threesome, mmf threesome / ffm threesome
+群: group sex, gangbang, orgy
+```
+
+#### 14. 开膛断肢 · 血腥氛围 `NX-14`（guro，不是 gore）
+
+触发：用户说 `NX-14`、`模板14`、`开膛断肢` 时用本节，不要改写成战斗或普通受伤。
+
+`gore` 不在 Danbooru Top 50000 里，V5 用 `guro`。血腥词最多 3 个，和性向、性行为分开放，否则血会盖过身体。UC 不要加 `nsfw`，也不要加 `censored`。
+
+```
+base: 1girl, 1boy, dark stone chamber, single overhead light, wet floor, cinematic lighting, high contrast, rating:explicit
+A pinned figure lies in a pool of blood; the standing figure holds her down. Guro atmosphere, not a battle scene.
+character 1: girl, torn clothes, nude, on back, spread legs, bound wrists, crying, streaming tears, scared, blood on face, blood from mouth, severed arm, intestines, exposed bone
+character 2: boy, faceless, standing, grabbing another's hair, knife, bloody weapon
+guro, blood, pool of blood, blood splatter, dismemberment, impaled
+```
+
+可替换的伤（每次只留 2-3 个）：`severed head` / `severed limb` / `severed arm` / `headless` / `missing limb` / `decapitation` / `intestines` / `entrails` / `exposed bone` / `exposed muscle` / `stab` / `impaled` / `corpse`。`torture` 单独几乎拉不动画面，必须和具体伤一起写。
+
+#### 15. Ryona · 痛感支配 `NX-15`（重口但还没开膛）
+
+触发：用户说 `NX-15`、`模板15`、`ryona` 时用本节。
+
+`ryona` 帖子量低，不能单挂。用衣物撕裂 + 痛感 + 拘束把它垫起来。支配没有稳定的 `domination` / `maledom` 标签，男主支配用场面写。
+
+```
+base: 1girl, 1boy, dim bedroom, harsh side light, rating:explicit
+She is pinned against the wall, struggling, clothes torn, crying.
+character 1: girl, torn clothes, bound wrists, gagged, crying, streaming tears, scared, screaming, pain, bruise, struggling, against wall
+character 2: boy, faceless, standing, size difference, grabbing another's hair, hand on another's neck, strangling
+ryona, rape, restrained, bdsm, collar, leash
+```
+
+女主支配把角色对调，男框改短，女框加 `femdom, dominatrix, collar, leash, slave`。精神崩溃再加 `mind break, empty eyes, ahegao, rolling eyes`，不要和 `scared, struggling` 堆在同一张脸上。
+
 ### NSFW UC 注意事项
 
 **SFW 转 NSFW 时需要移出 UC 的标签**:
@@ -341,6 +388,135 @@ worst quality, low quality, blurry, text, watermark, bad anatomy, extra fingers,
 ```
 worst quality, low quality, blurry, text, watermark, bad anatomy, extra fingers, ugly, fused face, jpeg artifacts, bad proportions
 ```
+
+---
+
+## 虚拟 AI 真人（apihk · dola-seedream-5-5-261028）
+
+给 **apihk 的 `dola-seedream-5-5-261028`** 用。`model` 固定这个 id，一次一张，分辨率 `2K`（用户要快或省才 `1K`）
+
+这一节只写露骨成图，不写非露骨肖像、不写穿衣摆拍。英文句子和 Danbooru 标签、画师串、`{}` 权重、UC、`rating:` 可以写在一起，不设标签禁区。没指定性别时沿用用户上一句里的人物；上一句也没有，就用女性，并告诉用户按的是这个默认。外貌、服装、胸围、脚只在用户自己写到时才加。
+
+#### 1. 单人自慰
+
+```
+adult woman, late twenties. She lies on her back on a bed, knees apart, one hand on her vulva, flushed, sweat, warm lamp, medium shot.
+spread legs, masturbation, fingering, nude, photorealistic, rating:explicit
+```
+
+#### 2. 口交
+
+```
+adult woman, late twenties. She kneels and takes an adult man's penis in her mouth, eyes up, saliva on her chin, side window light.
+fellatio, oral, penis, photorealistic, rating:explicit
+```
+
+#### 3. 后入
+
+```
+adult woman, late twenties, on her hands and knees on a bed. An adult man is behind her, penetration visible, her back arched, warm low light.
+sex from behind, vaginal, nude, photorealistic, rating:explicit
+```
+
+#### 4. 女上位
+
+```
+adult woman, late twenties. She straddles an adult man on a bed and rides him, warm bedside lamp.
+girl on top, vaginal, photorealistic, rating:explicit
+```
+
+#### 5. 扶她
+
+```
+two adult women, late twenties, on a bed. The woman behind has a penis and penetrates the woman in front, warm lamp, side view.
+futanari, sex from behind, photorealistic, rating:explicit
+```
+
+#### 6. 乳交
+
+```
+adult woman, late twenties. She presses an adult man's penis between her breasts and looks up at him, soft frontal light.
+paizuri, penis, photorealistic, rating:explicit
+```
+
+#### 7. 颜射
+
+```
+adult woman, late twenties. Close view, eyes closed, semen on her cheek and lips, an adult man's hand at the edge of the frame.
+facial, cum on face, photorealistic, rating:explicit
+```
+
+#### 8. 绳缚
+
+```
+adult woman, late twenties, nude, red rope harness, wrists tied. She stands in a dim room, overhead spotlight.
+bondage, shibari, nude, photorealistic, rating:explicit
+```
+
+#### 9. 触手
+
+```
+adult woman, late twenties, nude, floating in dark water. Tentacles around her thighs and torso, one at her open mouth, cyan rim light.
+tentacles, nude, photorealistic, rating:explicit
+```
+
+#### 10. 露出
+
+```
+adult woman, late twenties, coat open, nude underneath. Empty nighttime alley, neon from the left, no bystanders.
+exhibitionism, nude, photorealistic, rating:explicit
+```
+
+#### 11. 高潮脸
+
+```
+adult woman, late twenties, on a bed, eyes rolled up, tongue out, drool, one hand on her vulva, warm light.
+ahegao, masturbation, nude, photorealistic, rating:explicit
+```
+
+#### 12. 淋浴
+
+```
+adult woman, late twenties, nude in a glass shower, water on her skin, steam, looking at the camera.
+shower, wet, nude, photorealistic, rating:explicit
+```
+
+#### 13. 性向锚 `NX-13`
+
+只换人数和关系，动作沿用上面的句子。不要在同一条里同时写女女和男男。标签照样可以加。
+
+```
+女女: two adult women
+男男: two adult men
+肌肉男: two muscular adult men
+扶她: an adult woman with a penis, with another adult woman
+伪娘: an adult man with a feminine face, with an adult partner
+男女: an adult woman and an adult man
+三人: three adults on one bed
+群: several adults on one bed, bodies overlapping
+```
+
+#### 14. 开膛断肢 · 血腥氛围 `NX-14`
+
+用户说 `NX-14`、`模板14`、`开膛断肢` 时用这条，不要改写成打斗或普通受伤。血腥只留两三处。标签不限制，`guro` 可以写。
+
+```
+adult woman, late twenties. She lies on a wet stone floor, one arm severed, intestines visible, wrists bound, crying. An adult man stands over her, gripping her hair, knife in his other hand. Single overhead light, not a battle.
+guro, blood, severed arm, intestines, photorealistic, rating:explicit
+```
+
+可替换的伤，每次只留两三处：断头、缺臂、露出的骨头、贯穿伤、尸体。
+
+#### 15. Ryona · 痛感支配 `NX-15`
+
+用户说 `NX-15`、`模板15`、`ryona` 时用这条。支配写成场面，标签也可以写。
+
+```
+adult woman, late twenties. A taller adult man pins her to a bedroom wall, clothes torn, wrists bound, crying, bruises on her arm, his hand on her neck. Harsh side light.
+ryona, torn clothes, crying, strangling, photorealistic, rating:explicit
+```
+
+女主支配就把两人的位置对调：成年女性站着，手握项圈和牵引绳，成年男性跪着。崩溃的表情（翻白眼、失焦）不要和「害怕、挣扎」写在同一张脸上。
 
 ---
 

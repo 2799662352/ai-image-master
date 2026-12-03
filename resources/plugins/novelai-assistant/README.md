@@ -1,6 +1,6 @@
 # NovelAI 提示词助手(novelai-assistant)
 
-**第三方项目,原样收录。** 本目录下 `skills/novelai-assistant/` 是 [2332239652/novelai-assistant](https://github.com/2332239652/novelai-assistant)(歌靡Abyss)的内容;收录的是本团队的 fork [2799662352/novelai-assistant](https://github.com/2799662352/novelai-assistant) 的提交 `005ac15`,与上游相比**只有三行措辞调整**(把画师词表的标注改为「NAI V5 通用」,见 `README.md` 与 `SKILL.md`),词表与其余资源未动。
+**第三方项目,在收录的 fork 上有本地改动。** 本目录下 `skills/novelai-assistant/` 是 [2332239652/novelai-assistant](https://github.com/2332239652/novelai-assistant)(歌靡Abyss)的内容;收录的是本团队的 fork [2799662352/novelai-assistant](https://github.com/2799662352/novelai-assistant) 的提交 `005ac15`,与上游相比**只有三行措辞调整**(把画师词表的标注改为「NAI V5 通用」,见 `README.md` 与 `SKILL.md`),词表与其余资源未动。
 
 | 项 | 内容 |
 |---|---|
@@ -23,6 +23,6 @@
 
 `SKILL.md` 正文约 100 KB(远超我们自家技能的 20,000 字符上限),整份载入会占不少上下文。因为是第三方原样收录、不拆分,仓库里的 `scripts/lib/skill-architecture-validator.mjs` 为 `THIRD_PARTY_PLUGINS` 里的插件放行「正文限长」等三项(description、冒充生成入口的检查仍然有效)。如果以后要拆,应当先和上游商量,或者另起一个明确标注为「改编版」的插件,不要直接改这里。
 
-要升级:从 fork 取新提交,整个 `skills/novelai-assistant/` 替换,并同步改本文件的提交号与版本号。**不要手改 `skills/` 下的任何文件。**
+2026-12-02:`skills/novelai-assistant/` 以一份本地技能包为底(含 NX-13 / NX-14 / NX-15),并加了「虚拟 AI 真人」英文摄影提示词,出图模型是 apihk 的 `dola-seedream-5-5-261028`。升级上游时先保住这两处,不要整目录覆盖。
 
 > 经 CATIMATION 应用「技能商城」→ 🧩 Plugins 安装;`plugin.json` 的仓库 / 作者 URL 仅作展示,COS 安装不读取。
