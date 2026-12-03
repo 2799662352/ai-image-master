@@ -520,6 +520,13 @@ test('Mac Beta publishing is opt-in, main-only, approval-gated and writes the po
   assert.equal(uploadStep.env.COS_SECRET_ID, '${{ secrets.COS_SECRET_ID }}')
   assert.equal(uploadStep.env.RELEASE_SHA, '${{ needs.build.outputs.release_sha }}')
   assert.match(publish.steps[verify].run, /mac-beta-publish\.mjs verify/)
+  const upTimeout = uploadStep['timeout-minutes']
+  const verifyTimeout = publish.steps[verify]['timeout-minutes']
+  assert.ok(
+    Number.isInteger(upTimeout) && upTimeout > 0 && upTimeout <= 30,
+    'a stalled upload must fail its own step long before the 60 minute job limit',
+  )
+  assert.ok(Number.isInteger(verifyTimeout) && verifyTimeout > 0 && verifyTimeout <= 10)
   const install = publish.steps.find((step) => step.name === 'Install dependencies')
   assert.match(install.run, /--ignore-scripts/)
 
