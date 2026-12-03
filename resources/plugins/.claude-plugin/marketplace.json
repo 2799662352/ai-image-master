@@ -78,8 +78,8 @@
     },
     {
       "name": "novelai-assistant",
-      "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT):V5 动漫提示词,另含虚拟AI真人照片级成人图,出图模型为 apihk 的 dola-seedream-5-5-261028。",
-      "version": "1.0.4",
+      "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT):V5 动漫提示词,另含虚拟AI真人照片级成人图(apihk dola-seedream-5-5-261028)与 aitag.win 咒语图库检索/反解/拉图脚本。",
+      "version": "1.0.5",
       "source": "./novelai-assistant",
       "author": {
         "name": "歌靡Abyss",
