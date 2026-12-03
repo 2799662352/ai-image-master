@@ -31,6 +31,9 @@
       "targets": {
         "win32-x64": {
           "docker-mcp-windows-amd64.tar.gz": "sha256:be9ac6d05dd1908cd738a5e904bc324207ba4d5bcc067b772c8059e154cd76c9"
+        },
+        "darwin-arm64": {
+          "docker-mcp-darwin-arm64.tar.gz": "sha256:512c2f30c8716830b710c4b5ec137b1443c4deddd85a6965bdcbbe29a8d1bd91"
         }
       }
     }
