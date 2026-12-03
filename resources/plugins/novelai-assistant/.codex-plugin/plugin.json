@@ -1,7 +1,7 @@
 {
   "name": "novelai-assistant",
-  "version": "1.0.4",
-  "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT),V5 通用。虚拟AI真人照片级成人图走 apihk 的 dola-seedream-5-5-261028。",
+  "version": "1.0.5",
+  "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT),V5 通用,内置 aitag.win 咒语图库检索与反解脚本。虚拟AI真人照片级成人图走 apihk 的 dola-seedream-5-5-261028。",
   "author": {
     "name": "歌靡Abyss",
     "url": "https://github.com/2332239652"

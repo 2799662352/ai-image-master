@@ -1,6 +1,6 @@
 ---
 name: novelai-assistant
-description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优先采用自然语言场景描述 + 角色框分工 + 少量标签锚定，支持 NSFW（触发代号：NX-13 性向锚 / NX-14 开膛断肢血腥 guro / NX-15 ryona 痛感支配，见 prompt-templates.md）、最多 22 个 distinct characters（官方口径）、整页漫画直出、中英日文文字渲染、原生透明背景、AI's Choice/自定义角色定位；涉及参数、画师串或新能力时严格区分官方文档、社区经验与本地实测。虚拟AI真人与照片级成人图改用英文摄影提示词，出图模型 dola-seedream-5-5-261028（apihk）
+description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优先采用自然语言场景描述 + 角色框分工 + 少量标签锚定，支持 NSFW（触发代号：NX-13 性向锚 / NX-14 开膛断肢血腥 guro / NX-15 ryona 痛感支配，见 prompt-templates.md）、最多 22 个 distinct characters（官方口径）、整页漫画直出、中英日文文字渲染、原生透明背景、AI's Choice/自定义角色定位；涉及参数、画师串或新能力时严格区分官方文档、社区经验与本地实测。虚拟AI真人与照片级成人图改用英文摄影提示词，出图模型 dola-seedream-5-5-261028（apihk）；内置 aitag.win 咒语图库脚本（scripts/aitag-cli.mjs），支持关键词/榜单/作者检索、反解 NAI/SD/ComfyUI 真实 prompt 与参数、带 Referer 拉图
 ---
 
 # NovelAI 提示词助手
@@ -13,6 +13,7 @@ description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优
 4. **支持 NSFW**：按用户需求生成 explicit / questionable / sensitive 内容
 5. 覆盖 V5 新能力：最多 22 个 distinct characters（官方模型页）、重做的角色定位、整页漫画直出、英/日/中文文字渲染、原生透明背景、复杂度标签、Prompt Randomizer；**参考图能力（2026-09-15 官方文档＋官方接口双向核实）：V5 不支持参考图生图**——Precise Reference 是 **V4.5 专属**（官方原句 "Precise Reference is only available on our V4.5 models"），V5 传 `director_reference_*` 必然 400；**要参考图必须用 V4.5**（实测可用的完整配方见「官方文档核对记录」2026-09-15 条）
 6. **虚拟 AI 真人 / 照片级成人图**：用户要虚拟AI真人、真人写实、照片级，或点名 apihk / dola 时，出图模型固定 `dola-seedream-5-5-261028`。英文句子和 Danbooru 标签可以写在一起，不设标签禁区。这一节不写非露骨肖像。成稿在 `prompt-templates.md` 的「虚拟 AI 真人」
+7. **aitag.win 咒语图库实时检索与反解（重要补充功能）**：内置零依赖脚本 `scripts/aitag-cli.mjs`（Node ≥ 18）。用户发来 `aitag.win/i/{id}` 链接、想查某作者的高收藏作品、搜某个标签/角色/画风的真实 NAI/SD/ComfyUI 咒语、看当月热门榜，或需要拉取参考图与完整参数时，直接调用本脚本（详见 §4.7）
 
 > 📷 **虚拟 AI 真人（apihk · `dola-seedream-5-5-261028`）**
 >
@@ -1022,12 +1023,56 @@ EXIF 0x9286 UserComment      = {"Comment": "<完整参数 JSON 字符串>"}
 
 **已完成的大规模反读语料**：见 `kr-n5-corpus-analysis.md`（韩网 935 张，391 张成功反读）——内含完整结构规则、画师串、负强调配置表、UC 模板、参数分布，可直接作为 V5 提示词写作的实战依据。
 
+## 4.7 aitag.win 咒语图库检索、反解与拉图（重要补充功能）
+
+随包附带零依赖 Node 脚本 `scripts/aitag-cli.mjs`（位于本技能目录下，需 Node ≥ 18）。用于实时检索 `aitag.win` 上的 NovelAI / Stable Diffusion / ComfyUI 作品，直接拿真实提示词、画师串、角色框、采样参数与参考图。
+
+**什么时候直接调它**：
+- 用户贴了 `https://aitag.win/i/<id>` 链接或作品 ID，要求拆解咒语、参数或下载图；
+- 用户想查某个作者的高收藏作品与常用画师串/配方；
+- 用户想找某个题材、角色、标签、姿势或风格在 NAI5 / SD / ComfyUI 上最受欢迎的真实提示词（可直接用于复刻 NAI V5，或抽出高频 tag 组合到虚拟 AI 真人 `dola-seedream-5-5-261028`）；
+- 用户想看当月或历史月份的热门榜并反推咒语。
+
+**常用命令**（路径为本技能目录下的 `scripts/aitag-cli.mjs`）：
+
+```bash
+# 1. 关键词 / Prompt 检索（q 支持 -排除、OR、"双引号精准"）
+node scripts/aitag-cli.mjs search "<关键词>" --type NAI --limit 10
+node scripts/aitag-cli.mjs search "" --prompt "1girl, masterpiece" --type NAI --limit 10
+
+# 2. 按作者检索（推荐先拿数字 userId 最准；脚本本地按收藏数/浏览数重排，突破服务端只按最新排序的限制）
+node scripts/aitag-cli.mjs author <userId或作者名> --sort bookmarks --type NAI --limit 20
+node scripts/aitag-cli.mjs author "<作者名>" --exact --sort views --max-pages 5 --limit 20
+
+# 3. 排行榜（当月实时 / 历史定榜 / 期榜）
+node scripts/aitag-cli.mjs rank --type NAI --limit 10
+node scripts/aitag-cli.mjs rank --mode fixed --month 2026-11 --type NAI --limit 10
+
+# 4. 单作品反解（支持直接丢 /i/ 链接或数字 ID；默认解第 1 张，--all-images 解全部）
+node scripts/aitag-cli.mjs work https://aitag.win/i/<id>
+node scripts/aitag-cli.mjs work <id> --all-images
+
+# 5. 下载站内参考图（自动带 Referer: https://aitag.win/，不带会 403；默认落盘到系统临时目录，--out 可指定目录）
+node scripts/aitag-cli.mjs download https://aitag.win/i/<id> --out <目录>
+node scripts/aitag-cli.mjs download <id> --all --out <目录>
+```
+
+**筛选与解析说明**：
+- `--type NAI|SD|ComfyUI` 与 `--r18 0|1|all` 均在脚本本地过滤（服务端列表接口 `show_r18` 仍会混返回，`page_size` 自动固定 ≥60，返回前已裁剪到 `--limit` 条，避免撑爆上下文）。
+- **三种格式统一反解**：
+  - **NAI**：自动识别 V3 / V4 / V4.5 / V5，拆出 `prompt`、`negative_prompt`（`uc`）、`characters[]`（V4/V5 角色框与坐标 `centers`）以及 `steps / scale / cfg_rescale / seed / sampler / noise_schedule / width / height`。
+  - **SD**：从 `ai_json.parameters` 拆出正负向提示词、模型名和完整参数键值。
+  - **ComfyUI**：即使服务端 `prompt_text` 为空、`model` 为 `null`，脚本也会沿节点图的 `positive` / `negative` 连线回溯提取正负向提示词、UNET/CLIP/VAE 模型、LoRA 及权重和采样参数。
+- **拉图与防盗链**：站内图床 `ai-img.10118899.xyz` 强制校验 `Referer: https://aitag.win/`，必须用 `download` 命令落盘到本地后再读图或二次使用，不要直接把图床 URL 交给外部接口去拉。
+- **异常处理**：站点前有 Cloudflare，若返回非 JSON 的 `HTTP 403`（被 CF 拦截），**立刻如实报告并停止，不要循环重试**。
+
 ---
 
 # 第五部分：资源文件索引
 
 | 文件 | 内容 | 用途 |
 |---|---|---|
+| `scripts/aitag-cli.mjs` | **aitag.win 咒语图库命令行工具**（零依赖 Node ≥ 18） | 实时搜图、按作者查作品并按收藏重排、查月榜、反解 NAI/SD/ComfyUI 真实 prompt 与参数、带 Referer 拉图（详见 §4.7） |
 | `artist-strings.md` | 50+ 画师混合串配方 | 特定画风 |
 | `artist-300-styles.txt` | 300 画风法典·融合类（NAI3，582 行） | 老五样/wlop 系/融合串 |
 | `nai31-artists-full.txt` | NAI V5 通用画师 tag 大全（118033 行，每行一个） | 画师名确认，grep 查询 |
