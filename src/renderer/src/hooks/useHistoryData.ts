@@ -48,6 +48,7 @@ export interface DonorItemView extends RawHistoryItem {
  * 推断单条记录的状态标签
  */
 function isCosUrl(url: string): boolean {
+  if (url.startsWith('https://assets.catimation.com/')) return true
   return url.includes('.cos.') && url.includes('.myqcloud.com')
 }
 

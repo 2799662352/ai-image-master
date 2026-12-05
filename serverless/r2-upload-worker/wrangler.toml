@@ -1,0 +1,14 @@
+name = "catimation-assets-upload"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+
+[vars]
+PUBLIC_BASE_URL = "https://assets.catimation.com"
+
+[[r2_buckets]]
+binding = "ASSETS_BUCKET"
+bucket_name = "catimation-assets"
+
+[[routes]]
+pattern = "upload.catimation.com"
+custom_domain = true

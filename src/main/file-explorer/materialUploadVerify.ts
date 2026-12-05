@@ -64,11 +64,13 @@ const HEAD_TIMEOUT_MS = 5_000
 /** 单次 IPC 最多处理多少条(防误传超大数组)。 */
 const MAX_ITEMS = 2_000
 
-/** 只认本应用自己的 COS 地址:`https://<桶>.cos.<区域>.myqcloud.com/...`。 */
+/** 只认本应用自己的云存储地址:`https://assets.catimation.com/...` 或 `https://<桶>.cos.<区域>.myqcloud.com/...`。 */
 function isOwnCosUrl(raw: string): boolean {
   try {
     const u = new URL(raw)
-    return u.protocol === 'https:' && /(^|\.)myqcloud\.com$/i.test(u.hostname)
+    if (u.protocol !== 'https:') return false
+    const host = u.hostname.toLowerCase()
+    return host === 'assets.catimation.com' || /(^|\.)myqcloud\.com$/i.test(host)
   } catch {
     return false
   }

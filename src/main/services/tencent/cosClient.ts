@@ -3,6 +3,11 @@ import { getCredentials, onCredentialsInvalidated } from './credentials'
 import { getStsCredentials, getMediaStsCredentials } from './stsCredentials'
 import { getMediaAuth } from './mediaAuth'
 import { picOperationsHeader, type PicOperations } from './cosThumbRules'
+import {
+  isR2MigratedBucket,
+  uploadBufferToR2Assets,
+  uploadFileToR2Assets,
+} from '../r2/assetsUploadClient'
 
 type CosInstance = {
   putObject: (params: any, cb: any) => void
@@ -319,6 +324,14 @@ async function withPicOperationsFallback(
  * stored link is a permanent COS URL instead of an expiring model URL.
  */
 export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): Promise<string> {
+  if (isR2MigratedBucket(opts.bucket)) {
+    return uploadBufferToR2Assets({
+      key: opts.key,
+      body: opts.body,
+      contentType: opts.contentType,
+      picOperations: opts.picOperations,
+    })
+  }
   await ensureStsCredentials()
   const Key = opts.key.replace(/^\/+/, '')
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key }
@@ -386,6 +399,16 @@ export interface UploadStreamToBucketOptions {
  * Returns the canonical public https URL of the uploaded object.
  */
 export async function uploadStreamToBucket(opts: UploadStreamToBucketOptions): Promise<string> {
+  if (isR2MigratedBucket(opts.bucket)) {
+    return uploadFileToR2Assets({
+      key: opts.key,
+      filePath: opts.filePath,
+      contentType: opts.contentType,
+      hardTimeoutMs: opts.hardTimeoutMs,
+      onProgress: opts.onProgress,
+      picOperations: opts.picOperations,
+    })
+  }
   await ensureStsCredentials()
   const Key = opts.key.replace(/^\/+/, '')
   const hardTimeoutMs = opts.hardTimeoutMs ?? SLICE_UPLOAD_HARD_TIMEOUT_MS

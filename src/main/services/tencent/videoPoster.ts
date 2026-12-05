@@ -34,13 +34,28 @@ export interface ParsedCosUrl {
   region: string
   /** Object key (no leading slash, query/hash stripped). */
   key: string
+  /** Set when the object lives on our Cloudflare R2 custom domain (`https://assets.catimation.com`). */
+  r2PublicBaseUrl?: string
 }
 
 const COS_URL_RE = /^https?:\/\/([^./]+)\.cos\.([^./]+)\.myqcloud\.com\/(.+)$/
+const R2_ASSETS_URL_RE = /^https:\/\/(assets\.catimation\.com)\/(.+)$/i
 
-/** Parse `https://<bucket>.cos.<region>.myqcloud.com/<key>` into its parts. */
+/** Parse `https://<bucket>.cos.<region>.myqcloud.com/<key>` or `https://assets.catimation.com/<key>` into its parts. */
 export function parseCosUrl(url: string): ParsedCosUrl | null {
   if (typeof url !== 'string' || url.length === 0) return null
+  const r2 = url.match(R2_ASSETS_URL_RE)
+  if (r2) {
+    const [, host, rest] = r2
+    const key = rest.split('#')[0].split('?')[0].replace(/^\/+/, '')
+    if (!key) return null
+    return {
+      bucket: 'catimation-assets',
+      region: 'apac',
+      key,
+      r2PublicBaseUrl: `https://${host.toLowerCase()}`,
+    }
+  }
   const m = url.match(COS_URL_RE)
   if (!m) return null
   const [, bucket, region, rest] = m
@@ -56,6 +71,9 @@ export function posterKeyFor(videoKey: string): string {
 
 /** Public URL of the static poster object (a normal GET — no CI processing). */
 export function posterUrlFor(parsed: ParsedCosUrl): string {
+  if (parsed.r2PublicBaseUrl) {
+    return `${parsed.r2PublicBaseUrl}/${posterKeyFor(parsed.key)}`
+  }
   return `https://${parsed.bucket}.cos.${parsed.region}.myqcloud.com/${posterKeyFor(parsed.key)}`
 }
 

@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
 
 import { createRequire } from 'node:module'
+import { createR2MarketplaceUploader } from './lib/r2-marketplace-upload.mjs'
 const require = createRequire(import.meta.url)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -56,27 +57,47 @@ try {
   // dotenv is optional — env can be set directly.
 }
 
-const COS = require('cos-nodejs-sdk-v5')
-
-const SecretId = process.env.COS_SECRET_ID
-const SecretKey = process.env.COS_SECRET_KEY
-const Bucket = process.env.COS_SKILLS_BUCKET || 'image-master-1345773498'
-const Region = process.env.COS_SKILLS_REGION || 'ap-guangzhou'
+const useLegacyCos = process.argv.includes('--cos') || process.env.PUBLISH_TARGET === 'cos'
 const Prefix = (process.env.COS_PLUGINS_PREFIX || 'plugins/').replace(/^\/+/, '')
-
 const dryRun = process.argv.includes('--dry-run')
 
-if (!dryRun && (!SecretId || !SecretKey)) {
-  console.error('❌ Missing COS_SECRET_ID / COS_SECRET_KEY env vars.')
-  console.error('   Either export them or add them to .env at the repo root.')
-  console.error('   Use --dry-run to build without uploading.')
-  process.exit(1)
+let uploadBufferImpl
+let urlForImpl
+let targetBanner
+
+if (useLegacyCos) {
+  const COS = require('cos-nodejs-sdk-v5')
+  const SecretId = process.env.COS_SECRET_ID
+  const SecretKey = process.env.COS_SECRET_KEY
+  const Bucket = process.env.COS_SKILLS_BUCKET || 'image-master-1345773498'
+  const Region = process.env.COS_SKILLS_REGION || 'ap-guangzhou'
+  if (!dryRun && (!SecretId || !SecretKey)) {
+    console.error('❌ Missing COS_SECRET_ID / COS_SECRET_KEY env vars for --cos.')
+    process.exit(1)
+  }
+  const Proxy = process.env.COS_PROXY || process.env.HTTPS_PROXY || process.env.https_proxy || undefined
+  if (!dryRun && Proxy) console.log(`🌐 COS via proxy ${Proxy}`)
+  const cos = dryRun ? null : new COS({ SecretId, SecretKey, ...(Proxy ? { Proxy } : {}) })
+  targetBanner = `cos://${Bucket}/${Prefix}`
+  urlForImpl = (key) => `https://${Bucket}.cos.${Region}.myqcloud.com/${key}`
+  uploadBufferImpl = async (key, buf, contentType) => {
+    if (dryRun) {
+      console.log(`    (dry-run) would upload ${key} (${buf.length} B)`)
+      return
+    }
+    await new Promise((resolve, reject) => {
+      cos.putObject(
+        { Bucket, Region, Key: key, Body: buf, ContentType: contentType, ACL: 'public-read' },
+        (err, data) => (err ? reject(err) : resolve(data)),
+      )
+    })
+  }
+} else {
+  const r2 = createR2MarketplaceUploader({ dryRun })
+  targetBanner = `r2://${r2.bucket}/${Prefix} (${r2.publicBaseUrl}, mode=${r2.mode})`
+  urlForImpl = r2.urlFor
+  uploadBufferImpl = r2.uploadBuffer
 }
-
-const Proxy = process.env.COS_PROXY || process.env.HTTPS_PROXY || process.env.https_proxy || undefined
-if (!dryRun && Proxy) console.log(`🌐 COS via proxy ${Proxy}`)
-
-const cos = dryRun ? null : new COS({ SecretId, SecretKey, ...(Proxy ? { Proxy } : {}) })
 
 const ZIP_FIXED_DATE = new Date('1980-01-01T00:00:00Z')
 
@@ -127,24 +148,15 @@ async function countFiles(rootDir, predicate) {
 }
 
 async function uploadBuffer(key, buf, contentType) {
-  if (dryRun) {
-    console.log(`    (dry-run) would upload ${key} (${buf.length} B)`)
-    return
-  }
-  await new Promise((resolve, reject) => {
-    cos.putObject(
-      { Bucket, Region, Key: key, Body: buf, ContentType: contentType, ACL: 'public-read' },
-      (err, data) => (err ? reject(err) : resolve(data)),
-    )
-  })
+  await uploadBufferImpl(key, buf, contentType)
 }
 
 function urlFor(key) {
-  return `https://${Bucket}.cos.${Region}.myqcloud.com/${key}`
+  return urlForImpl(key)
 }
 
 async function main() {
-  console.log(`📦 Plugin marketplace publish → cos://${Bucket}/${Prefix}\n`)
+  console.log(`📦 Plugin marketplace publish → ${targetBanner}\n`)
   if (dryRun) console.log('   (--dry-run: building only, nothing will be uploaded)\n')
 
   const marketplaceRaw = await fs.readFile(MARKETPLACE_FILE, 'utf8')

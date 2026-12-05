@@ -177,13 +177,28 @@ describe('云端探活(HEAD)', () => {
     expect(v).toMatchObject({ keep: false, local: 'missing', remote: 'dead' })
   })
 
-  it('不是本应用自己的 COS 地址(非 https / 外部域名)→ 不探测、直接丢 —— 这个 IPC 不能被当成任意 URL 探测器', async () => {
+  it('不是本应用自己的 COS/R2 地址(非 https / 外部域名)→ 不探测、直接丢 —— 这个 IPC 不能被当成任意 URL 探测器', async () => {
     const head = headReturning(200)
-    for (const url of ['http://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/a.png', 'https://evil.example.com/a.png', 'file:///etc/passwd', 'not a url']) {
+    for (const url of [
+      'http://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/a.png',
+      'http://assets.catimation.com/image-history/a.png',
+      'https://evil.assets.catimation.com/a.png',
+      'https://evil.example.com/a.png',
+      'file:///etc/passwd',
+      'not a url',
+    ]) {
       const [v] = await verifyUploadedMaterials([probeFor({ uploadedUrl: url })], { checkRemote: true }, { head })
       expect(v, url).toMatchObject({ keep: false })
     }
     expect(head).not.toHaveBeenCalled()
+  })
+
+  it('认得自有 R2 资产域 https://assets.catimation.com/... 并正常 HEAD 探活', async () => {
+    const head = headReturning(200)
+    const r2Url = 'https://assets.catimation.com/image-history/media-relay/2026/12/05/a.png'
+    const [v] = await verifyUploadedMaterials([probeFor({ uploadedUrl: r2Url })], { checkRemote: true }, { head })
+    expect(v).toMatchObject({ keep: true, local: 'same', remote: 'alive' })
+    expect(head).toHaveBeenCalledWith(r2Url)
   })
 
   it('同一个地址只探一次(批量里很常见)', async () => {
