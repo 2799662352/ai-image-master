@@ -5,19 +5,17 @@ import type { MarketplaceServiceOptions } from './marketplaceService'
 import { PluginMarketplaceService } from './pluginMarketplaceService'
 
 /**
- * Tencent COS marketplace catalog hosted at the image-master bucket. Single
- * source of truth for which Codex-only skills are available to install. See
- * `scripts/upload-skills-to-cos.mjs` for the publish side.
+ * Cloudflare R2 marketplace catalog hosted at `assets.catimation.com`
+ * (`catimation-assets` bucket). Single source of truth for which Codex-only
+ * skills are available to install. See `scripts/upload-skills-to-cos.mjs`.
  */
-export const DEFAULT_CATALOG_URL =
-  'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/skills/catalog.json'
+export const DEFAULT_CATALOG_URL = 'https://assets.catimation.com/skills/catalog.json'
 
 /**
  * Plugin catalog (one-click skill bundles). See
  * `scripts/upload-plugins-to-cos.mjs` for the publish side.
  */
-export const DEFAULT_PLUGIN_CATALOG_URL =
-  'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/plugins/plugins-catalog.json'
+export const DEFAULT_PLUGIN_CATALOG_URL = 'https://assets.catimation.com/plugins/plugins-catalog.json'
 
 /** Whole-buffer http GET. Used as the marketplace service's `fetcher`. */
 async function nodeFetch(url: string): Promise<Buffer> {

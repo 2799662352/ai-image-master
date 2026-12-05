@@ -70,6 +70,7 @@ const MINUTE = 60 * 1000
 describe('tencent/cosClient — 全球加速域名上传', () => {
   beforeEach(() => {
     vi.resetModules()
+    process.env.CATIMATION_DISABLE_R2_ASSETS = '1'
     instances.length = 0
     behave = () => {}
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -79,6 +80,7 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
   })
 
   afterEach(() => {
+    delete process.env.CATIMATION_DISABLE_R2_ASSETS
     vi.useRealTimers()
     vi.restoreAllMocks()
   })

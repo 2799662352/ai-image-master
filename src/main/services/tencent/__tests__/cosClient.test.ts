@@ -49,14 +49,31 @@ vi.mock('../stsCredentials', () => ({
   clearStsCache: vi.fn(),
 }))
 
+const mockUploadBufferToR2Assets = vi.fn()
+const mockUploadFileToR2Assets = vi.fn()
+
+vi.mock('../../r2/assetsUploadClient', async () => {
+  const actual = await vi.importActual<typeof import('../../r2/assetsUploadClient')>(
+    '../../r2/assetsUploadClient',
+  )
+  return {
+    ...actual,
+    uploadBufferToR2Assets: (...args: any[]) => mockUploadBufferToR2Assets(...args),
+    uploadFileToR2Assets: (...args: any[]) => mockUploadFileToR2Assets(...args),
+  }
+})
+
 describe('tencent/cosClient', () => {
   beforeEach(() => {
     vi.resetModules()
+    delete process.env.CATIMATION_DISABLE_R2_ASSETS
     mockSliceUploadFile.mockReset()
     mockPutObject.mockReset()
     mockCancelTask.mockReset()
     mockGetObjectUrl.mockReset()
     mockDeleteMultipleObject.mockReset()
+    mockUploadBufferToR2Assets.mockReset()
+    mockUploadFileToR2Assets.mockReset()
     instanceCreations.length = 0
   })
 
@@ -163,12 +180,51 @@ describe('tencent/cosClient', () => {
   // still resolved from `getCredentials()` because the SDK key pair has
   // access to both buckets in the same Tencent Cloud account.
   // ---------------------------------------------------------------------------
-  it('uploadBufferToBucket sends the explicit Bucket/Region, not the credentials bucket', async () => {
-    mockPutObject.mockImplementation((_p: any, cb: any) => cb(null, {}))
+  it('uploadBufferToBucket routes image-master-1345773498 to R2 by default without touching COS SDK', async () => {
+    mockUploadBufferToR2Assets.mockResolvedValueOnce(
+      'https://assets.catimation.com/image-history/2026/12/05/abc.png',
+    )
     const { uploadBufferToBucket } = await import('../cosClient')
 
     const url = await uploadBufferToBucket({
       bucket: 'image-master-1345773498',
+      region: 'ap-guangzhou',
+      key: 'image-history/2026/12/05/abc.png',
+      body: Buffer.from('img'),
+      contentType: 'image/png',
+    })
+
+    expect(url).toBe('https://assets.catimation.com/image-history/2026/12/05/abc.png')
+    expect(mockUploadBufferToR2Assets).toHaveBeenCalledTimes(1)
+    expect(mockPutObject).not.toHaveBeenCalled()
+    expect(instanceCreations.length).toBe(0)
+  })
+
+  it('uploadStreamToBucket routes image-master-1345773498 to R2 by default without touching COS SDK', async () => {
+    mockUploadFileToR2Assets.mockResolvedValueOnce(
+      'https://assets.catimation.com/image-history/media-relay/2026/12/05/v.mp4',
+    )
+    const { uploadStreamToBucket } = await import('../cosClient')
+
+    const url = await uploadStreamToBucket({
+      bucket: 'image-master-1345773498',
+      region: 'ap-guangzhou',
+      key: 'image-history/media-relay/2026/12/05/v.mp4',
+      filePath: '/tmp/v.mp4',
+      contentType: 'video/mp4',
+    })
+
+    expect(url).toBe('https://assets.catimation.com/image-history/media-relay/2026/12/05/v.mp4')
+    expect(mockUploadFileToR2Assets).toHaveBeenCalledTimes(1)
+    expect(mockSliceUploadFile).not.toHaveBeenCalled()
+  })
+
+  it('uploadBufferToBucket sends the explicit Bucket/Region for non-migrated COS buckets', async () => {
+    mockPutObject.mockImplementation((_p: any, cb: any) => cb(null, {}))
+    const { uploadBufferToBucket } = await import('../cosClient')
+
+    const url = await uploadBufferToBucket({
+      bucket: 'other-cos-bucket-1345773498',
       region: 'ap-guangzhou',
       key: 'image-history/2026/05/abc.png',
       body: Buffer.from('img'),
@@ -177,50 +233,46 @@ describe('tencent/cosClient', () => {
 
     expect(mockPutObject).toHaveBeenCalledWith(
       expect.objectContaining({
-        Bucket: 'image-master-1345773498',
+        Bucket: 'other-cos-bucket-1345773498',
         Region: 'ap-guangzhou',
         Key: 'image-history/2026/05/abc.png',
         ContentType: 'image/png',
       }),
       expect.any(Function),
     )
-    // Confirm we do NOT silently fall back to the default credentials bucket
-    // (the test mocks credentials as `bucket: 'b', region: 'ap-shanghai'`).
     const args = mockPutObject.mock.calls[0][0]
     expect(args.Bucket).not.toBe('b')
     expect(args.Region).not.toBe('ap-shanghai')
 
-    // Returns the canonical public URL so the renderer (or any consumer)
-    // can render the uploaded image without a second IPC roundtrip.
     expect(url).toBe(
-      'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/2026/05/abc.png',
+      'https://other-cos-bucket-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/2026/05/abc.png',
     )
   })
 
-  it('uploadBufferToBucket strips a leading slash from key in the resulting URL', async () => {
+  it('uploadBufferToBucket strips a leading slash from key in the resulting URL (COS fallback)', async () => {
     mockPutObject.mockImplementation((_p: any, cb: any) => cb(null, {}))
     const { uploadBufferToBucket } = await import('../cosClient')
     const url = await uploadBufferToBucket({
-      bucket: 'image-master-1345773498',
+      bucket: 'other-cos-bucket-1345773498',
       region: 'ap-guangzhou',
       key: '/leading/slash.png',
       body: Buffer.from('x'),
     })
     expect(url).toBe(
-      'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/leading/slash.png',
+      'https://other-cos-bucket-1345773498.cos.ap-guangzhou.myqcloud.com/leading/slash.png',
     )
     const args = mockPutObject.mock.calls[0][0]
     expect(args.Key).toBe('leading/slash.png')
   })
 
-  it('uploadBufferToBucket rejects on COS error', async () => {
+  it('uploadBufferToBucket rejects on COS error (COS fallback)', async () => {
     mockPutObject.mockImplementation((_p: any, cb: any) =>
       cb({ code: 'AccessDenied', statusCode: 403, message: 'no' }),
     )
     const { uploadBufferToBucket } = await import('../cosClient')
     await expect(
       uploadBufferToBucket({
-        bucket: 'image-master-1345773498',
+        bucket: 'other-cos-bucket-1345773498',
         region: 'ap-guangzhou',
         key: 'k.png',
         body: Buffer.from('x'),

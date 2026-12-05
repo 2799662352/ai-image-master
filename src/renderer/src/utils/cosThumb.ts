@@ -46,17 +46,38 @@ function isImageObjectKey(url: string): boolean {
   return !NON_IMAGE_KEY.test(path)
 }
 
-/**
- * Same detection as `hooks/useHistoryData.isCosUrl`: a Tencent COS bucket URL is
- * `https://<bucket>.cos.<region>.myqcloud.com/...`.
- */
-export function isCosUrl(url: string | undefined): boolean {
+/** Cloudflare R2 资产公开域 (`catimation-assets` 桶)。 */
+export const R2_ASSETS_HOST = 'assets.catimation.com'
+
+function isTencentCosUrl(url: string | undefined): boolean {
   return typeof url === 'string' && url.includes('.cos.') && url.includes('.myqcloud.com')
 }
 
+export function isR2AssetsUrl(url: string | undefined): boolean {
+  if (typeof url !== 'string' || !url.startsWith('https://')) return false
+  try {
+    return new URL(url).hostname.toLowerCase() === R2_ASSETS_HOST
+  } catch {
+    return false
+  }
+}
+
 /**
- * Append 数据万象 thumbnail params to a COS URL. No-op for non-COS sources or
- * URLs that already carry a query string (avoid double-processing / clobbering).
+ * 判断是否属于本应用自有的持久云存储地址 (Cloudflare R2 `assets.catimation.com`
+ * 或历史腾讯云 COS `https://<bucket>.cos.<region>.myqcloud.com/...`)。
+ *
+ * `materialTransfer`、`videoPoster`、`persistedCosThumbUrl` 与 `useHistoryData`
+ * 都以此识别「已经在自有持久桶里的媒体」, 避免重复转存并启用持久化缩略图。
+ */
+export function isCosUrl(url: string | undefined): boolean {
+  return isR2AssetsUrl(url) || isTencentCosUrl(url)
+}
+
+/**
+ * Append 数据万象 thumbnail params to a Tencent COS URL. No-op for non-COS sources,
+ * R2 URLs (`assets.catimation.com` does NOT support `?imageMogr2/...`, and uses
+ * locally-generated `.thumb512.webp`/`.thumb1024.webp` via `persistedCosThumbUrl`),
+ * or URLs that already carry a query string.
  *
  * `512x512>` = fit-inside, shrink-only (never upscale); `>` is percent-encoded
  * as `%3E` for query safety. `ignore-error/1` makes CI return the original when
@@ -68,7 +89,7 @@ export function appendCosThumb<T extends string | undefined>(
   size: number = DEFAULT_THUMB_SIZE,
 ): T {
   if (!url) return url
-  if (!isCosUrl(url)) return url
+  if (!isTencentCosUrl(url)) return url
   if (url.includes('?')) return url
   if (!isImageObjectKey(url)) return url
   const edge = Math.max(1, Math.round(size))

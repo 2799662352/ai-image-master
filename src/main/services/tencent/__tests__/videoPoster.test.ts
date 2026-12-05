@@ -33,6 +33,18 @@ describe('parseCosUrl', () => {
     expect(parseCosUrl('blob:abc')).toBeNull()
     expect(parseCosUrl('')).toBeNull()
   })
+
+  it('extracts key and r2PublicBaseUrl for https://assets.catimation.com urls', () => {
+    const r2Video = 'https://assets.catimation.com/image-history/media-relay/2026/12/05/abc.mp4'
+    const parsed = parseCosUrl(r2Video)
+    expect(parsed).toEqual({
+      bucket: 'catimation-assets',
+      region: 'apac',
+      key: 'image-history/media-relay/2026/12/05/abc.mp4',
+      r2PublicBaseUrl: 'https://assets.catimation.com',
+    })
+    expect(posterUrlFor(parsed!)).toBe(`${r2Video}.poster.jpg`)
+  })
 })
 
 describe('poster key/url derivation', () => {

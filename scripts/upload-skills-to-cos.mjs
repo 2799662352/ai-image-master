@@ -47,6 +47,7 @@ import {
 
 // `cos-nodejs-sdk-v5` and `dotenv` ship as CJS; pull in via dynamic require.
 import { createRequire } from 'node:module'
+import { createR2MarketplaceUploader } from './lib/r2-marketplace-upload.mjs'
 const require = createRequire(import.meta.url)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -60,27 +61,47 @@ try {
   // dotenv is optional — env can be set directly.
 }
 
-const COS = require('cos-nodejs-sdk-v5')
-
-const SecretId = process.env.COS_SECRET_ID
-const SecretKey = process.env.COS_SECRET_KEY
-const Bucket = process.env.COS_SKILLS_BUCKET || 'image-master-1345773498'
-const Region = process.env.COS_SKILLS_REGION || 'ap-guangzhou'
+const useLegacyCos = process.argv.includes('--cos') || process.env.PUBLISH_TARGET === 'cos'
 const Prefix = (process.env.COS_SKILLS_PREFIX || 'skills/').replace(/^\/+/, '')
-
 const dryRun = process.argv.includes('--dry-run')
 
-if (!dryRun && (!SecretId || !SecretKey)) {
-  console.error('❌ Missing COS_SECRET_ID / COS_SECRET_KEY env vars.')
-  console.error('   Either export them or add them to .env at the repo root.')
-  console.error('   Use --dry-run to build without uploading.')
-  process.exit(1)
+let uploadBufferImpl
+let urlForImpl
+let targetBanner
+
+if (useLegacyCos) {
+  const COS = require('cos-nodejs-sdk-v5')
+  const SecretId = process.env.COS_SECRET_ID
+  const SecretKey = process.env.COS_SECRET_KEY
+  const Bucket = process.env.COS_SKILLS_BUCKET || 'image-master-1345773498'
+  const Region = process.env.COS_SKILLS_REGION || 'ap-guangzhou'
+  if (!dryRun && (!SecretId || !SecretKey)) {
+    console.error('❌ Missing COS_SECRET_ID / COS_SECRET_KEY env vars for --cos.')
+    process.exit(1)
+  }
+  const Proxy = process.env.COS_PROXY || process.env.HTTPS_PROXY || process.env.https_proxy || undefined
+  if (!dryRun && Proxy) console.log(`🌐 COS via proxy ${Proxy}`)
+  const cos = dryRun ? null : new COS({ SecretId, SecretKey, ...(Proxy ? { Proxy } : {}) })
+  targetBanner = `cos://${Bucket}/${Prefix}`
+  urlForImpl = (key) => `https://${Bucket}.cos.${Region}.myqcloud.com/${key}`
+  uploadBufferImpl = async (key, buf, contentType) => {
+    if (dryRun) {
+      console.log(`    (dry-run) would upload ${key} (${buf.length} B)`)
+      return
+    }
+    await new Promise((resolve, reject) => {
+      cos.putObject(
+        { Bucket, Region, Key: key, Body: buf, ContentType: contentType, ACL: 'public-read' },
+        (err, data) => (err ? reject(err) : resolve(data)),
+      )
+    })
+  }
+} else {
+  const r2 = createR2MarketplaceUploader({ dryRun })
+  targetBanner = `r2://${r2.bucket}/${Prefix} (${r2.publicBaseUrl}, mode=${r2.mode})`
+  urlForImpl = r2.urlFor
+  uploadBufferImpl = r2.uploadBuffer
 }
-
-const Proxy = process.env.COS_PROXY || process.env.HTTPS_PROXY || process.env.https_proxy || undefined
-if (!dryRun && Proxy) console.log(`🌐 COS via proxy ${Proxy}`)
-
-const cos = dryRun ? null : new COS({ SecretId, SecretKey, ...(Proxy ? { Proxy } : {}) })
 
 // Fixed file-entry timestamp for cleanliness. (Not enough to make the whole
 // zip byte-stable — jszip stamps additional internal fields — but at least
@@ -139,30 +160,15 @@ function sha256(buf) {
 }
 
 async function uploadBuffer(key, buf, contentType) {
-  if (dryRun) {
-    console.log(`    (dry-run) would upload ${key} (${buf.length} B)`)
-    return
-  }
-  await new Promise((resolve, reject) => {
-    cos.putObject(
-      {
-        Bucket,
-        Region,
-        Key: key,
-        Body: buf,
-        ContentType: contentType,
-        // `image-master-1345773498` is configured public-read; bucket ACL
-        // covers reads, but we tag each object too so a future bucket-policy
-        // change doesn't silently break the marketplace.
-        ACL: 'public-read',
-      },
-      (err, data) => (err ? reject(err) : resolve(data)),
-    )
-  })
+  await uploadBufferImpl(key, buf, contentType)
+}
+
+function urlFor(key) {
+  return urlForImpl(key)
 }
 
 async function main() {
-  console.log(`📦 Skill marketplace publish → cos://${Bucket}/${Prefix}\n`)
+  console.log(`📦 Skill marketplace publish → ${targetBanner}\n`)
   if (dryRun) console.log('   (--dry-run: building only, nothing will be uploaded)\n')
 
   const versionsRaw = await fs.readFile(VERSIONS_FILE, 'utf8')
@@ -223,7 +229,7 @@ async function main() {
     // an existing (old) zip whose digest matches — no sha256 mismatch can ever
     // block install/update from CDN cache skew (review finding C1).
     const key = `${Prefix}${skillName}-${version}-${digest.slice(0, 8)}.zip`
-    const url = `https://${Bucket}.cos.${Region}.myqcloud.com/${key}`
+    const url = urlFor(key)
 
     console.log(`  ⬆ ${skillName}@${version} — ${(size / 1024).toFixed(1)} KB  sha256=${digest.slice(0, 12)}…`)
     await uploadBuffer(key, zipBuf, 'application/zip')
@@ -252,7 +258,7 @@ async function main() {
   console.log(`\n  ⬆ catalog.json — ${catalogEntries.length} skills`)
   await uploadBuffer(catalogKey, catalogJson, 'application/json')
 
-  const catalogUrl = `https://${Bucket}.cos.${Region}.myqcloud.com/${catalogKey}`
+  const catalogUrl = urlFor(catalogKey)
   console.log(`\n✅ Catalog ${dryRun ? 'built (not uploaded)' : 'published'}: ${catalogUrl}`)
 
   if (unknownInVersions || missingDirs) {

@@ -114,4 +114,16 @@ describe('appendCosThumb', () => {
     expect(appendCosThumb('')).toBe('')
     expect(appendCosThumb(undefined)).toBe(undefined)
   })
+
+  it('recognizes assets.catimation.com for isCosUrl and persisted thumbs, but NEVER appends imageMogr2', () => {
+    const r2Dated = 'https://assets.catimation.com/image-history/2026/12/05/004f299ed8d3400a.png'
+    expect(isCosUrl(r2Dated)).toBe(true)
+    expect(isCosUrl('http://assets.catimation.com/image-history/2026/12/05/a.png')).toBe(false)
+    expect(isCosUrl('https://assets.catimation.com.evil.com/a.png')).toBe(false)
+    expect(appendCosThumb(r2Dated)).toBe(r2Dated)
+    expect(persistedCosThumbUrl(r2Dated)).toBe(r2Dated.replace(/\.png$/, '.thumb512.webp'))
+    expect(persistedCosThumbUrl(r2Dated, 1024)).toBe(r2Dated.replace(/\.png$/, '.thumb1024.webp'))
+    expect(isPersistedCosThumbUrl(r2Dated.replace(/\.png$/, '.thumb512.webp'))).toBe(true)
+    expect(isPersistedCosThumbUrl(r2Dated)).toBe(false)
+  })
 })
