@@ -238,18 +238,41 @@ export class R2StorageService {
   }
 
   /**
-   * 通过 URL 缓存图片到 R2
+   * 通过 URL 缓存图片到对象存储。
+   *
+   * 在 Electron 中与 `uploadBase64` 保持一致: 优先走主进程 `cos:upload-image-from-url`
+   * IPC(现已路由至自有 Cloudflare R2 `https://assets.catimation.com`), 避免继续打向
+   * 旧版 `ai-image-proxy.uchihasasiky.workers.dev` 兜底端点。
    */
   async uploadFromUrl(imageUrl: string, metadata: UploadMetadata = {}): Promise<UploadResult> {
+    // 如果已经是自有持久 R2 URL，直接返回（不重复上传，也无需等 init）
+    if (this.isR2Url(imageUrl)) {
+      return { success: true, url: imageUrl }
+    }
+
+    // Electron path: route through main process IPC -> Cloudflare R2 (assets.catimation.com).
+    const cosApi = (window as any)?.electronAPI?.cos
+    if (cosApi?.uploadImageFromUrl) {
+      try {
+        const result = await cosApi.uploadImageFromUrl(imageUrl, undefined, {
+          ...metadata,
+          source: 'ai-image-master',
+          cachedAt: new Date().toISOString(),
+        })
+        if (result?.success && result.url) {
+          return { success: true, url: result.url, key: result.key }
+        }
+        return { success: false, error: result?.error ?? '缓存失败' }
+      } catch (error) {
+        console.error('主进程 URL 转存失败:', error)
+        return { success: false, error: (error as Error).message }
+      }
+    }
+
     await this.init()
 
     if (!this.isAvailable()) {
       return { success: false, error: 'R2 服务不可用' }
-    }
-
-    // 如果已经是 R2 URL，直接返回
-    if (this.isR2Url(imageUrl)) {
-      return { success: true, url: imageUrl }
     }
 
     try {
@@ -424,12 +447,23 @@ export class R2StorageService {
   }
 
   /**
-   * 检查是否为 R2 URL
+   * 检查是否为自有 R2 URL
    */
   isR2Url(url: string): boolean {
-    if (!url || !this.workerUrl) return false
+    if (!url) return false
 
-    // 检查是否为 R2 域名
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'assets.catimation.com') {
+        return true
+      }
+    } catch {
+      // non-URL string
+    }
+
+    if (!this.workerUrl) return false
+
+    // 兼容历史旧 R2 域名
     return url.includes('r2.imagen.apiyi.com') ||
            url.includes('r2.apiyi.com') ||
            url.includes('r2-image.apiyi.com') ||
