@@ -935,7 +935,7 @@ export type AgentStreamEvent =
       effort: string | null
     }
   | (AgentStreamEventBase & { type: 'attachment_error'; name: string; error: string })
-  | { type: 'mcp_status_updated'; name: string; status: string; error: string | null }
+  | { type: 'mcp_status_updated'; name: string; status: string; error: string | null; durationMs?: number | null }
   | { type: 'mcp_oauth_completed'; name: string; success: boolean; error: string | null }
   | { type: 'skills_changed' }
   // Native `/goal`: thread-scoped, turn-independent objective updates. Routed
