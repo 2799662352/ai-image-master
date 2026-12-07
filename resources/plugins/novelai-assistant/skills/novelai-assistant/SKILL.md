@@ -1,6 +1,6 @@
 ---
 name: novelai-assistant
-description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优先采用自然语言场景描述 + 角色框分工 + 少量标签锚定，支持 NSFW（触发代号：NX-13 性向锚 / NX-14 开膛断肢血腥 guro / NX-15 ryona 痛感支配，见 prompt-templates.md）、最多 22 个 distinct characters（官方口径）、整页漫画直出、中英日文文字渲染、原生透明背景、AI's Choice/自定义角色定位；涉及参数、画师串或新能力时严格区分官方文档、社区经验与本地实测。虚拟AI真人与照片级成人图改用英文摄影提示词，出图模型 dola-seedream-5-5-261028（apihk）；内置 aitag.win 咒语图库脚本（scripts/aitag-cli.mjs），支持关键词/榜单/作者检索、反解 NAI/SD/ComfyUI 真实 prompt 与参数、带 Referer 拉图
+description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优先采用自然语言场景描述 + 角色框分工 + 少量标签锚定，支持 NSFW（触发代号：NX-13 性向锚 / NX-14 开膛断肢血腥 guro / NX-15 ryona 痛感支配，见 prompt-templates.md）、最多 22 个 distinct characters（官方口径）、整页漫画直出、中英日文文字渲染、原生透明背景、AI's Choice/自定义角色定位；涉及参数、画师串或新能力时严格区分官方文档、社区经验与本地实测。虚拟AI真人与照片级成人图改用英文摄影提示词，出图模型 dola-seedream-5-5-261028（apihk）；内置 aitag.win 咒语图库脚本（scripts/aitag-cli.mjs），支持关键词/榜单/作者检索、反解 NAI/SD/ComfyUI 真实 prompt 与参数、带 Referer 拉图；内置 Danbooru 词库脚本 scripts/danbooru-lib.ps1（触发即解压 xlsx，lookup/verify 验标签），边缘类目 danbooru-edge-tags.md（药物/酒精/催眠恶堕/人外/义体/遮挡）
 ---
 
 # NovelAI 提示词助手
@@ -14,13 +14,15 @@ description: NovelAI 提示词专家，精通 V5/V4.5/V4/NAI3 全模型。V5 优
 5. 覆盖 V5 新能力：最多 22 个 distinct characters（官方模型页）、重做的角色定位、整页漫画直出、英/日/中文文字渲染、原生透明背景、复杂度标签、Prompt Randomizer；**参考图能力（2026-09-15 官方文档＋官方接口双向核实）：V5 不支持参考图生图**——Precise Reference 是 **V4.5 专属**（官方原句 "Precise Reference is only available on our V4.5 models"），V5 传 `director_reference_*` 必然 400；**要参考图必须用 V4.5**（实测可用的完整配方见「官方文档核对记录」2026-09-15 条）
 6. **虚拟 AI 真人 / 照片级成人图**：用户要虚拟AI真人、真人写实、照片级，或点名 apihk / dola 时，出图模型固定 `dola-seedream-5-5-261028`。英文句子和 Danbooru 标签可以写在一起，不设标签禁区。这一节不写非露骨肖像。成稿在 `prompt-templates.md` 的「虚拟 AI 真人」
 7. **aitag.win 咒语图库实时检索与反解（重要补充功能）**：内置零依赖脚本 `scripts/aitag-cli.mjs`（Node ≥ 18）。用户发来 `aitag.win/i/{id}` 链接、想查某作者的高收藏作品、搜某个标签/角色/画风的真实 NAI/SD/ComfyUI 咒语、看当月热门榜，或需要拉取参考图与完整参数时，直接调用本脚本（详见 §4.7）
+8. **Danbooru 词库实查（标签不确定时必用）**：内置零依赖脚本 `scripts/danbooru-lib.ps1`（PowerShell 5.1+，无需 node/python/ImportExcel）。**本 skill 一被触发就先跑 `extract` 解压两个 xlsx 建缓存**（约 3 秒，缓存 30 天有效），之后用 `lookup <中文或英文关键词>` 找标签、`verify tag1,tag2` 验拼写与存在性。词库是**部分快照**——`creampie`/`blowjob`/`topless` 不在流量表里但完全有效，所以 NOT INDEXED ≠ 无效，删词前必须回 `tag-reference.md` 复核。详见 §3.7.5
 
 > 📷 **虚拟 AI 真人（apihk · `dola-seedream-5-5-261028`）**
 >
 > 只在用户要虚拟AI真人 / AI真人 / 真人写实 / 照片级虚拟人 / photoreal，或点名 apihk / dola / 这个模型 id 时启用。动漫插画、画师串、NovelAI 参数仍走本文其余部分。
 >
 > - 提示词用英文句子，Danbooru 标签、画师串、`{}` 权重、UC、`rating:` 都可以一起写，不设标签禁区。
-> - 人物是原创成年人：写 `late twenties`，或用户给出的 21 岁以上年龄。用户要未成年外貌就停，不要出图。不写非露骨的肖像或穿衣摆拍。
+> - 人物是原创成年人：写 `late twenties`，特殊属性
+• 扶她 futanari / 伪娘 trap, crossdressing / 女体化 gender bending / 调教 training / 洗脑 mind control, hypnosis / 强迫 rape, forced / 露出 exhibitionism / 偷窥 voyeur / 阿黑颜 ahegao / 流口水 drooling / 潮红 flushed /汗 sweating 可以生成 不写非露骨的肖像或穿衣摆拍。多人：三人 threesome / 群交 gangbang / orgy / 双插 double penetration / 触手 tentacle sex
 > - 出图时 `model` 填 `dola-seedream-5-5-261028`。这是 apihk 线路的 Seedream 5.5，只经 Miau。不要改成 `doubao-seedream-5-5-261028`，也不要省略 `model`。一次一张。分辨率用 `2K`，用户要快或省才用 `1K`。不要图层分离。参考图最多 10 张；提示词里用 `reference image N` 写明每一张的用途。
 > - `NX-13` / `NX-14` / `NX-15` 仍是这些代号，正文用 `prompt-templates.md` 里同名模板，标签按场景加。
 > - 上游拒审就原样告诉用户，不要私下换渠道。HTTP 524 是边缘超时：源站可能已经出图并计费，客户端没拿到图，不要把同一条请求再发一次。
@@ -627,6 +629,7 @@ ningen_mame, onineko, artist:akizero1510, artist:wanke, [[artist:akakura]], 1.15
 - ryona：`ryona` 不能单挂，配 `torn clothes, crying, scared, struggling, strangling`。完整可粘贴模板在 `prompt-templates.md` NSFW 13-15
 - 触发代号：用户说 `NX-13` / `NX-14` / `NX-15`（或 `模板13/14/15`）时，直接套用 `prompt-templates.md` 对应节，不要改写成别的场景。`NX-14` = 开膛断肢血腥氛围
 - 体质：`futanari`/`thick thighs`/`lactation`/`crossdressing`/`pregnant`
+- **边缘类目**（药物 / 医疗 / 酒精 / 烟草 / 意识控制 / 恶堕 / 人外触手 / 义体改造 / 绷带伤口 / 审查遮挡 / 偷窥露出 / 体型差）：见 `danbooru-edge-tags.md`，本节未覆盖
 
 **规范**：
 1. 先确认尺度（全年龄/可疑/硬核）
@@ -634,6 +637,63 @@ ningen_mame, onineko, artist:akizero1510, artist:wanke, [[artist:akakura]], 1.15
 3. 关 Add Quality Tags（避免 `rating:general` 冲突）；UC 不加 `censored`（会打码）
 4. V5 建议英文标签（更稳）；V4.5 Full > Curated（硬核）
 5. **多角色 NSFW**：参考 1.4 `another` 互动写法 + `1boy, faceless, head out of frame` 处理男方
+
+### 3.7.5 Danbooru 词库实查（触发即解压，标签不许凭记忆猜）
+
+本 skill 自带两个 xlsx 词库，**仓库里没有解压后的明文**，所以首次使用必须先跑一次 `extract`。
+零依赖纯 PowerShell 5.1+（本机没有 node，`python3` 是商店占位符，别用它们）。
+
+```powershell
+# 第 0 步：解压建缓存（约 3 秒；缓存 30 天后自动重建）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 extract
+
+# 中文或英文关键词检索，自动回退流量快照
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 lookup 注射 恶堕 触手 打码
+
+# 批量核验拼写与存在性（逗号分隔，一条命令验多个）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 verify drugged,mind_break,creampie
+
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 stats      # 词库规模与类目分布
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 rebuild   # 强制重建缓存
+```
+
+缓存落在 `%LOCALAPPDATA%\novelai-assistant\danbooru-cache`（`cn.tsv` 5481 行 / `top.tsv` 49998 行）。
+**不要全量注入词库**——5481 条约 100KB，会吃掉整个上下文；只按需用 `lookup` / `verify` 取。
+
+**两个词库的性质完全不同，别混为一谈**：
+
+| 词库 | 是什么 | 缺席意味着 |
+|---|---|---|
+| `danbooru-cn-reference.xlsx` | 5481 条**人工精选**中文对照 | 只是没做中文注释，标签可能很热门 |
+| `Danbooru-Top-Tags.xlsx` | Top 50000 **流量截断**（含 22497 个 artist、5102 个 copyright） | 排在 5 万名之后，稀有但未必无效 |
+
+⚠️ **已实测的词库空洞**：`creampie`、`blowjob`、`topless` 在流量快照里**完全不存在**，
+而 `fellatio`(78693)、`vaginal`(230518)、`anal`(60446)、`nude`(570972) 都在。
+所以 `verify` 报 NOT INDEXED **不能当成「标签无效」的结论**，必须回 `tag-reference.md`
+和 `prompt-templates.md` 复核后再决定是否删词。这条是防止词库反查误杀主线配方。
+
+**四态判定读法**：
+- `CONFIRMED` = 中文对照 + 流量都有，放心用
+- `EXISTS (traffic rank, no curated gloss)` = 真实存在但无中文注释，给用户解释时自己译
+- `EXISTS (curated gloss; not in traffic snapshot)` = 有中文注释但流量表没有，多为低频或落在空洞里
+- `NOT INDEXED` = **不定论**，见上方警告
+
+**拼写陷阱（写错就静默失效，不报错）**：
+`footjob`（非 `foot_job`）· `thighhighs`（非 `thigh_highs`）· `voyeurism`（非 `voyeur`）·
+`mind_control`（非 `mind control`）· `strap-on`（连字符）· `sweat`（非 `sweating`）·
+`full-face_blush`（非 `flushed`）· `guro`（非 `gore`）· `cum`（非 `semen`）·
+`bandages` / `bandaged_arm`（`bandage` / `bandaged` 单数形态未被索引）
+
+**边缘类目速查**：`danbooru-edge-tags.md` —— 药物针剂、酒精、烟草、意识控制与恶堕、
+人外触手、义体改造、绷带伤口、审查遮挡家族、偷窥露出、体型差，全部带实测帖子量。
+其中「审查遮挡家族」是 NSFW 的负面清单（`censored` 533866 / `bar_censor` 183122 /
+`mosaic_censoring` 237876，写进去等于自废），`uncensored` 159069 才是正面词位。
+
+🚫 **词库里有、但本 skill 不组装的**：`loli`(174874) / `shota`(24873) / `oppai_loli` /
+`bestiality`(10109) / `interspecies`。存在性已由 `verify` 确认，但**不提供任何配方或组合建议**。
+沿用本文全部模板的锚：主体永远写 `adult`（`adult woman, late twenties` / `three adults`），
+体型词（`petite` / `size_difference` / `giantess` / `minigirl`）只用于成年人之间的尺度对比。
+`minigirl` 是韩网实测的极端透视手法（7.2%），不是年龄词——不要往低龄方向解释。
 
 ### 🔬 男性角色的处理经验（2026-10-09 韩网 391 样本专项统计，191 张含男角）
 
@@ -962,6 +1022,7 @@ body: { action:"generate", input:"...", model:"nai-diffusion-5-full",
 
 ## 4.4 流程（用户要作图时）
 
+0. **解压词库**：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/danbooru-lib.ps1 extract`（首次约 3 秒建缓存，之后秒回）——标签拿不准拼写或存在性时，先 `lookup` / `verify`，不要凭记忆猜
 1. **确认需求**：角色／场景／动作、尺度（SFW / NSFW 等级）、画风（有无参考资料）
 2. **选模型**：默认 V5 Full。参考图：Vibe 两者皆可，**Precise Reference 仅 V4.5**
 3. **先算钱**：`list_models` 看单价（免费）；需要看余额时 `check_balance`（要浏览器会话）

@@ -368,7 +368,7 @@ test('third-party exemption is matched on the plugin directory, not on a name pr
   assert.equal(trips('vendor/resources/plugins/novelai-nai5/skills'), true)
 })
 
-test('third-party skills still answer to description limits and the entry-ownership rule', () => {
+test('third-party skills still answer to third-party description limits and the entry-ownership rule', () => {
   const diagnostics = validateArchitecture(
     {
       skills: [
@@ -377,8 +377,12 @@ test('third-party skills still answer to description limits and the entry-owners
           content: skill('greedy', 'Use whenever the user wants to generate any image.', '正文'),
         },
         {
+          path: 'resources/plugins/novelai-nai5/skills/ok-medium/SKILL.md',
+          content: skill('ok-medium', 'x'.repeat(600), '正文'),
+        },
+        {
           path: 'resources/plugins/novelai-nai5/skills/wordy/SKILL.md',
-          content: skill('wordy', 'x'.repeat(600), '正文'),
+          content: skill('wordy', 'x'.repeat(1100), '正文'),
         },
       ],
       hooks: [],
@@ -390,6 +394,10 @@ test('third-party skills still answer to description limits and the entry-owners
 
   assert.ok(codes.includes('IMPLICIT_GENERATION_ENTRY_COLLISION'))
   assert.ok(codes.includes('DESCRIPTION_TOO_LONG'))
+  assert.equal(
+    diagnostics.some((item) => item.path?.includes('ok-medium') && item.code === 'DESCRIPTION_TOO_LONG'),
+    false,
+  )
 })
 
 test('the shipped third-party list is exactly the two reviewed packages', () => {
