@@ -99,9 +99,9 @@ const cardInputSchema = z.object({
     + '"wan3-prime" = 万相 3.0 Prime: IDENTICAL to "wan3" in every capability and input field; the only '
     + 'differences are the upstream model name and the price (≈1.33× wan3). Same modes, materials, '
     + 'durations, resolutions, document slot and restrictions — treat it exactly like "wan3". '
-    + '"happywan-preview" = 万相 261205（HappyWan，灰测中）: 2–45s or smart duration (-1), 50/10/10 materials, '
+    + '"happywan" = 万相 HappyWan: 2–45s or smart duration (-1), 50/10/10 materials, '
     + '480P/720P/1080P, adds 21:9 (default "adaptive"), NO documentOrLink / seed / webSearch / edit / extend, '
-    + 'billed per second (¥0.3/0.6/1.2); pick when the user asks for HappyWan / 万相 261205 / 灰测万相. '
+    + 'billed per second (¥0.3/0.6/1.2). "happywan-prime" = faster tier, identical capabilities, 1.5× price (¥0.45/0.9/1.8/s). '
     + '"kling4" = 可灵 4.0: 3–30s (NO smart duration), 720p/1080p/2k/4k, modes text2video / first_frame / '
     + 'first_last_frame ONLY (no reference images/videos, no multimodal_ref), no seed, no web search, '
     + 'billed per second (¥, ×1/1.5/1.8/3 by resolution). "kling4-omni" = 可灵 4.0 Omni: same, plus mode '
@@ -110,14 +110,14 @@ const cardInputSchema = z.object({
     + 'references. For reference images/videos use "kling4-omni".',
   ),
   resolution: zResolution().optional().describe(
-    'Default 720p. 1080p requires model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3" / "wan3-prime" / "happywan-preview", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
+    'Default 720p. 1080p requires model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3" / "wan3-prime" / "happywan", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
     + '(480p is NOT kling). "4k" cards can be filled in but are NEVER started by you: 4K is far more expensive, so '
     + 'autoStart / video_workbench_start HOLD them (skipped, code UHD_CONFIRM_REQUIRED) until the USER clicks 「生成」 '
     + 'on the card and confirms twice in a dialog — you cannot confirm for them. Tell the user instead of retrying.',
   ),
   ratio: zRatio().optional().describe(
-    'Aspect ratio. Default 16:9 (wan3/happywan-preview default "adaptive"). "21:9" is Seedance/kling/"happywan-preview"; "4:3"/"3:4" are not kling; '
-    + '"adaptive" is wan3/happywan-preview/kling (kling: follows the first frame). '
+    'Aspect ratio. Default 16:9 (wan3/happywan default "adaptive"). "21:9" is Seedance/kling/"happywan"; "4:3"/"3:4" are not kling; '
+    + '"adaptive" is wan3/happywan/kling (kling: follows the first frame). '
     + 'Ignored for edit_video / extend_video on "2.5" / "2.5-flash" (forced adaptive).',
   ),
   // 刻意用**朴素整数区间**而不是 union([literal(-1), int().min(4)])。
@@ -130,7 +130,7 @@ const cardInputSchema = z.object({
   // 代价是 0–3 这段在 schema 层放行了，由 validateSeedanceRequest 拦（它本来就要按
   // 模型分档校验 4–15 / 4–30 / 2–45，schema 这层从来就管不全）。
   duration: z.number().int().min(-1).max(45).optional().describe(
-    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash" (cn- / dreamina- names follow their namesakes), 2-30 for wan3/wan3-prime, 2-45 for "happywan-preview", 3-30 for kling — or -1 = smart duration (model decides; '
+    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash" (cn- / dreamina- names follow their namesakes), 2-30 for wan3/wan3-prime, 2-45 for "happywan", 3-30 for kling — or -1 = smart duration (model decides; '
     + 'NOT accepted by kling). '
     + 'Default 5. (0-3 are not valid; they are rejected downstream with a model-aware message.) '
     + 'FORCED to -1 on mode edit_video: upstream taskMode="edit" accepts smart duration only, so the '
@@ -138,7 +138,7 @@ const cardInputSchema = z.object({
     + 'length follows the video being edited. extend_video is NOT affected; its seconds are real.',
   ),
   generateAudio: z.boolean().optional().describe('Generate soundtrack. Default true.'),
-  webSearch: z.boolean().optional().describe('Enable web search for the render. Default true. Seedance only (ignored by wan3 / happywan-preview / kling / dreamina-seedance-*).'),
+  webSearch: z.boolean().optional().describe('Enable web search for the render. Default true. Seedance only (ignored by wan3 / happywan / kling / dreamina-seedance-*).'),
   outputFormat: z.enum(['mp4', 'mov']).optional().describe(
     'Output container, "dreamina-seedance-2-5" ONLY: "mp4" (default) or "mov" (for post-production; some players cannot open it). Ignored by every other model and by 样片 cards.',
   ),
@@ -148,7 +148,7 @@ const cardInputSchema = z.object({
     + 'the 1080p final (valid 7 days, reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
   ),
   referenceImages: z.array(z.string()).max(50).optional().describe(
-    'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan-preview"): local path / https URL / asset://assetId (portrait library) / data: URL. '
+    'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL. '
     + 'LOOK BEFORE YOU WRITE: view_image ONE representative reference first and write the prompt from what '
     + 'you actually see (subject, framing, palette, wardrobe) — a prompt inferred from the filename '
     + 'contradicts the picture, and the model follows the picture. This does NOT conflict with the rule '
@@ -590,7 +590,7 @@ const irCardSchema = z.looseObject({
   webSearch: z.boolean().optional(),
   draft: z.boolean().optional(),
   outputFormat: z.enum(['mp4', 'mov']).optional(),
-  // 上限取全模型最宽（happywan-preview 的 50/10/10）；按模型收窄由渲染端 canStart 与主进程
+  // 上限取全模型最宽（happywan 的 50/10/10）；按模型收窄由渲染端 canStart 与主进程
   // validateSeedanceRequest 负责 —— schema 写死 9/3/3 会让高上限模型的卡片直接被拒。
   referenceImages: z.array(irMaterialSchema).max(50).optional(),
   referenceVideos: z.array(irMaterialSchema).max(10).optional(),

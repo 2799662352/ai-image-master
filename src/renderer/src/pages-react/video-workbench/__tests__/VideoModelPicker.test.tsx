@@ -107,7 +107,7 @@ describe('面板结构', () => {
       ['volcengine', '火山方舟', '5'],
       ['roneyun-cn', 'Roneyun-cn', '4'],
       ['apihk', 'apihk', '5'],
-      ['wan', '阿里万相', '3'],
+      ['wan', '阿里万相', '4'],
       ['kling', '可灵', '2'],
     ])
   })
@@ -210,29 +210,31 @@ describe('切换渠道', () => {
     act(() => {
       vi.advanceTimersByTime(20)
     })
-    expect(rows(panel)).toEqual(['wan3', 'wan3-prime', 'happywan-preview'])
+    expect(rows(panel)).toEqual(['wan3', 'wan3-prime', 'happywan', 'happywan-prime'])
   })
 
-  it('happywan-preview 灰测徽标与虚线标识且可直接点击选中', () => {
+  it('happywan 与 happywan-prime 正式版无灰测徽标与虚线标识且可直接点击选中', () => {
     const { onSelect } = setup({ value: 'wan3' })
     const panel = openPanel()
-    const opt = row(panel, 'happywan-preview')
-    expect(opt.dataset.grayTest).toBe('true')
-    expect(opt.classList.contains('is-gray-test')).toBe(true)
-    expect(opt.querySelector('.vw-mp-opt__name')?.textContent).toBe('万相 261205（HappyWan）')
-    expect(opt.querySelector('.vw-mp-gray-badge')?.textContent).toBe('灰测')
+    const opt = row(panel, 'happywan')
+    expect(opt.dataset.grayTest).toBeUndefined()
+    expect(opt.classList.contains('is-gray-test')).toBe(false)
+    expect(opt.querySelector('.vw-mp-opt__name')?.textContent).toBe('万相 HappyWan')
+    expect(opt.querySelector('.vw-mp-gray-badge')).toBeNull()
+    const primeOpt = row(panel, 'happywan-prime')
+    expect(primeOpt.dataset.grayTest).toBeUndefined()
+    expect(primeOpt.querySelector('.vw-mp-opt__name')?.textContent).toBe('万相 HappyWan Prime')
     expect(row(panel, 'wan3').dataset.grayTest).toBeUndefined()
-    // 灰测项可点击测试
     fireEvent.click(opt)
-    expect(onSelect).toHaveBeenCalledWith('happywan-preview')
+    expect(onSelect).toHaveBeenCalledWith('happywan')
   })
 
-  it('当前选中 happywan-preview 时触发按钮也展示灰测徽标与标记', () => {
-    setup({ value: 'happywan-preview' })
+  it('当前选中 happywan 时触发按钮不展示灰测徽标与标记', () => {
+    setup({ value: 'happywan' })
     const btn = trigger()
-    expect(btn.dataset.grayTest).toBe('true')
-    expect(btn.classList.contains('is-gray-test')).toBe(true)
-    expect(btn.querySelector('.vw-mp-gray-badge')?.textContent).toBe('灰测')
+    expect(btn.dataset.grayTest).toBeUndefined()
+    expect(btn.classList.contains('is-gray-test')).toBe(false)
+    expect(btn.querySelector('.vw-mp-gray-badge')).toBeNull()
   })
 
   it('没等到延迟就划走:不切;划进右栏同样取消', () => {

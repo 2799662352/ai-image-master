@@ -509,14 +509,11 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 语法问答 —— 这些确实需要底座,不必等用户点名。但**纯文本任务不载**(见上面 STEP -1),
 只问参数价格报错的也不载。
 
-> **底座三个同级,但按 model 只载一个。** \`sd2-pe\`、\`sd25-pe\` 与 \`wan3-cinematic-30s\`
-> 在路由表里平起平坐,「同级」说的是地位,不是要同时塞进上下文 —— 每个视频任务都
-> 全量读一遍是纯浪费。
->
-> - model 是 \`2.5\`(**默认**,模型未知时也按它)、\`2.5-flash\`、\`cn-seedance-2.5\`、\`dreamina-seedance-2-5(-flash)\` → 载 \`sd25-pe\`
-> - model 明确是 2.0 家族(\`2.0\` / \`2.0-fast\` / \`2.0-mini\` 及其 \`cn-seedance-2.0*\` / \`dreamina-seedance-2-0*\`)→ 载 \`sd2-pe\`
-> - model 是 \`wan3\` / \`wan3-prime\` / \`happywan-preview\`(万相;后者灰测:2–45s/-1、50/10/10、支持 \`21:9\`、无文档槽)→ 载 \`wan3-cinematic-30s\`
-> - model 是 \`kling4\` / \`kling4-omni\`(可灵 4.0)→ **无专属底座,三个都不载**:直接写自然语言提示词,
+> **底座同级,按 model 只载一个**(全读是浪费):
+> - \`2.5\`(**默认**,未知时按它)/ \`2.5-flash\` / \`cn-seedance-2.5\` / \`dreamina-seedance-2-5(-flash)\` → \`sd25-pe\`
+> - 2.0 家族(\`2.0\` / \`2.0-fast\` / \`2.0-mini\` 及其 \`cn-seedance-2.0*\` / \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`
+> - \`wan3\` / \`wan3-prime\`(万相 3.0)与 \`happywan\` / \`happywan-prime\`(2–45s/-1、50/10/10、\`21:9\`、无文档槽)→ \`wan3-cinematic-30s\`(HappyWan 优先走其引出的 HappyWan 专属提示词技能)
+> - \`kling4\` / \`kling4-omni\`(可灵 4.0)→ **无专属底座,都不载**:直接写自然语言提示词,
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
@@ -593,7 +590,7 @@ cinematic-prompt-format。路径 B 条件优先于生成/编辑/延长/组合等
 **Default mode = 全能参考 (omni-reference)** — use it unless told otherwise.
 Caps 按 model:**2.5** = 图 30 / 视频 10 / 音频 10(合计 50),视频、音频各自合计 ≤30s;
 **2.5-flash** = 图 10 / 视频 5 / 音频 5(只有 480p / 720p,没有样片);
-**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan-preview**(灰测) = 50/10/10;
+**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan/prime** = 50/10/10;
 **kling4** = 只有文生 / 首帧 / 首尾帧(图 ≤2,**没有**参考图 / 参考视频 / 音频),要参考素材就换
 **kling4-omni** = 图 10 / 视频 5(合计 ≤15,视频合计 ≤30s)/ 音频 0。
 超了会在提交前被拦下并报出该模型的上限,不用自己数。Only switch to strict
@@ -1803,7 +1800,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 负责** —— 本 skill 不重复它们,只在该交接的地方点名。
 
 > **底座按卡片的 \`model\` 选一个**(入口已经定过,这里只是提醒):\`2.5\` / \`2.5-flash\` / \`cn-seedance-2.5\` / \`dreamina-seedance-2-5(-flash)\` → sd25-pe;
-> 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\` / \`wan3-prime\` / \`happywan-preview\`(万相,后者灰测)→ wan3-cinematic-30s;\`kling4\` / \`kling4-omni\`
+> 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\` / \`wan3-prime\`(万相 3.0)→ wan3-cinematic-30s;\`happywan\` / \`happywan-prime\`(HappyWan)→ \`feis-happywan-prompt\`;\`kling4\` / \`kling4-omni\`
 > (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
 > **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 \`dreamina-seedance-2-5\` 有样片(两个钱包都行,成片 720P / 1080P、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
@@ -1905,7 +1902,7 @@ digraph when_to_use {
 ## 一张卡 = 一次生成 = 一个连续节拍
 
 **一张卡是一次上游调用,出一段几秒到几十秒的片子。** 具体区间**按 model 来**,别写死:
-2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 \`cn-seedance-*\`、apihk 的 \`dreamina-seedance-*\` 跟同名模型)、万相 3.0 是 2–30s、\`happywan-preview\`(万相灰测)是 2–45s(万相均支持 \`-1\` 智能时长,由模型自己
+2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 \`cn-seedance-*\`、apihk 的 \`dreamina-seedance-*\` 跟同名模型)、万相 3.0 是 2–30s、\`happywan\` / \`happywan-prime\` 是 2–45s(万相均支持 \`-1\` 智能时长,由模型自己
 定长度)、可灵 3–30s(**没有智能时长**,\`-1\` 会被拒)。拿不准就读能力表,别按记忆填 —— 填超了要等一次网络往返才被上游拒。
 
 这一段里可以只有一个镜头,也可以是一小段镜头流程 —— 那正是 \`sd2-pe\` 路径 B 的
@@ -2116,7 +2113,7 @@ handoff 表这类导演级制片包时,走 create-storyboard 出包再回到「�
 | \`prev_transition\` / \`next_transition\` | 不映射 | 转场属后期剪辑,不是单镜输入 |
 
 Shot Card 里没有、需要你决定的:\`model\`(默认 \`2.0\`)、\`resolution\`(默认 \`720p\`)、
-\`ratio\`(默认 \`16:9\`;**万相默认 \`adaptive\`**,\`wan3\`/\`wan3-prime\` 不支持 \`21:9\`,\`happywan-preview\` 灰测支持 \`21:9\` 且素材上限 50 图 / 10 视频 / 10 音频、无 \`documentOrLink\` / seed / 联网)、
+\`ratio\`(默认 \`16:9\`;**万相默认 \`adaptive\`**,\`wan3\`/\`wan3-prime\` 不支持 \`21:9\`,\`happywan\`/\`happywan-prime\` 支持 \`21:9\` 且素材上限 50 图 / 10 视频 / 10 音频、无 \`documentOrLink\` / seed / 联网)、
 \`mode\`(默认全能参考)、\`generateAudio\`(默认开)。
 
 > **可灵(\`kling4\` / \`kling4-omni\`)卡片**:比例默认 \`16:9\`(也能 \`adaptive\`,跟随首帧);分辨率

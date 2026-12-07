@@ -12,7 +12,7 @@ metadata:
 
 <!-- skill-budget: standard -->
 
-万相 3.0 的提示词底座（覆盖 `wan3` / `wan3-prime` 及灰测 `happywan-preview`；后者支持 2–45 秒、21:9 与 50/10/10 素材，仍沿用本底座）—— 与 Seedance 的 sd2-pe / sd25-pe 平级（按 model 三选一），
+万相 3.0 的提示词底座（覆盖 `wan3` / `wan3-prime`；HappyWan 正式版 `happywan` / `happywan-prime` 优先载专属底座 `feis-happywan-prompt`）—— 与 Seedance 的 sd2-pe / sd25-pe 平级（按 model 选一），
 **同一任务只载一个**。
 
 两个专项叶子按题材加载，不要预载：

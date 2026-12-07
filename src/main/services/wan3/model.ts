@@ -20,22 +20,26 @@ export const WAN3_UPSTREAM_MODEL_ID = 'wan3.0-video'
  */
 export const WAN3_PRIME_UPSTREAM_MODEL_ID = 'wan3.0-video-prime'
 
-/** 万相 261205 邀测模型（灰测中）的上游 slug。 */
-export const HAPPYWAN_UPSTREAM_MODEL_ID = 'happywan-preview'
+/** 万相 HappyWan 正式版的上游 slug。 */
+export const HAPPYWAN_UPSTREAM_MODEL_ID = 'happywan'
+
+/** 万相 HappyWan 高速版（Prime）的上游 slug。 */
+export const HAPPYWAN_PRIME_UPSTREAM_MODEL_ID = 'happywan-prime'
 
 /**
  * 别名 → 上游 slug。
  *
- * 三个万相档位共用整条链路（同一个组包器、同一个响应解析、同一枚 Key），**唯一的
+ * 四个万相档位共用整条链路（同一个组包器、同一个响应解析、同一枚 Key），**唯一的
  * 分叉就是这个 slug 与能力表规格**。收在一处而不是在 request.ts 里写 `alias === 'wan3-prime'
- * ? … : …`：那种三元一旦被复制到第二个地方，加第三档时必然漏掉其中一处，而漏掉的
+ * ? … : …`：那种三元一旦被复制到第二个地方，加新档时必然漏掉其中一处，而漏掉的
  * 后果是「界面选了 prime、实际扣的是标准档」—— 上游照常 200，没有任何报错。
  */
-export type Wan3Alias = 'wan3' | 'wan3-prime' | 'happywan-preview'
+export type Wan3Alias = 'wan3' | 'wan3-prime' | 'happywan' | 'happywan-prime'
 
 export function wan3UpstreamModelId(alias: Wan3Alias): string {
   if (alias === 'wan3-prime') return WAN3_PRIME_UPSTREAM_MODEL_ID
-  if (alias === 'happywan-preview') return HAPPYWAN_UPSTREAM_MODEL_ID
+  if (alias === 'happywan') return HAPPYWAN_UPSTREAM_MODEL_ID
+  if (alias === 'happywan-prime') return HAPPYWAN_PRIME_UPSTREAM_MODEL_ID
   return WAN3_UPSTREAM_MODEL_ID
 }
 
@@ -48,6 +52,6 @@ export function wan3UpstreamModelId(alias: Wan3Alias): string {
  * 抛出来则会变成一张带原因的失败卡片。
  */
 export function asWan3Alias(model: string | undefined): Wan3Alias {
-  if (model === 'wan3' || model === 'wan3-prime' || model === 'happywan-preview') return model
+  if (model === 'wan3' || model === 'wan3-prime' || model === 'happywan' || model === 'happywan-prime') return model
   throw new Error(`万相组包器收到了非万相模型：${String(model)}`)
 }

@@ -40,7 +40,7 @@ describe('groupModelsByChannel', () => {
         'dreamina-seedance-2-5',
         'dreamina-seedance-2-5-flash',
       ],
-      ['wan3', 'wan3-prime', 'happywan-preview'],
+      ['wan3', 'wan3-prime', 'happywan', 'happywan-prime'],
       ['kling4', 'kling4-omni'],
     ])
   })
