@@ -79,7 +79,7 @@
     {
       "name": "novelai-assistant",
       "description": "NovelAI 提示词专家(第三方 novelai-assistant,MIT):V5 动漫提示词,另含虚拟AI真人照片级成人图(apihk dola-seedream-5-5-261028)与 aitag.win 咒语检索/作者批量反解/高频Tag聚合/原图下载脚本。",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "source": "./novelai-assistant",
       "author": {
         "name": "歌靡Abyss",

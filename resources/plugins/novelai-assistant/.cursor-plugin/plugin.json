@@ -2,7 +2,7 @@
   "name": "novelai-assistant",
   "displayName": "NovelAI 提示词助手",
   "description": "NovelAI V5 通用提示词专家,附 Danbooru 标签表、画师串与 aitag.win 咒语检索反解脚本(第三方,MIT)。虚拟AI真人照片级成人图走 apihk 的 dola-seedream-5-5-261028。",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "author": {
     "name": "歌靡Abyss",
     "url": "https://github.com/2332239652"

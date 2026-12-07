@@ -25,6 +25,9 @@ import path from 'node:path'
 export const DEFAULT_OPTIONS = Object.freeze({
   maxHookInjectionChars: 2000,
   maxDescriptionChars: 480,
+  // 第三方原样上架插件（THIRD_PARTY_PLUGINS）允许到上游规范上限 1024 字符，
+  // 避免每次同步上游版本都要手动删改其 frontmatter；自家技能仍严格保持 480。
+  maxThirdPartyDescriptionChars: 1024,
   maxSkillBodyChars: 20000,
 })
 
@@ -352,10 +355,13 @@ export function validateArchitecture(snapshot, options = {}) {
   for (const name of [...knownNames].sort()) {
     const canonical = canonicalOf(name)
     const description = canonical.description ?? ''
-    if (description.length > opts.maxDescriptionChars) {
+    const maxDesc = isThirdParty(canonical)
+      ? opts.maxThirdPartyDescriptionChars
+      : opts.maxDescriptionChars
+    if (description.length > maxDesc) {
       report(
         'DESCRIPTION_TOO_LONG',
-        `${canonical.path}: description is ${description.length} chars (max ${opts.maxDescriptionChars})`,
+        `${canonical.path}: description is ${description.length} chars (max ${maxDesc})`,
         canonical.path,
       )
     }

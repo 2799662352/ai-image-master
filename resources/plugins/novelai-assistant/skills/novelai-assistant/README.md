@@ -22,6 +22,8 @@
 - 🫥 **透明背景** - V5 原生 alpha 立绘配方与崩坏排查
 - 🎭 **评分与 NSFW 标签** - rating:general / sensitive / questionable / explicit 完整体系
 - 🧩 **Danbooru 标签数据库** - 内置 Top Tags、Tag Aliases、中英对照、全角色表四个查询表
+- 🔍 **词库本地实查** - 零依赖 PowerShell 脚本一键解压 xlsx，中文关键词反查标签、批量验拼写，杜绝凭记忆编造不存在的 tag
+- 💊 **边缘类目速查** - 药物 / 酒精 / 意识控制 / 人外 / 义体 / 遮挡等非主线类目，含实测帖子量与「词库空洞」警示
 - 📋 **场景化模板库** - 通用场景模板、NSFW 模板、职业/服装/民族服饰模板、419+ 画师混合串
 - 🔬 **大样本语料反读** - 935 张韩网 V5 作品集二进制解析（391 张完整参数），提炼负强调配置、UC 长模板、参数联动等实战规律
 - 🚦 **API 并发保护** - 内置 429 封禁风险警告，指导 AI 逐张排队生成
@@ -61,6 +63,8 @@ git clone https://github.com/2332239652/novelai-assistant.git
 | `Danbooru-Top-Tags.xlsx` | 高频标签数据库 |
 | `Danbooru-Tag-Aliases.xlsx` | 标签别名数据库 |
 | `danbooru-cn-reference.xlsx` | 5481 条中英标签对照 |
+| `danbooru-edge-tags.md` | 边缘类目 tag 速查（药物针剂 / 酒精 / 烟草 / 意识控制与恶堕 / 人外触手 / 义体改造 / 绷带伤口 / 审查遮挡 / 偷窥露出 / 体型差），全部带实测帖子量与拼写陷阱表 |
+| `scripts/danbooru-lib.ps1` | Danbooru 词库解压与实查 CLI（零依赖 PowerShell）：`extract` 建缓存、`lookup` 中英文检索、`verify` 批量核验拼写与存在性 |
 
 ## 🤖 与 MCP Server 搭配使用
 
