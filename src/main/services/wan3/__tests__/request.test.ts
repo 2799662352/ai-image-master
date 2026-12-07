@@ -224,10 +224,12 @@ describe('buildWan3CreateBody', () => {
     expect(body.metadata.media).toEqual([{ type: 'first_frame', url: IMG }])
   })
 
-  it('智能时长 -1 一路带到底(顶层与 parameters 都要有)', () => {
-    const body = buildWan3CreateBody({ model: 'wan3', prompt: '猫', mode: 'text2video', duration: -1 }, {})
-    expect(body.seconds).toBe('-1')
-    expect(body.metadata.parameters.duration).toBe(-1)
+  it('智能时长 -1 仅走 metadata.parameters.duration，不在顶层发 seconds:"-1"', () => {
+    for (const model of ['wan3', 'happywan', 'happywan-prime'] as const) {
+      const body = buildWan3CreateBody({ model, prompt: '猫', mode: 'text2video', duration: -1 }, {})
+      expect(Object.hasOwn(body, 'seconds')).toBe(false)
+      expect(body.metadata.parameters.duration).toBe(-1)
+    }
   })
 
   it('没给的参数字段完全不出现,不填默认值蒙混', () => {
