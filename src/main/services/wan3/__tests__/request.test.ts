@@ -324,11 +324,11 @@ describe('万相档位 → 上游 slug', () => {
     expect(capabilitiesFor('wan3-prime')).toEqual(capabilitiesFor('wan3'))
   })
 
-  it('happywan-preview 发 happywan-preview slug:支持 45s、21:9、50 图,不发 prompt_extend/seed,拒文档槽', () => {
+  it('happywan 发 happywan slug:支持 45s、21:9、50 图,不发 prompt_extend/seed,拒文档槽', () => {
     const imgs = Array.from({ length: 50 }, (_, i) => `https://x/${i}.png`)
     const body = buildWan3CreateBody(
       {
-        model: 'happywan-preview',
+        model: 'happywan',
         prompt: '城市霓虹雨夜',
         mode: 'multimodal_ref',
         resolution: '1080p',
@@ -338,7 +338,7 @@ describe('万相档位 → 上游 slug', () => {
       },
       { imageUrls: imgs },
     )
-    expect(body.model).toBe('happywan-preview')
+    expect(body.model).toBe('happywan')
     expect(body.metadata.parameters).toEqual({
       resolution: '1080P',
       ratio: '21:9',
@@ -352,12 +352,12 @@ describe('万相档位 → 上游 slug', () => {
 
     // 46s 被拒、documentOrLink 被拒、wan3 仍保持 30s / 无 21:9
     expect(() =>
-      buildWan3CreateBody({ model: 'happywan-preview', prompt: 'x', mode: 'text2video', duration: 46 }, {}),
+      buildWan3CreateBody({ model: 'happywan', prompt: 'x', mode: 'text2video', duration: 46 }, {}),
     ).toThrow(/2–45/)
     expect(() =>
       buildWan3CreateBody(
         {
-          model: 'happywan-preview',
+          model: 'happywan',
           prompt: 'x',
           mode: 'text2video',
           documentOrLink: { type: 'file', url: 'https://x/a.pdf', displayName: 'a.pdf' },

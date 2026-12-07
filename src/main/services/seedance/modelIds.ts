@@ -44,7 +44,7 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash',
   wan3: WAN3_UPSTREAM_MODEL_ID,
   'wan3-prime': WAN3_PRIME_UPSTREAM_MODEL_ID,
-  'happywan-preview': HAPPYWAN_UPSTREAM_MODEL_ID,
+  happywan: HAPPYWAN_UPSTREAM_MODEL_ID,
   kling4: KLING_4_UPSTREAM_MODEL_ID,
   'kling4-omni': KLING_4_OMNI_UPSTREAM_MODEL_ID,
   depth: DEPTH_UPSTREAM_MODEL_ID_BASE,

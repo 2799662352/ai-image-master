@@ -55,7 +55,7 @@ qa_completed / generation_attempts`):有专属素材夹(见「角色片 / 多镜
 >
 > - model 是 `2.5`(**默认**,模型未知时也按它)、`2.5-flash`、`cn-seedance-2.5`、`dreamina-seedance-2-5(-flash)` → 载 `sd25-pe`
 > - model 明确是 2.0 家族(`2.0` / `2.0-fast` / `2.0-mini` 及其 `cn-seedance-2.0*` / `dreamina-seedance-2-0*`)→ 载 `sd2-pe`
-> - model 是 `wan3` / `wan3-prime` / `happywan-preview`(万相;后者灰测:2–45s/-1、50/10/10、支持 `21:9`、无文档槽)→ 载 `wan3-cinematic-30s`
+> - model 是 `wan3` / `wan3-prime` / `happywan`(万相;后者:2–45s/-1、50/10/10、支持 `21:9`、无文档槽)→ 载 `wan3-cinematic-30s`
 > - model 是 `kling4` / `kling4-omni`(可灵 4.0)→ **无专属底座,三个都不载**:直接写自然语言提示词,
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
@@ -133,7 +133,7 @@ cinematic-prompt-format。路径 B 条件优先于生成/编辑/延长/组合等
 **Default mode = 全能参考 (omni-reference)** — use it unless told otherwise.
 Caps 按 model:**2.5** = 图 30 / 视频 10 / 音频 10(合计 50),视频、音频各自合计 ≤30s;
 **2.5-flash** = 图 10 / 视频 5 / 音频 5(只有 480p / 720p,没有样片);
-**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan-preview**(灰测) = 50/10/10;
+**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan** = 50/10/10;
 **kling4** = 只有文生 / 首帧 / 首尾帧(图 ≤2,**没有**参考图 / 参考视频 / 音频),要参考素材就换
 **kling4-omni** = 图 10 / 视频 5(合计 ≤15,视频合计 ≤30s)/ 音频 0。
 超了会在提交前被拦下并报出该模型的上限,不用自己数。Only switch to strict

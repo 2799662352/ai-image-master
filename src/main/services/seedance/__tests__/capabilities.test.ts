@@ -79,7 +79,7 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'dreamina-seedance-2-0-mini',
       'dreamina-seedance-2-5',
       'dreamina-seedance-2-5-flash',
-      'happywan-preview',
+      'happywan',
       'kling4',
       'kling4-omni',
       'wan3',
@@ -87,10 +87,10 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
     ])
   })
 
-  it('happywan-preview 灰测能力:归阿里万相,2–45s/-1,21:9+adaptive,50/10/10,无文档槽/seed', () => {
-    const caps = capabilitiesFor('happywan-preview')
+  it('happywan 正式版能力:归阿里万相,无灰测标记,2–45s/-1,21:9+adaptive,50/10/10,无文档槽/seed', () => {
+    const caps = capabilitiesFor('happywan')
     expect(caps.channel).toBe('wan')
-    expect(caps.grayTest).toBe(true)
+    expect(caps.grayTest).toBeUndefined()
     expect(caps.duration).toEqual({ min: 2, max: 45 })
     expect(caps.smartDuration).toBe(true)
     expect(caps.ratios).toContain('adaptive')

@@ -68,8 +68,8 @@ export type VideoModelAlias =
   | 'dreamina-seedance-2-5-flash'
   | 'wan3'
   | 'wan3-prime'
-  // 阿里万相 261205 邀测模型（灰测中），经 Miau 网关走 DashScope video-synthesis。
-  | 'happywan-preview'
+  // 阿里万相 HappyWan 正式版，经 Miau 网关走 DashScope video-synthesis。
+  | 'happywan'
   | 'kling4'
   | 'kling4-omni'
   | 'depth'
@@ -321,7 +321,7 @@ export function coerceVideoOutputFormat(raw: unknown): VideoOutputFormat | undef
  */
 const WAN3_RATIOS: readonly string[] = ['adaptive', '16:9', '9:16', '4:3', '3:4', '1:1'] as const
 
-/** 万相 261205（happywan-preview）在万相 3.0 基础上新增 `21:9` 画幅。 */
+/** 万相 HappyWan 在万相 3.0 基础上新增 `21:9` 画幅。 */
 const HAPPYWAN_RATIOS: readonly string[] = [...WAN3_RATIOS, '21:9'] as const
 
 /** 万相 3.0：只开四种，理由见下面 `wan3` 那行的注释。 */
@@ -881,20 +881,19 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     multiShot: false,
   },
   /**
-   * 阿里万相 261205 邀测模型（`happywan-preview`，灰测中），经 Miau 网关打 DashScope。
+   * 阿里万相 HappyWan 正式版（`happywan`），经 Miau 网关打 DashScope。
    *
-   * 相对 wan3 的差异（对齐 new-api #225 与 sora-ui #351）：
+   * 相对 wan3 的差异（对齐 new-api #226 与 sora-ui #352）：
    * - 时长放宽到 2–45 秒整数或 -1（智能时长）；
    * - 画幅增加 21:9；
    * - 多模态上限放宽到 50 图 / 10 视频 / 10 音频（合计 70）；
    * - 不支持 documentOrLink、seed、prompt_extend，仍不走人像库（只收公网 URL）。
    */
-  'happywan-preview': {
+  happywan: {
     provider: 'miau',
     channel: 'wan',
     assetRefs: 'none',
     draft: false,
-    grayTest: true,
     ratios: HAPPYWAN_RATIOS,
     seedMax: 0,
     modes: WAN3_MODES,

@@ -36,7 +36,7 @@ export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
   'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash · apihk',
   wan3: '万相 3.0',
   'wan3-prime': '万相 3.0 Prime',
-  'happywan-preview': '万相 261205（HappyWan）',
+  happywan: '万相 HappyWan',
   // 可灵走腾讯云 VOD,经 Miau 网关(渠道类型 76):4.0 文生 / 首帧 / 首尾帧,Omni 多参考图 + 参考视频。
   kling4: '可灵 4.0',
   'kling4-omni': '可灵 4.0 Omni',

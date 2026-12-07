@@ -180,8 +180,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       '26e7f11c883575918e68d314d59c0d8aff5ab434f5b2fdb15b2bda59e4b52d8e',
       // apihk draft (dreamina-seedance-2-5 sample → 1080p formal) opened (2026-12-02).
       '220ef8ceff10e01dfb4e5728e5f5e8f1ef6a7dc0450cf6010d3e044c9d7f5f29',
-      // happywan-preview (万相 261205 灰测) added (2026-12-07) — current.
+      // happywan-preview (万相 261205 灰测) added (2026-12-07).
       'd97fff9898cbc92473b377cee7ab5e6eba15b67f5ba8cee55ac88b3cee50c017',
+      // happywan GA (万相 HappyWan 正式版) switched (2026-12-08) — current.
+      '57c0d3857e1e39a4c9d19da2d84d9673bbb98ec355d9dabdc5a0a3f4182b2276',
     ]),
   ],
 ])

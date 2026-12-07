@@ -123,7 +123,7 @@ describe('registerVideoWorkbenchTools / schemas', () => {
       }).success,
     ).toBe(true)
     expect(schema.safeParse({ tasks: [] }).success).toBe(false)
-    // schema 放到全模型最宽的 2-45（happywan-preview 需要）；按模型收窄由渲染端 canStart 与
+    // schema 放到全模型最宽的 2-45（happywan 需要）；按模型收窄由渲染端 canStart 与
     // 主进程 validateSeedanceRequest 做，所以 45 在这一层合法、46 才越界。
     expect(schema.safeParse({ tasks: [{ duration: 30 }] }).success).toBe(true)
     expect(schema.safeParse({ tasks: [{ duration: 45 }] }).success).toBe(true)
@@ -260,7 +260,7 @@ describe('registerVideoWorkbenchTools / schemas', () => {
     }
     expect(schema.safeParse({ ir }).success).toBe(true)
 
-    // 并集之外仍然要拒 —— 放宽不等于不设防（happywan-preview 将并集放宽到 50 图与 45 秒）。
+    // 并集之外仍然要拒 —— 放宽不等于不设防（happywan 将并集放宽到 50 图与 45 秒）。
     const tooMany = {
       ...ir,
       boards: [
@@ -269,7 +269,7 @@ describe('registerVideoWorkbenchTools / schemas', () => {
           cards: [
             {
               ...card25,
-              model: 'happywan-preview',
+              model: 'happywan',
               referenceImages: Array.from({ length: 51 }, (_, i) => ({
                 name: `i${i}`,
                 src: `wbref://c1/referenceImages/${i}`,
@@ -286,7 +286,7 @@ describe('registerVideoWorkbenchTools / schemas', () => {
     expect(schema.safeParse({ ir: unknownModel }).success).toBe(false)
   })
 
-  it('add_tasks schema:2.5 与 happywan-preview 的并集上限(50/10/10 与 45 秒)能过,超出被拒', () => {
+  it('add_tasks schema:2.5 与 happywan 的并集上限(50/10/10 与 45 秒)能过,超出被拒', () => {
     const { tools, server, router } = capture()
     registerVideoWorkbenchTools(server, router)
     const schema = toolByName(tools, 'video_workbench_add_tasks').config.inputSchema
@@ -301,7 +301,7 @@ describe('registerVideoWorkbenchTools / schemas', () => {
     expect(schema.safeParse({ tasks: [base] }).success).toBe(true)
     const happywan = {
       ...base,
-      model: 'happywan-preview',
+      model: 'happywan',
       duration: 45,
       ratio: '21:9',
       referenceImages: Array.from({ length: 50 }, (_, i) => `C:/i${i}.png`),

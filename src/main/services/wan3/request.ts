@@ -327,7 +327,7 @@ export function buildWan3CreateBody(
   // —— 那正是「界面选了 Prime、实际跑标准档」这个无声故障的入口。
   const alias = asWan3Alias(input.model)
   const caps = capabilitiesFor(alias)
-  const isHappyWan = alias === 'happywan-preview'
+  const isHappyWan = alias === 'happywan'
 
   const media = mergeWan3DocumentOrLink(
     buildWan3ReferenceMedia(input.mode, resolved, alias),
@@ -352,7 +352,7 @@ export function buildWan3CreateBody(
       input: { media },
       media,
       parameters: {
-        // wan3 / wan3-prime 官方默认开启提示词扩写；happywan-preview 上游不接收该字段。
+        // wan3 / wan3-prime 官方默认开启提示词扩写；happywan 上游不接收该字段。
         ...(!isHappyWan ? { prompt_extend: true } : {}),
         // 官方默认有声；只有用户显式关掉才传 false。
         audio: input.generateAudio !== undefined ? Boolean(input.generateAudio) : true,
@@ -366,7 +366,7 @@ export function buildWan3CreateBody(
         // 上游是否认这个字段没有实测证据 —— 未知字段被网关静默忽略，试不出来。
         // 但两害相权：传了最坏是被忽略；不传则是「用户设了种子却毫无作用」，
         // 而他从界面上看不出区别，只会以为这个模型不可复现。
-        // seedMax === 0（如 happywan-preview）时不透传 seed。
+        // seedMax === 0（如 happywan）时不透传 seed。
         ...(caps.seedMax > 0 && typeof input.seed === 'number' && Number.isFinite(input.seed)
           ? { seed: Math.round(input.seed) }
           : {}),
