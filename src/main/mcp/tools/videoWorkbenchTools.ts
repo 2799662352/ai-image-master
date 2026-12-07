@@ -101,7 +101,7 @@ const cardInputSchema = z.object({
     + 'durations, resolutions, document slot and restrictions — treat it exactly like "wan3". '
     + '"happywan" = 万相 HappyWan: 2–45s or smart duration (-1), 50/10/10 materials, '
     + '480P/720P/1080P, adds 21:9 (default "adaptive"), NO documentOrLink / seed / webSearch / edit / extend, '
-    + 'billed per second (¥0.3/0.6/1.2); pick when the user asks for HappyWan / 万相 HappyWan. '
+    + 'billed per second (¥0.3/0.6/1.2). "happywan-prime" = faster tier, identical capabilities, 1.5× price (¥0.45/0.9/1.8/s). '
     + '"kling4" = 可灵 4.0: 3–30s (NO smart duration), 720p/1080p/2k/4k, modes text2video / first_frame / '
     + 'first_last_frame ONLY (no reference images/videos, no multimodal_ref), no seed, no web search, '
     + 'billed per second (¥, ×1/1.5/1.8/3 by resolution). "kling4-omni" = 可灵 4.0 Omni: same, plus mode '

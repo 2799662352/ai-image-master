@@ -327,7 +327,7 @@ export function buildWan3CreateBody(
   // —— 那正是「界面选了 Prime、实际跑标准档」这个无声故障的入口。
   const alias = asWan3Alias(input.model)
   const caps = capabilitiesFor(alias)
-  const isHappyWan = alias === 'happywan'
+  const isHappyWan = alias === 'happywan' || alias === 'happywan-prime'
 
   const media = mergeWan3DocumentOrLink(
     buildWan3ReferenceMedia(input.mode, resolved, alias),

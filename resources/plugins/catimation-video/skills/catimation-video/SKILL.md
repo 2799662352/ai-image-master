@@ -49,14 +49,11 @@ qa_completed / generation_attempts`):有专属素材夹(见「角色片 / 多镜
 语法问答 —— 这些确实需要底座,不必等用户点名。但**纯文本任务不载**(见上面 STEP -1),
 只问参数价格报错的也不载。
 
-> **底座三个同级,但按 model 只载一个。** `sd2-pe`、`sd25-pe` 与 `wan3-cinematic-30s`
-> 在路由表里平起平坐,「同级」说的是地位,不是要同时塞进上下文 —— 每个视频任务都
-> 全量读一遍是纯浪费。
->
-> - model 是 `2.5`(**默认**,模型未知时也按它)、`2.5-flash`、`cn-seedance-2.5`、`dreamina-seedance-2-5(-flash)` → 载 `sd25-pe`
-> - model 明确是 2.0 家族(`2.0` / `2.0-fast` / `2.0-mini` 及其 `cn-seedance-2.0*` / `dreamina-seedance-2-0*`)→ 载 `sd2-pe`
-> - model 是 `wan3` / `wan3-prime` / `happywan`(万相;后者:2–45s/-1、50/10/10、支持 `21:9`、无文档槽)→ 载 `wan3-cinematic-30s`
-> - model 是 `kling4` / `kling4-omni`(可灵 4.0)→ **无专属底座,三个都不载**:直接写自然语言提示词,
+> **底座同级,按 model 只载一个**(全读是浪费):
+> - `2.5`(**默认**,未知时按它)/ `2.5-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → `sd25-pe`
+> - 2.0 家族(`2.0` / `2.0-fast` / `2.0-mini` 及其 `cn-seedance-2.0*` / `dreamina-seedance-2-0*`)→ `sd2-pe`
+> - `wan3` / `wan3-prime`(万相 3.0)与 `happywan` / `happywan-prime`(2–45s/-1、50/10/10、`21:9`、无文档槽)→ `wan3-cinematic-30s`(HappyWan 优先走其引出的 HappyWan 专属提示词技能)
+> - `kling4` / `kling4-omni`(可灵 4.0)→ **无专属底座,都不载**:直接写自然语言提示词,
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
@@ -133,7 +130,7 @@ cinematic-prompt-format。路径 B 条件优先于生成/编辑/延长/组合等
 **Default mode = 全能参考 (omni-reference)** — use it unless told otherwise.
 Caps 按 model:**2.5** = 图 30 / 视频 10 / 音频 10(合计 50),视频、音频各自合计 ≤30s;
 **2.5-flash** = 图 10 / 视频 5 / 音频 5(只有 480p / 720p,没有样片);
-**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan** = 50/10/10;
+**2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan/prime** = 50/10/10;
 **kling4** = 只有文生 / 首帧 / 首尾帧(图 ≤2,**没有**参考图 / 参考视频 / 音频),要参考素材就换
 **kling4-omni** = 图 10 / 视频 5(合计 ≤15,视频合计 ≤30s)/ 音频 0。
 超了会在提交前被拦下并报出该模型的上限,不用自己数。Only switch to strict

@@ -80,6 +80,7 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'dreamina-seedance-2-5',
       'dreamina-seedance-2-5-flash',
       'happywan',
+      'happywan-prime',
       'kling4',
       'kling4-omni',
       'wan3',

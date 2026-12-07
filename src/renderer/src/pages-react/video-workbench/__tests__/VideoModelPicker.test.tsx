@@ -107,7 +107,7 @@ describe('面板结构', () => {
       ['volcengine', '火山方舟', '5'],
       ['roneyun-cn', 'Roneyun-cn', '4'],
       ['apihk', 'apihk', '5'],
-      ['wan', '阿里万相', '3'],
+      ['wan', '阿里万相', '4'],
       ['kling', '可灵', '2'],
     ])
   })
@@ -210,10 +210,10 @@ describe('切换渠道', () => {
     act(() => {
       vi.advanceTimersByTime(20)
     })
-    expect(rows(panel)).toEqual(['wan3', 'wan3-prime', 'happywan'])
+    expect(rows(panel)).toEqual(['wan3', 'wan3-prime', 'happywan', 'happywan-prime'])
   })
 
-  it('happywan 正式版无灰测徽标与虚线标识且可直接点击选中', () => {
+  it('happywan 与 happywan-prime 正式版无灰测徽标与虚线标识且可直接点击选中', () => {
     const { onSelect } = setup({ value: 'wan3' })
     const panel = openPanel()
     const opt = row(panel, 'happywan')
@@ -221,6 +221,9 @@ describe('切换渠道', () => {
     expect(opt.classList.contains('is-gray-test')).toBe(false)
     expect(opt.querySelector('.vw-mp-opt__name')?.textContent).toBe('万相 HappyWan')
     expect(opt.querySelector('.vw-mp-gray-badge')).toBeNull()
+    const primeOpt = row(panel, 'happywan-prime')
+    expect(primeOpt.dataset.grayTest).toBeUndefined()
+    expect(primeOpt.querySelector('.vw-mp-opt__name')?.textContent).toBe('万相 HappyWan Prime')
     expect(row(panel, 'wan3').dataset.grayTest).toBeUndefined()
     fireEvent.click(opt)
     expect(onSelect).toHaveBeenCalledWith('happywan')

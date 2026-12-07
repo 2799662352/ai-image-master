@@ -324,6 +324,17 @@ describe('万相档位 → 上游 slug', () => {
     expect(capabilitiesFor('wan3-prime')).toEqual(capabilitiesFor('wan3'))
   })
 
+  it('happywan-prime 发 happywan-prime slug,能力对齐 happywan 且同样不发 prompt_extend/seed', () => {
+    expect(capabilitiesFor('happywan-prime')).toEqual(capabilitiesFor('happywan'))
+    const body = buildWan3CreateBody(
+      { model: 'happywan-prime', prompt: '猫', mode: 'text2video', duration: 45, ratio: '21:9', seed: 99 },
+      {},
+    )
+    expect(body.model).toBe('happywan-prime')
+    expect(body.metadata.parameters).not.toHaveProperty('prompt_extend')
+    expect(body.metadata.parameters).not.toHaveProperty('seed')
+  })
+
   it('happywan 发 happywan slug:支持 45s、21:9、50 图,不发 prompt_extend/seed,拒文档槽', () => {
     const imgs = Array.from({ length: 50 }, (_, i) => `https://x/${i}.png`)
     const body = buildWan3CreateBody(

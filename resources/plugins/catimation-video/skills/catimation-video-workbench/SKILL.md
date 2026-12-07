@@ -24,7 +24,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 负责** —— 本 skill 不重复它们,只在该交接的地方点名。
 
 > **底座按卡片的 `model` 选一个**(入口已经定过,这里只是提醒):`2.5` / `2.5-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → sd25-pe;
-> 2.0 家族(含 `cn-seedance-2.0*` 与 `dreamina-seedance-2-0*`)→ `sd2-pe`;`wan3` / `wan3-prime` / `happywan`(万相)→ wan3-cinematic-30s;`kling4` / `kling4-omni`
+> 2.0 家族(含 `cn-seedance-2.0*` 与 `dreamina-seedance-2-0*`)→ `sd2-pe`;`wan3` / `wan3-prime`(万相 3.0)→ wan3-cinematic-30s;`happywan` / `happywan-prime`(HappyWan)→ `feis-happywan-prompt`;`kling4` / `kling4-omni`
 > (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
 > **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 `dreamina-seedance-2-5` 有样片(两个钱包都行,成片 720P / 1080P、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
@@ -126,7 +126,7 @@ digraph when_to_use {
 ## 一张卡 = 一次生成 = 一个连续节拍
 
 **一张卡是一次上游调用,出一段几秒到几十秒的片子。** 具体区间**按 model 来**,别写死:
-2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 `cn-seedance-*`、apihk 的 `dreamina-seedance-*` 跟同名模型)、万相 3.0 是 2–30s、`happywan` 是 2–45s(万相均支持 `-1` 智能时长,由模型自己
+2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 `cn-seedance-*`、apihk 的 `dreamina-seedance-*` 跟同名模型)、万相 3.0 是 2–30s、`happywan` / `happywan-prime` 是 2–45s(万相均支持 `-1` 智能时长,由模型自己
 定长度)、可灵 3–30s(**没有智能时长**,`-1` 会被拒)。拿不准就读能力表,别按记忆填 —— 填超了要等一次网络往返才被上游拒。
 
 这一段里可以只有一个镜头,也可以是一小段镜头流程 —— 那正是 `sd2-pe` 路径 B 的
@@ -337,7 +337,7 @@ handoff 表这类导演级制片包时,走 create-storyboard 出包再回到「�
 | `prev_transition` / `next_transition` | 不映射 | 转场属后期剪辑,不是单镜输入 |
 
 Shot Card 里没有、需要你决定的:`model`(默认 `2.0`)、`resolution`(默认 `720p`)、
-`ratio`(默认 `16:9`;**万相默认 `adaptive`**,`wan3`/`wan3-prime` 不支持 `21:9`,`happywan` 支持 `21:9` 且素材上限 50 图 / 10 视频 / 10 音频、无 `documentOrLink` / seed / 联网)、
+`ratio`(默认 `16:9`;**万相默认 `adaptive`**,`wan3`/`wan3-prime` 不支持 `21:9`,`happywan`/`happywan-prime` 支持 `21:9` 且素材上限 50 图 / 10 视频 / 10 音频、无 `documentOrLink` / seed / 联网)、
 `mode`(默认全能参考)、`generateAudio`(默认开)。
 
 > **可灵(`kling4` / `kling4-omni`)卡片**:比例默认 `16:9`(也能 `adaptive`,跟随首帧);分辨率

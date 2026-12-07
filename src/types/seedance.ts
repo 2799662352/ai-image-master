@@ -68,8 +68,9 @@ export type VideoModelAlias =
   | 'dreamina-seedance-2-5-flash'
   | 'wan3'
   | 'wan3-prime'
-  // 阿里万相 HappyWan 正式版，经 Miau 网关走 DashScope video-synthesis。
+  // 阿里万相 HappyWan 正式版（标准版 `happywan` + 高速版 `happywan-prime`），经 Miau 网关走 DashScope video-synthesis。
   | 'happywan'
+  | 'happywan-prime'
   | 'kling4'
   | 'kling4-omni'
   | 'depth'
@@ -890,6 +891,34 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
    * - 不支持 documentOrLink、seed、prompt_extend，仍不走人像库（只收公网 URL）。
    */
   happywan: {
+    provider: 'miau',
+    channel: 'wan',
+    assetRefs: 'none',
+    draft: false,
+    ratios: HAPPYWAN_RATIOS,
+    seedMax: 0,
+    modes: WAN3_MODES,
+    duration: { min: 2, max: 45 },
+    resolutions: ['480p', '720p', '1080p'],
+    maxImages: 50,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxMaterialsTotal: 70,
+    subtitleErase: false,
+    audioOnlyReference: true,
+    taskModes: [],
+    sourceVideoTransform: false,
+    defaultRatio: 'adaptive',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: false,
+    webSearch: false,
+    multiShot: false,
+  },
+  /**
+   * 阿里万相 HappyWan 高速版（`happywan-prime`），能力与标准版对齐，默认 1.5 倍单价。
+   */
+  'happywan-prime': {
     provider: 'miau',
     channel: 'wan',
     assetRefs: 'none',
