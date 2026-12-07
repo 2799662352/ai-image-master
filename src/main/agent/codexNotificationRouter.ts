@@ -1449,13 +1449,21 @@ export class CodexNotificationRouter {
           willRetry: params.willRetry === true,
         }
 
-      case 'mcpServer/startupStatus/updated':
+      case 'mcpServer/startupStatus/updated': {
+        // Codex >= 0.174.0 emits optional `durationMs` (number on measured ready/failed,
+        // null on reused/starting/cancelled); omit when absent so older servers stay unchanged.
+        const rawDuration = params.durationMs
+        const hasDuration =
+          (typeof rawDuration === 'number' && Number.isFinite(rawDuration))
+          || rawDuration === null
         return {
           type: 'mcp_status_updated' as const,
           name: params.name as string,
           status: params.status as string,
           error: (params.error as string) ?? null,
+          ...(hasDuration ? { durationMs: rawDuration } : {}),
         }
+      }
 
       case 'mcpServer/oauthLogin/completed':
         return {

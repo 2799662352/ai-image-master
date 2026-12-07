@@ -261,7 +261,7 @@ export interface AgentApi {
   }>
   getMcpStatusSnapshot: () => Promise<{
     ok: boolean
-    snapshot?: Record<string, { status: string; error: string | null }>
+    snapshot?: Record<string, { status: string; error: string | null; durationMs?: number | null }>
     error?: string
   }>
   // Codex native `/goal` (thread/goal/*). threadId = DB thread id.

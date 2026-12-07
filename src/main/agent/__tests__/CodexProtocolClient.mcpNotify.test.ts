@@ -46,4 +46,37 @@ describe('MCP notification routing', () => {
       error: 'spawn ENOENT',
     })
   })
+
+  it('forwards optional durationMs from Codex >= 0.174.0 (number or explicit null)', () => {
+    const router = new CodexNotificationRouter()
+    expect(
+      router.route('mcpServer/startupStatus/updated', {
+        name: 'catimation',
+        status: 'ready',
+        error: null,
+        durationMs: 412,
+      }),
+    ).toEqual({
+      type: 'mcp_status_updated',
+      name: 'catimation',
+      status: 'ready',
+      error: null,
+      durationMs: 412,
+    })
+
+    expect(
+      router.route('mcpServer/startupStatus/updated', {
+        name: 'catimation',
+        status: 'starting',
+        error: null,
+        durationMs: null,
+      }),
+    ).toEqual({
+      type: 'mcp_status_updated',
+      name: 'catimation',
+      status: 'starting',
+      error: null,
+      durationMs: null,
+    })
+  })
 })
