@@ -625,7 +625,10 @@ export class AgentManager {
    * even when notifications fired before the MCP page mounted (or before the
    * renderer subscribed at all).
    */
-  private readonly mcpStatusByName = new Map<string, { status: string; error: string | null }>()
+  private readonly mcpStatusByName = new Map<
+    string,
+    { status: string; error: string | null; durationMs?: number | null }
+  >()
 
   /**
    * In-flight backend start, shared by the bootstrap `start()` and the lazy
@@ -920,9 +923,13 @@ export class AgentManager {
     if (event && (event as any).type === 'mcp_status_updated') {
       const e = event as any
       if (typeof e.name === 'string') {
+        const hasDuration =
+          (typeof e.durationMs === 'number' && Number.isFinite(e.durationMs))
+          || e.durationMs === null
         this.mcpStatusByName.set(e.name, {
           status: String(e.status ?? 'unknown'),
           error: e.error ?? null,
+          ...(hasDuration ? { durationMs: e.durationMs } : {}),
         })
       }
     }
@@ -933,11 +940,18 @@ export class AgentManager {
 
   getMcpStatusSnapshotRpc(): {
     ok: true
-    snapshot: Record<string, { status: string; error: string | null }>
+    snapshot: Record<string, { status: string; error: string | null; durationMs?: number | null }>
   } {
-    const snapshot: Record<string, { status: string; error: string | null }> = {}
+    const snapshot: Record<
+      string,
+      { status: string; error: string | null; durationMs?: number | null }
+    > = {}
     for (const [name, value] of this.mcpStatusByName) {
-      snapshot[name] = { status: value.status, error: value.error }
+      snapshot[name] = {
+        status: value.status,
+        error: value.error,
+        ...('durationMs' in value ? { durationMs: value.durationMs } : {}),
+      }
     }
     return { ok: true, snapshot }
   }

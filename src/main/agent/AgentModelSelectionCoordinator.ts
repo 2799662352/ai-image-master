@@ -548,11 +548,16 @@ export class AgentModelSelectionCoordinator {
 
     const previousChannelId = threadBinding?.modelProvider
       ?? previous.channelId
-    const channelChanged = previousChannelId !== route.channelId
+    const threadChannelChanged = previousChannelId !== route.channelId
+    const processChannelChanged = previous.channelId !== route.channelId
     // In-process routing (Plan B): the target Channel is a registered sibling
     // table on the live spawn, so the switch is pure data — resume the thread
     // onto the sibling provider and persist, with zero process mutation.
-    const inProcessRoute = channelChanged
+    // Checking both thread and process channel differences keeps a sibling-bound
+    // thread (e.g. `*-qwen`) on the in-process path when switching models within
+    // that channel (e.g. qwen3.8-flash → qwen4-max) while the live spawn's
+    // primary channel is still another sibling (`*-standard`).
+    const inProcessRoute = (threadChannelChanged || processChannelChanged)
       && this.options.canRouteInProcess?.(previous, route) === true
     // Restart is driven by the launch pin, not the raw number: switching
     // between two models running at their Codex-native windows (gpt-5.5 272K
@@ -567,7 +572,9 @@ export class AgentModelSelectionCoordinator {
       effectivePayload.contextWindow,
     )
     const contextChanged = !modelContextPinsEqual(previousPin, nextPin)
-    if (channelChanged || contextChanged) {
+    const requiresProcessMutation = !inProcessRoute
+      && (processChannelChanged || contextChanged)
+    if (requiresProcessMutation || threadChannelChanged || contextChanged) {
       // In-process switches never kill the process, so turns running on OTHER
       // threads are irrelevant — only the TARGET thread must be idle for its
       // re-binding resume. Restart transitions keep the global gate.
@@ -655,7 +662,7 @@ export class AgentModelSelectionCoordinator {
       }
 
       let threadRestored = false
-      if (payload.threadId && (channelChanged || contextChanged)) {
+      if (payload.threadId && (threadChannelChanged || contextChanged)) {
         stage = 'resume'
         if (inProcessRoute) {
           await this.options.resumeThread(payload.threadId, {

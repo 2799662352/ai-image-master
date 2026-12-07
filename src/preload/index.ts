@@ -1507,7 +1507,7 @@ const electronAPI: ElectronAPI = {
     getMcpStatusSnapshot: () =>
       safeInvoke<{
         ok: boolean
-        snapshot?: Record<string, { status: string; error: string | null }>
+        snapshot?: Record<string, { status: string; error: string | null; durationMs?: number | null }>
         error?: string
       }>(IPC_CHANNELS.AGENT.MCP_STATUS_SNAPSHOT),
 

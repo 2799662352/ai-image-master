@@ -254,4 +254,188 @@ describe('AgentModelSelectionCoordinator Plan B in-process routing', () => {
     expect(harness.persistSelection).not.toHaveBeenCalled()
     expect(harness.channelController.apply).not.toHaveBeenCalled()
   })
+
+  it('switches models within a sibling-bound channel (qwen3.8-flash → qwen4-max) without restarting or poisoning while another thread is running', async () => {
+    const harness = createHarness({
+      snapshot: {
+        // Process primary channel is still standard, while this thread is
+        // already bound in-process to the sibling qwen channel.
+        gatewayId: 'rightcode',
+        channelId: 'rightcode-standard',
+        modelId: 'qwen3.8-flash',
+        contextWindow: 272_000,
+        autoCompactTokenLimit: 244_800,
+        thread: {
+          exists: true,
+          model: 'qwen3.8-flash',
+          gatewayId: 'rightcode',
+          modelProvider: 'rightcode-qwen',
+        },
+      },
+      canRouteInProcess: (previous, route) =>
+        previous.gatewayId === route.gatewayId,
+      // Another thread (e.g. a qwen3.8-flash conversation) is mid-turn.
+      hasInFlightWork: () => true,
+      threadHasInFlightWork: () => false,
+    })
+
+    const result = await harness.coordinator.ensureForTurn(
+      {
+        gatewayId: 'rightcode',
+        modelId: 'qwen4-max',
+        contextWindow: 272_000,
+        catalogRevision: 'catalog-1',
+      },
+      'db-thread-qwen',
+    )
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { channelId: 'rightcode-qwen', modelId: 'qwen4-max' },
+    })
+    expect(harness.channelController.apply).not.toHaveBeenCalled()
+    expect(harness.applyContext).not.toHaveBeenCalled()
+    expect(harness.resumeThread).not.toHaveBeenCalled()
+    expect(harness.persistSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channelId: 'rightcode-qwen',
+        modelId: 'qwen4-max',
+      }),
+      'db-thread-qwen',
+    )
+    expect(harness.coordinator.getRecoveryState().recoveryRequired).toBe(false)
+  })
+
+  it('routes a sibling-bound thread back to the process primary channel in-process while another thread is busy', async () => {
+    const harness = createHarness({
+      snapshot: {
+        gatewayId: 'rightcode',
+        channelId: 'rightcode-standard',
+        modelId: 'qwen3.8-flash',
+        contextWindow: 272_000,
+        autoCompactTokenLimit: 244_800,
+        thread: {
+          exists: true,
+          model: 'qwen3.8-flash',
+          gatewayId: 'rightcode',
+          modelProvider: 'rightcode-qwen',
+        },
+      },
+      canRouteInProcess: (previous, route) =>
+        previous.gatewayId === route.gatewayId,
+      hasInFlightWork: () => true,
+      threadHasInFlightWork: () => false,
+    })
+
+    const result = await harness.coordinator.apply({
+      gatewayId: 'rightcode',
+      modelId: 'gpt-5.5',
+      contextWindow: 272_000,
+      catalogRevision: 'catalog-1',
+      threadId: 'db-thread-qwen',
+      requestVersion: 1,
+    })
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { channelId: 'rightcode-standard', modelId: 'gpt-5.5' },
+    })
+    expect(harness.channelController.apply).not.toHaveBeenCalled()
+    expect(harness.resumeThread).toHaveBeenCalledWith(
+      'db-thread-qwen',
+      expect.objectContaining({
+        channelId: 'rightcode-standard',
+        modelId: 'gpt-5.5',
+      }),
+    )
+  })
+
+  it('rebinds a sibling-bound thread in-process when context window changes, gating only on the target thread', async () => {
+    const harness = createHarness({
+      snapshot: {
+        gatewayId: 'rightcode',
+        channelId: 'rightcode-standard',
+        modelId: 'qwen3.8-flash',
+        contextWindow: 272_000,
+        autoCompactTokenLimit: 244_800,
+        thread: {
+          exists: true,
+          model: 'qwen3.8-flash',
+          gatewayId: 'rightcode',
+          modelProvider: 'rightcode-qwen',
+        },
+      },
+      canRouteInProcess: (previous, route) =>
+        previous.gatewayId === route.gatewayId,
+      hasInFlightWork: () => true,
+      threadHasInFlightWork: () => false,
+    })
+
+    const result = await harness.coordinator.apply({
+      gatewayId: 'rightcode',
+      modelId: 'qwen4-max',
+      contextWindow: 1_000_000,
+      catalogRevision: 'catalog-1',
+      threadId: 'db-thread-qwen',
+      requestVersion: 1,
+    })
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        channelId: 'rightcode-qwen',
+        modelId: 'qwen4-max',
+        contextWindow: 1_000_000,
+      },
+    })
+    expect(harness.channelController.apply).not.toHaveBeenCalled()
+    expect(harness.applyContext).not.toHaveBeenCalled()
+    expect(harness.resumeThread).toHaveBeenCalledWith(
+      'db-thread-qwen',
+      expect.objectContaining({
+        channelId: 'rightcode-qwen',
+        modelId: 'qwen4-max',
+        contextWindow: 1_000_000,
+      }),
+    )
+  })
+
+  it('still enforces the global busy gate when a sibling-bound switch cannot route in-process', async () => {
+    const harness = createHarness({
+      snapshot: {
+        gatewayId: 'rightcode',
+        channelId: 'rightcode-standard',
+        modelId: 'qwen3.8-flash',
+        contextWindow: 272_000,
+        autoCompactTokenLimit: 244_800,
+        thread: {
+          exists: true,
+          model: 'qwen3.8-flash',
+          gatewayId: 'rightcode',
+          modelProvider: 'rightcode-qwen',
+        },
+      },
+      canRouteInProcess: () => false,
+      hasInFlightWork: () => true,
+    })
+
+    const result = await harness.coordinator.ensureForTurn(
+      {
+        gatewayId: 'rightcode',
+        modelId: 'qwen4-max',
+        contextWindow: 272_000,
+        catalogRevision: 'catalog-1',
+      },
+      'db-thread-qwen',
+    )
+
+    expect(result).toMatchObject({
+      ok: false,
+      stage: 'busy',
+      retryable: true,
+      recoveryRequired: false,
+    })
+    expect(harness.channelController.apply).not.toHaveBeenCalled()
+    expect(harness.coordinator.getRecoveryState().recoveryRequired).toBe(false)
+  })
 })

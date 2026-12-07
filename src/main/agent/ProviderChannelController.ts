@@ -15,6 +15,7 @@ export interface ProviderChannelTransition {
 export interface ProviderChannelBackend {
   setProvider?: (provider: CodexProviderConfig | undefined) => void
   isHealthy?: () => boolean
+  hasInFlightWork?: () => boolean
   restartCodex?: (paths: CodexWorkspacePaths) => Promise<void>
   currentEpoch?: () => number
 }
@@ -88,6 +89,14 @@ export class ProviderChannelController {
       this.options.getCustomProviders(),
     )
     const restartRequired = this.options.backend.isHealthy?.() ?? true
+    // Active turns block `restartCodex()` before the live process is touched.
+    // Fail fast before `setProvider()` so a transient busy refusal never runs a
+    // doomed rollback restart or escalates into `ProviderChannelRecoveryError`.
+    if (restartRequired && this.options.backend.hasInFlightWork?.()) {
+      throw new Error(
+        'Current turn is running; retry the Provider change after it completes',
+      )
+    }
     try {
       this.options.backend.setProvider?.(provider)
       if (restartRequired) {
@@ -96,6 +105,12 @@ export class ProviderChannelController {
       this.activeChannelId = channelId
     } catch (error) {
       this.options.backend.setProvider?.(previousProvider)
+      // If a turn started between the pre-check and `restartCodex()`, the live
+      // process is still intact on `previousProvider`; skip the doomed rollback
+      // restart so a transient busy rejection never poisons model selection.
+      if (restartRequired && this.options.backend.hasInFlightWork?.()) {
+        throw error
+      }
       try {
         if (restartRequired) {
           await this.options.backend.restartCodex?.(this.options.paths)

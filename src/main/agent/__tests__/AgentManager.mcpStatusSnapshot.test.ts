@@ -90,4 +90,21 @@ describe('AgentManager mcp status snapshot cache', () => {
       snapshot: { gh: { status: 'ready', error: null } },
     })
   })
+
+  it('preserves optional durationMs (number and null) in snapshot cache', () => {
+    const { backend, emit } = fakeBackend()
+    const mgr = new AgentManager({ userDataDir: tmpDir, backend: backend as any })
+    ;(mgr as any).attachMcpNotificationHandler()
+
+    emit({ type: 'mcp_status_updated', name: 'fast', status: 'ready', error: null, durationMs: 85 })
+    emit({ type: 'mcp_status_updated', name: 'reused', status: 'ready', error: null, durationMs: null })
+
+    expect(mgr.getMcpStatusSnapshotRpc()).toEqual({
+      ok: true,
+      snapshot: {
+        fast: { status: 'ready', error: null, durationMs: 85 },
+        reused: { status: 'ready', error: null, durationMs: null },
+      },
+    })
+  })
 })
