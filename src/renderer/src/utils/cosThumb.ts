@@ -118,8 +118,8 @@ export type PersistedThumbSize = (typeof PERSISTED_THUMB_SIZES)[number]
  */
 export const PERSISTED_THUMBS_SINCE = '2026/09/15'
 
-/** 只对我们自己按日期分目录的 image-history 原图键反推(`generateImageHistoryKey` 的形状)。 */
-const IMAGE_HISTORY_ORIGINAL = /\/image-history\/(\d{4}\/\d{2}\/\d{2})\/[^/?#]+\.[a-z0-9]{2,5}$/i
+/** 只对我们自己按日期分目录的 image-history 原图键反推(`generateImageHistoryKey` 的形状, 兼容国内 COS 的 `cn/` 隔离前缀)。 */
+const IMAGE_HISTORY_ORIGINAL = /\/image-history\/(?:cn\/)?(\d{4}\/\d{2}\/\d{2})\/[^/?#]+\.[a-z0-9]{2,5}$/i
 const PERSISTED_THUMB_SUFFIX = /\.thumb(512|1024)\.webp$/i
 
 /** 挑一档够用的持久化尺寸:要 ≤512 就拿 512,再大拿 1024(别把 1024 的图缩给 80px 气泡)。 */

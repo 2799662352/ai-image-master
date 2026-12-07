@@ -11,6 +11,10 @@ import {
   uploadBufferToR2Assets,
   uploadFileToR2Assets,
 } from '../assetsUploadClient'
+import {
+  resetAssetStorageRegionForTests,
+  setAssetStorageRegion,
+} from '../../assetStorageRegion'
 import { describeCosError, isRetryableCosError } from '../../tencent/cosErrors'
 import { imageHistoryPicOperations } from '../../tencent/cosThumbRules'
 
@@ -32,16 +36,25 @@ describe('r2/assetsUploadClient', () => {
   afterEach(async () => {
     vi.restoreAllMocks()
     delete process.env.CATIMATION_DISABLE_R2_ASSETS
+    resetAssetStorageRegionForTests()
     await fs.rm(tmpDir, { recursive: true, force: true })
   })
 
-  it('recognizes migrated buckets and honors emergency disable flag', () => {
-    expect(isR2MigratedBucket('image-master-1345773498')).toBe(true)
+  it('routes image-master bucket by storage region, keeps catimation-assets on R2, and honors emergency flag', async () => {
+    // Default is domestic COS CN
+    expect(isR2MigratedBucket('image-master-1345773498')).toBe(false)
     expect(isR2MigratedBucket('catimation-assets')).toBe(true)
     expect(isR2MigratedBucket('map-tiles-bucket-1345773498')).toBe(false)
 
+    // Switching to overseas R2 routes image-master to R2
+    await setAssetStorageRegion('r2-global')
+    expect(isR2MigratedBucket('image-master-1345773498')).toBe(true)
+    expect(isR2MigratedBucket('catimation-assets')).toBe(true)
+
+    // Emergency disable overrides everything
     process.env.CATIMATION_DISABLE_R2_ASSETS = '1'
     expect(isR2MigratedBucket('image-master-1345773498')).toBe(false)
+    expect(isR2MigratedBucket('catimation-assets')).toBe(false)
   })
 
   it('recognizes only https://assets.catimation.com URLs', () => {

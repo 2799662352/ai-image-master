@@ -3,19 +3,32 @@ import { ipcMain } from 'electron'
 import { MarketplaceService } from './marketplaceService'
 import type { MarketplaceServiceOptions } from './marketplaceService'
 import { PluginMarketplaceService } from './pluginMarketplaceService'
+import { getAssetStorageRegion } from '../services/assetStorageRegion'
 
-/**
- * Cloudflare R2 marketplace catalog hosted at `assets.catimation.com`
- * (`catimation-assets` bucket). Single source of truth for which Codex-only
- * skills are available to install. See `scripts/upload-skills-to-cos.mjs`.
- */
-export const DEFAULT_CATALOG_URL = 'https://assets.catimation.com/skills/catalog.json'
+/** Cloudflare R2 marketplace catalog (国外线路: `assets.catimation.com`). */
+export const R2_CATALOG_URL = 'https://assets.catimation.com/skills/catalog.json'
+/** Tencent COS marketplace catalog (国内线路: `image-master-1345773498`). */
+export const COS_CN_CATALOG_URL =
+  'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/skills/catalog.json'
 
-/**
- * Plugin catalog (one-click skill bundles). See
- * `scripts/upload-plugins-to-cos.mjs` for the publish side.
- */
-export const DEFAULT_PLUGIN_CATALOG_URL = 'https://assets.catimation.com/plugins/plugins-catalog.json'
+/** Default skill catalog URL (kept exported for tests/diagnostics; resolves dynamically at runtime). */
+export const DEFAULT_CATALOG_URL = COS_CN_CATALOG_URL
+
+/** Cloudflare R2 plugin catalog (国外线路). */
+export const R2_PLUGIN_CATALOG_URL = 'https://assets.catimation.com/plugins/plugins-catalog.json'
+/** Tencent COS plugin catalog (国内线路). */
+export const COS_CN_PLUGIN_CATALOG_URL =
+  'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/plugins/plugins-catalog.json'
+
+export const DEFAULT_PLUGIN_CATALOG_URL = COS_CN_PLUGIN_CATALOG_URL
+
+export function resolveSkillCatalogUrl(): string {
+  return getAssetStorageRegion() === 'r2-global' ? R2_CATALOG_URL : COS_CN_CATALOG_URL
+}
+
+export function resolvePluginCatalogUrl(): string {
+  return getAssetStorageRegion() === 'r2-global' ? R2_PLUGIN_CATALOG_URL : COS_CN_PLUGIN_CATALOG_URL
+}
 
 /** Whole-buffer http GET. Used as the marketplace service's `fetcher`. */
 async function nodeFetch(url: string): Promise<Buffer> {
@@ -49,7 +62,7 @@ export interface RegisterMarketplaceIpcOptions {
 
 export function registerMarketplaceIpc(opts: RegisterMarketplaceIpcOptions): MarketplaceService {
   const service = new MarketplaceService({
-    catalogUrl: opts.catalogUrl ?? DEFAULT_CATALOG_URL,
+    catalogUrl: opts.catalogUrl ?? resolveSkillCatalogUrl,
     userSkillsDir: opts.userSkillsDir,
     stateFile: opts.stateFile,
     fetcher: opts.fetcher ?? nodeFetch,
@@ -135,7 +148,7 @@ export function registerPluginMarketplaceIpc(
   opts: RegisterPluginMarketplaceIpcOptions,
 ): PluginMarketplaceService {
   const service = new PluginMarketplaceService({
-    catalogUrl: opts.catalogUrl ?? DEFAULT_PLUGIN_CATALOG_URL,
+    catalogUrl: opts.catalogUrl ?? resolvePluginCatalogUrl,
     userSkillsDir: opts.userSkillsDir,
     stateFile: opts.stateFile,
     fetcher: opts.fetcher ?? nodeFetch,

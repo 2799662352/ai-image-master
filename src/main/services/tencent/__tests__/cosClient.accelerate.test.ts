@@ -100,11 +100,11 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
     expect(accel()!.putObject.mock.calls[0][0]).toMatchObject({
       Bucket: BUCKET,
       Region: REGION,
-      Key: 'image-history/a.png',
+      Key: 'image-history/cn/a.png',
     })
     // 默认域名的实例连建都不用建。
     expect(plain()).toBeUndefined()
-    expect(url).toBe(DEFAULT_URL('image-history/a.png'))
+    expect(url).toBe(DEFAULT_URL('image-history/cn/a.png'))
     expect(url).not.toContain('accelerate')
   })
 
@@ -142,8 +142,8 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
 
     expect(accel()!.putObject).toHaveBeenCalledTimes(1)
     expect(plain()!.putObject).toHaveBeenCalledTimes(1)
-    expect(plain()!.putObject.mock.calls[0][0]).toMatchObject({ Bucket: BUCKET, Key: 'image-history/b.png' })
-    expect(url).toBe(DEFAULT_URL('image-history/b.png'))
+    expect(plain()!.putObject.mock.calls[0][0]).toMatchObject({ Bucket: BUCKET, Key: 'image-history/cn/b.png' })
+    expect(url).toBe(DEFAULT_URL('image-history/cn/b.png'))
   })
 
   it('两边都失败 → 抛出的是默认域名那一次的错(上层重试 / 重签看到的错不变)', async () => {
@@ -272,7 +272,7 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
 
     // 带头:加速失败 → 默认失败(两边都失败,只短歇);去掉头:短歇期内直走默认域名。
     expect(seen).toEqual(['accel:pic', 'plain:pic', 'plain:bare'])
-    expect(url).toBe(DEFAULT_URL('image-history/p.png'))
+    expect(url).toBe(DEFAULT_URL('image-history/cn/p.png'))
   })
 
   describe('uploadStreamToBucket(分片上传)', () => {
@@ -301,13 +301,13 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
       expect(accel()!.sliceUploadFile.mock.calls[0][0]).toMatchObject({
         Bucket: BUCKET,
         Region: REGION,
-        Key: 'image-history/media-relay/v.mp4',
+        Key: 'image-history/cn/media-relay/v.mp4',
         FilePath: '/tmp/v.mp4',
         ContentType: 'video/mp4',
       })
       expect(plain()).toBeUndefined()
       expect(accel()!.cancelTask).not.toHaveBeenCalled()
-      expect(url).toBe(DEFAULT_URL('image-history/media-relay/v.mp4'))
+      expect(url).toBe(DEFAULT_URL('image-history/cn/media-relay/v.mp4'))
     })
 
     it('加速失败:在加速实例上取消它自己的任务,再用默认实例重传', async () => {
@@ -324,7 +324,7 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
       expect(accel()!.cancelTask).toHaveBeenCalledWith('t-accel')
       expect(plain()!.sliceUploadFile).toHaveBeenCalledTimes(1)
       expect(plain()!.cancelTask).not.toHaveBeenCalled()
-      expect(url).toBe(DEFAULT_URL('image-history/media-relay/v.mp4'))
+      expect(url).toBe(DEFAULT_URL('image-history/cn/media-relay/v.mp4'))
     })
 
     it('两边都失败:各取消各的任务,抛默认域名那次的错', async () => {
@@ -355,7 +355,7 @@ describe('tencent/cosClient — 全球加速域名上传', () => {
       expect(accel()!.cancelTask).toHaveBeenCalledWith('t-hang')
       expect(plain()!.sliceUploadFile).toHaveBeenCalledTimes(1)
       expect(plain()!.cancelTask).not.toHaveBeenCalled()
-      expect(url).toBe(DEFAULT_URL('image-history/media-relay/v.mp4'))
+      expect(url).toBe(DEFAULT_URL('image-history/cn/media-relay/v.mp4'))
     })
   })
 })

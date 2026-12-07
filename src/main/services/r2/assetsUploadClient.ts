@@ -21,6 +21,8 @@ import {
   type PersistedThumbSize,
 } from '../tencent/cosThumbRules'
 import type { UploadStreamProgress } from '../tencent/cosClient'
+import { COS_CN_BUCKET } from '../../../shared/assetStorageRegion'
+import { getAssetStorageRegion } from '../assetStorageRegion'
 
 export const R2_ASSETS_BUCKET = 'catimation-assets'
 export const R2_ASSETS_HOST = 'assets.catimation.com'
@@ -50,9 +52,18 @@ const THUMB_UPLOAD_TIMEOUT_MS = 30_000
 /** 单张缩略图 WebP 质量 (与原数据万象规则 `quality/85` 一致)。 */
 const THUMB_WEBP_QUALITY = 85
 
+/**
+ * 判断某次 `uploadBufferToBucket` / `uploadStreamToBucket` 是否改走 Cloudflare R2:
+ * - 显式目标桶 `catimation-assets`(例如给已有 R2 视频生成封面)始终走 R2;
+ * - 逻辑资产桶 `image-master-1345773498` 根据用户在设置页选择的存储线路分流:
+ *   `'r2-global'` → 走 R2, `'cos-cn'`(默认) → 走腾讯云 COS;
+ * - 环境变量 `CATIMATION_DISABLE_R2_ASSETS=1` 保留作应急强制回落开关。
+ */
 export function isR2MigratedBucket(bucket: string): boolean {
   if (process.env.CATIMATION_DISABLE_R2_ASSETS === '1') return false
-  return R2_MIGRATED_BUCKETS.has(bucket)
+  if (bucket === R2_ASSETS_BUCKET) return true
+  if (bucket === COS_CN_BUCKET) return getAssetStorageRegion() === 'r2-global'
+  return false
 }
 
 export function isR2AssetsUrl(raw: string | undefined): boolean {

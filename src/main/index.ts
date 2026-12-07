@@ -81,6 +81,11 @@ import { registerPortraitLibraryIpc } from './services/portraitLibrary/ipc'
 import { installGatewayHeaderInjector } from './services/auth/gatewayHeaderInjector'
 import { buildContentSecurityPolicy } from './utils/contentSecurityPolicy'
 import { initCustomGateway } from './services/customGateway'
+import {
+  getAssetStorageRegion,
+  initAssetStorageRegion,
+  setAssetStorageRegion,
+} from './services/assetStorageRegion'
 import { initSeedanceRuntime, registerSeedanceRendererIpc } from './services/seedance/runtime'
 import { getCatimationBridgeEntryPath } from './mcp/bridge'
 import type { CatimationMcpLaunchInfo } from './agent/codexLaunch'
@@ -1356,6 +1361,8 @@ app.whenReady().then(async () => {
   // 之前读进来 —— 渲染端要等窗口加载完才会推送,而那之前主进程就可能去重连一个跑在自定义网关
   // 上的任务,按「未启用」处理会把它打到 Miau 上、查不到、被当成失败。同步读小文件,读不到 = 未启用。
   initCustomGateway(app.getPath('userData'))
+  // 设置页「存储线路」(国内 COS / 国外 R2), 赶在商城与后台上传前读盘。
+  initAssetStorageRegion(app.getPath('userData'))
 
   // Register agent IPC handlers BEFORE the window starts loading so the
   // renderer's mount-time calls (e.g. `agent:list-threads`) always hit a
@@ -2290,6 +2297,14 @@ ipcMain.handle(
     }
   },
 )
+
+ipcMain.handle('cos:get-asset-storage-region', async () => {
+  return { region: getAssetStorageRegion() }
+})
+
+ipcMain.handle('cos:set-asset-storage-region', async (_event, region: unknown) => {
+  return setAssetStorageRegion(region)
+})
 
 // Shell helpers (clipboard / save dialog) — used by the Codex Agent Lightbox.
 // 地址形态(file:// / local-file:// / https / data: / 裸路径)的解析与取字节在

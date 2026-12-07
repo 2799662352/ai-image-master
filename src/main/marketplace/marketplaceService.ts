@@ -30,7 +30,7 @@ export interface MarketplaceState {
 }
 
 export interface MarketplaceServiceOptions {
-  catalogUrl: string
+  catalogUrl: string | (() => string)
   userSkillsDir: string
   stateFile: string
   fetcher: (url: string) => Promise<Buffer>
@@ -41,16 +41,25 @@ const STATE_SCHEMA_VERSION = 1
 export class MarketplaceService {
   private readonly opts: MarketplaceServiceOptions
   private cachedCatalog: Catalog | null = null
+  private cachedCatalogUrl: string | null = null
 
   constructor(opts: MarketplaceServiceOptions) {
     this.opts = opts
   }
 
+  private resolveCatalogUrl(): string {
+    return typeof this.opts.catalogUrl === 'function'
+      ? this.opts.catalogUrl()
+      : this.opts.catalogUrl
+  }
+
   async fetchCatalog(force = false): Promise<Catalog> {
-    if (this.cachedCatalog && !force) return this.cachedCatalog
-    const buf = await this.opts.fetcher(this.opts.catalogUrl)
+    const url = this.resolveCatalogUrl()
+    if (this.cachedCatalog && !force && this.cachedCatalogUrl === url) return this.cachedCatalog
+    const buf = await this.opts.fetcher(url)
     const parsed = JSON.parse(buf.toString('utf8')) as Catalog
     this.cachedCatalog = parsed
+    this.cachedCatalogUrl = url
     return parsed
   }
 

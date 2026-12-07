@@ -52,20 +52,19 @@ vi.mock('../stsCredentials', () => ({
 const mockUploadBufferToR2Assets = vi.fn()
 const mockUploadFileToR2Assets = vi.fn()
 
-vi.mock('../../r2/assetsUploadClient', async () => {
-  const actual = await vi.importActual<typeof import('../../r2/assetsUploadClient')>(
-    '../../r2/assetsUploadClient',
-  )
-  return {
-    ...actual,
-    uploadBufferToR2Assets: (...args: any[]) => mockUploadBufferToR2Assets(...args),
-    uploadFileToR2Assets: (...args: any[]) => mockUploadFileToR2Assets(...args),
-  }
-})
-
 describe('tencent/cosClient', () => {
   beforeEach(() => {
     vi.resetModules()
+    vi.doMock('../../r2/assetsUploadClient', async () => {
+      const actual = await vi.importActual<typeof import('../../r2/assetsUploadClient')>(
+        '../../r2/assetsUploadClient',
+      )
+      return {
+        ...actual,
+        uploadBufferToR2Assets: (...args: any[]) => mockUploadBufferToR2Assets(...args),
+        uploadFileToR2Assets: (...args: any[]) => mockUploadFileToR2Assets(...args),
+      }
+    })
     delete process.env.CATIMATION_DISABLE_R2_ASSETS
     mockSliceUploadFile.mockReset()
     mockPutObject.mockReset()
@@ -180,10 +179,42 @@ describe('tencent/cosClient', () => {
   // still resolved from `getCredentials()` because the SDK key pair has
   // access to both buckets in the same Tencent Cloud account.
   // ---------------------------------------------------------------------------
-  it('uploadBufferToBucket routes image-master-1345773498 to R2 by default without touching COS SDK', async () => {
+  it('uploadBufferToBucket defaults image-master-1345773498 to domestic COS with image-history/cn/ isolation and Pic-Operations rewrite', async () => {
+    mockPutObject.mockImplementation((_p: any, cb: any) => cb(null, {}))
+    const { uploadBufferToBucket } = await import('../cosClient')
+    const { imageHistoryPicOperations } = await import('../cosThumbRules')
+
+    const url = await uploadBufferToBucket({
+      bucket: 'image-master-1345773498',
+      region: 'ap-guangzhou',
+      key: 'image-history/2026/12/07/abc.png',
+      body: Buffer.from('img'),
+      contentType: 'image/png',
+      picOperations: imageHistoryPicOperations('image-history/2026/12/07/abc.png', 'image/png'),
+    })
+
+    expect(url).toBe(
+      'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/cn/2026/12/07/abc.png',
+    )
+    expect(mockUploadBufferToR2Assets).not.toHaveBeenCalled()
+    expect(mockPutObject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        Bucket: 'image-master-1345773498',
+        Key: 'image-history/cn/2026/12/07/abc.png',
+        Headers: expect.objectContaining({
+          'Pic-Operations': expect.stringContaining('/image-history/cn/2026/12/07/abc.thumb512.webp'),
+        }),
+      }),
+      expect.any(Function),
+    )
+  })
+
+  it('uploadBufferToBucket routes image-master-1345773498 to R2 when storage region is r2-global', async () => {
     mockUploadBufferToR2Assets.mockResolvedValueOnce(
       'https://assets.catimation.com/image-history/2026/12/05/abc.png',
     )
+    const { setAssetStorageRegion } = await import('../../assetStorageRegion')
+    await setAssetStorageRegion('r2-global')
     const { uploadBufferToBucket } = await import('../cosClient')
 
     const url = await uploadBufferToBucket({
@@ -200,13 +231,34 @@ describe('tencent/cosClient', () => {
     expect(instanceCreations.length).toBe(0)
   })
 
-  it('uploadStreamToBucket routes image-master-1345773498 to R2 by default without touching COS SDK', async () => {
+  it('uploadStreamToBucket routes image-master-1345773498 to COS cn/ by default and R2 when r2-global', async () => {
+    mockSliceUploadFile.mockImplementation((_p: any, cb: any) => cb(null, {}))
+    const { uploadStreamToBucket } = await import('../cosClient')
+
+    const cnUrl = await uploadStreamToBucket({
+      bucket: 'image-master-1345773498',
+      region: 'ap-guangzhou',
+      key: 'image-history/media-relay/2026/12/07/v.mp4',
+      filePath: '/tmp/v.mp4',
+      contentType: 'video/mp4',
+    })
+    expect(cnUrl).toBe(
+      'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/cn/media-relay/2026/12/07/v.mp4',
+    )
+    expect(mockSliceUploadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        Key: 'image-history/cn/media-relay/2026/12/07/v.mp4',
+      }),
+      expect.any(Function),
+    )
+
     mockUploadFileToR2Assets.mockResolvedValueOnce(
       'https://assets.catimation.com/image-history/media-relay/2026/12/05/v.mp4',
     )
-    const { uploadStreamToBucket } = await import('../cosClient')
+    const { setAssetStorageRegion } = await import('../../assetStorageRegion')
+    await setAssetStorageRegion('r2-global')
 
-    const url = await uploadStreamToBucket({
+    const r2Url = await uploadStreamToBucket({
       bucket: 'image-master-1345773498',
       region: 'ap-guangzhou',
       key: 'image-history/media-relay/2026/12/05/v.mp4',
@@ -214,9 +266,8 @@ describe('tencent/cosClient', () => {
       contentType: 'video/mp4',
     })
 
-    expect(url).toBe('https://assets.catimation.com/image-history/media-relay/2026/12/05/v.mp4')
+    expect(r2Url).toBe('https://assets.catimation.com/image-history/media-relay/2026/12/05/v.mp4')
     expect(mockUploadFileToR2Assets).toHaveBeenCalledTimes(1)
-    expect(mockSliceUploadFile).not.toHaveBeenCalled()
   })
 
   it('uploadBufferToBucket sends the explicit Bucket/Region for non-migrated COS buckets', async () => {
