@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T09:27:53.139Z",
+  "generatedAt": "2026-12-07T18:30:35.433Z",
   "plugins": {
     "catimation-director": {
       "sig": "ed9297e1ee569776844a277ff24675ca6570fc7c3542d5b1d4a0b3a3f66c84fc",
@@ -18,8 +18,8 @@
       "version": "1.0.17"
     },
     "catimation-video": {
-      "sig": "c959244348756c113a088186a30c317cfd7fa48080a50d61ea641b06f36266e2",
-      "version": "1.0.51"
+      "sig": "4b2111083110565b30f30a4e63b9b9c496daeec6fe90f4001f604dc59ab6e147",
+      "version": "1.0.52"
     },
     "catimation-core": {
       "sig": "3f9797f3fa383dfc4815dbed90b1b359acb8fc205dae3a3ebf1de4aadda2ad0c",
@@ -30,8 +30,8 @@
       "version": "1.2.8"
     },
     "novelai-assistant": {
-      "sig": "d1306aea11693805db71cf1145686be285c8d6d16390c8c5554fefbd5e8f1260",
-      "version": "1.0.0"
+      "sig": "f32aa8d4e31fad001a84bed87c7585c3e98bbd6c688ad15bfa148030a6179b2e",
+      "version": "1.0.6"
     }
   }
 }
