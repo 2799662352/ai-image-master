@@ -159,6 +159,10 @@ export interface AgentApi {
   renameThread: (threadId: string, title: string) => Promise<void>
   /** Pin / unpin a conversation in the sidebar (persisted on the thread row). */
   setThreadPinned: (threadId: string, pinned: boolean) => Promise<void>
+  /** Fork an existing App conversation (DB history + Codex server context) into a new independent thread. */
+  forkThread: (
+    threadId: string,
+  ) => Promise<{ ok: boolean; error?: string; thread?: AgentThreadSummary }>
   deleteThread: (threadId: string) => Promise<void>
   onEvent: (handler: (event: AgentStreamEvent) => void) => () => void
   onToolRequest: (handler: (request: AgentToolRequest) => void) => () => void

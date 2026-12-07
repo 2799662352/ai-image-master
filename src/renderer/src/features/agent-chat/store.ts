@@ -998,6 +998,13 @@ interface AgentChatState extends ModelRoutingSlice {
    * refresh restores the server truth.
    */
   setThreadPinned: (threadId: string, pinned: boolean) => Promise<void>
+  /**
+   * Fork an App conversation into a brand-new independent thread (cloning both
+   * DB history and Codex server context), refresh the sidebar list, and switch
+   * directly into the forked thread. Returns the outcome instead of throwing so
+   * the sidebar menu can display failures inline.
+   */
+  forkThread: (threadId: string) => Promise<{ ok: boolean; error?: string; threadId?: string }>
   deleteThread: (threadId: string) => Promise<void>
   /**
    * Choose whether ONE conversation feeds the cross-session memory store.
@@ -4024,6 +4031,28 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       // Success or failure, the row is the truth — this either confirms the
       // optimistic patch or rolls it back.
       await get().refreshThreadList()
+    }
+  },
+
+  forkThread: async (threadId) => {
+    if (!threadId) return { ok: false, error: '会话尚未创建' }
+    if (get().runningByThread[threadId]) {
+      return { ok: false, error: '当前对话正在运行中，请等待本轮回复完成后再分支' }
+    }
+    const agent = getAgentApi()
+    if (!agent?.forkThread) {
+      return { ok: false, error: '当前版本不支持分支对话' }
+    }
+    try {
+      const res = await agent.forkThread(threadId)
+      if (!res?.ok || !res.thread?.id) {
+        return { ok: false, error: res?.error ?? '分支对话失败' }
+      }
+      await get().refreshThreadList()
+      await get().switchThread(res.thread.id)
+      return { ok: true, threadId: res.thread.id }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   },
 

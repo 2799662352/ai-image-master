@@ -374,6 +374,7 @@ const IPC_CHANNELS = {
     OPEN_THREAD: 'agent:open-thread',
     RENAME_THREAD: 'agent:rename-thread',
     SET_THREAD_PINNED: 'agent:set-thread-pinned',
+    FORK_THREAD: 'agent:fork-thread',
     DELETE_THREAD: 'agent:delete-thread',
     GET_PROVIDERS: 'agent:get-providers',
     SET_ACTIVE_PROVIDER: 'agent:set-active-provider',
@@ -1288,6 +1289,12 @@ const electronAPI: ElectronAPI = {
 
     setThreadPinned: (threadId: string, pinned: boolean) =>
       safeInvoke<void>(IPC_CHANNELS.AGENT.SET_THREAD_PINNED, threadId, pinned),
+
+    forkThread: (threadId: string) =>
+      safeInvoke<{ ok: boolean; error?: string; thread?: AgentThreadSummary }>(
+        IPC_CHANNELS.AGENT.FORK_THREAD,
+        threadId,
+      ),
 
     deleteThread: (threadId: string) =>
       safeInvoke<void>(IPC_CHANNELS.AGENT.DELETE_THREAD, threadId),

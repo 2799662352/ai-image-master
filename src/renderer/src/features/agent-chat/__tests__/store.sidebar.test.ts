@@ -73,4 +73,79 @@ describe('sidebar state', () => {
     expect(useAgentChatStore.getState().sidebarWidth).toBe(280)
     expect(globalThis.localStorage?.getItem('catimation.agent.sidebarWidth')).toBe('280')
   })
+
+  it('forkThread calls preload API, refreshes thread list, and switches into the forked thread', async () => {
+    const forkThread = vi.fn().mockResolvedValue({
+      ok: true,
+      thread: {
+        id: 'local-1-fork',
+        title: 'Local (Fork)',
+        createdAt: '',
+        updatedAt: '',
+        lastMessageAt: new Date().toISOString(),
+      },
+    })
+    const listThreads = vi.fn().mockResolvedValue([
+      { id: 'local-1-fork', title: 'Local (Fork)', createdAt: '', updatedAt: '' },
+      { id: 'local-1', title: 'Local', createdAt: '', updatedAt: '' },
+    ])
+    const openThread = vi.fn().mockResolvedValue({
+      id: 'local-1-fork',
+      title: 'Local (Fork)',
+      model: 'gpt-6.2-sol',
+      messages: [],
+    })
+    ;(globalThis as unknown as {
+      window: {
+        electronAPI: {
+          agent: {
+            forkThread: typeof forkThread
+            listThreads: typeof listThreads
+            openThread: typeof openThread
+          }
+        }
+      }
+    }).window = {
+      electronAPI: { agent: { forkThread, listThreads, openThread } },
+    }
+    const { useAgentChatStore } = await import('../store')
+    useAgentChatStore.setState({
+      threadId: 'local-1',
+      threadList: [{ id: 'local-1', title: 'Local', createdAt: '', updatedAt: '' }],
+    })
+
+    const res = await useAgentChatStore.getState().forkThread('local-1')
+
+    expect(res).toEqual({ ok: true, threadId: 'local-1-fork' })
+    expect(forkThread).toHaveBeenCalledWith('local-1')
+    expect(listThreads).toHaveBeenCalled()
+    expect(openThread).toHaveBeenCalledWith('local-1-fork')
+    expect(useAgentChatStore.getState().threadId).toBe('local-1-fork')
+  })
+
+  it('forkThread blocks forking a running thread and surfaces backend errors without switching', async () => {
+    const forkThread = vi.fn().mockResolvedValue({ ok: false, error: 'no rollout found' })
+    const listThreads = vi.fn()
+    ;(globalThis as unknown as {
+      window: { electronAPI: { agent: { forkThread: typeof forkThread; listThreads: typeof listThreads } } }
+    }).window = {
+      electronAPI: { agent: { forkThread, listThreads } },
+    }
+    const { useAgentChatStore } = await import('../store')
+    useAgentChatStore.setState({
+      threadId: 'local-1',
+      runningByThread: { 'local-1': true },
+    })
+
+    const blocked = await useAgentChatStore.getState().forkThread('local-1')
+    expect(blocked.ok).toBe(false)
+    expect(blocked.error).toMatch(/运行中/)
+    expect(forkThread).not.toHaveBeenCalled()
+
+    useAgentChatStore.setState({ runningByThread: {} })
+    const failed = await useAgentChatStore.getState().forkThread('local-1')
+    expect(failed).toEqual({ ok: false, error: 'no rollout found' })
+    expect(listThreads).not.toHaveBeenCalled()
+    expect(useAgentChatStore.getState().threadId).toBe('local-1')
+  })
 })

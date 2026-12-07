@@ -169,6 +169,107 @@ export class ThreadStore {
     await this.prisma.agentThread.delete({ where: { id: threadId } })
   }
 
+  /**
+   * Clone an existing conversation (thread metadata, ordered messages with
+   * `codexReconcile`, tool calls, artifacts with remapped messageId, and
+   * attachments) into a brand-new independent DB thread.
+   *
+   * `codexThreadId` starts null so the caller (`AgentManager.forkThread`) can
+   * run `thread/fork` pinned to the new `cloned.id` before persisting the new
+   * rollout UUID; `manualTitle` is forced true so the first reply in the fork
+   * never overwrites the forked title. On any child-insert failure the freshly
+   * created row is deleted (cascade) so no half-cloned thread is left behind.
+   */
+  async cloneThread(sourceThreadId: string, options?: { title?: string }) {
+    const source = await this.loadThread(sourceThreadId)
+    if (!source) throw new Error('Thread not found')
+
+    const baseTitle = source.title.trim() || 'Untitled'
+    const title = options?.title?.trim() || `${baseTitle} (Fork)`
+    const now = new Date()
+
+    const created = await this.prisma.agentThread.create({
+      data: {
+        title,
+        model: source.model,
+        manualTitle: true,
+        codexThreadId: null,
+        gatewayId: source.gatewayId ?? null,
+        modelProvider: source.modelProvider ?? null,
+        memoryMode: source.memoryMode ?? null,
+        pinnedAt: null,
+        lastMessageAt: now,
+      },
+    })
+
+    const messageIdMap = new Map<string, string>()
+    try {
+      for (const msg of source.messages ?? []) {
+        const clonedMsg = await this.prisma.agentMessage.create({
+          data: {
+            threadId: created.id,
+            role: msg.role,
+            items: msg.items as Prisma.InputJsonValue,
+            createdAt: msg.createdAt,
+          },
+        })
+        messageIdMap.set(msg.id, clonedMsg.id)
+
+        for (const tc of msg.toolCalls ?? []) {
+          await this.prisma.agentToolCall.create({
+            data: {
+              messageId: clonedMsg.id,
+              toolName: tc.toolName,
+              paramsJson: tc.paramsJson as Prisma.InputJsonValue,
+              ...(tc.resultJson !== null && tc.resultJson !== undefined
+                ? { resultJson: tc.resultJson as Prisma.InputJsonValue }
+                : {}),
+              status: tc.status,
+              ...(tc.durationMs !== null && tc.durationMs !== undefined
+                ? { durationMs: tc.durationMs }
+                : {}),
+              createdAt: tc.createdAt,
+            },
+          })
+        }
+      }
+
+      for (const art of source.artifacts ?? []) {
+        await this.prisma.agentArtifact.create({
+          data: {
+            threadId: created.id,
+            messageId: art.messageId ? (messageIdMap.get(art.messageId) ?? null) : null,
+            type: art.type,
+            uri: art.uri,
+            metadata: art.metadata as Prisma.InputJsonValue,
+            createdAt: art.createdAt,
+          },
+        })
+      }
+
+      for (const att of source.attachments ?? []) {
+        await this.prisma.agentAttachment.create({
+          data: {
+            threadId: created.id,
+            originalName: att.originalName,
+            localPath: att.localPath,
+            mime: att.mime,
+            size: att.size,
+            uploadedAt: att.uploadedAt,
+          },
+        })
+      }
+    } catch (err) {
+      await this.prisma.agentThread.delete({ where: { id: created.id } }).catch(() => undefined)
+      throw err
+    }
+
+    return {
+      ...created,
+      messageCount: (source.messages ?? []).length,
+    }
+  }
+
   async updateLastMessageAt(threadId: string): Promise<void> {
     await this.prisma.agentThread.update({
       where: { id: threadId },
