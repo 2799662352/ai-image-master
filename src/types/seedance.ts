@@ -68,6 +68,8 @@ export type VideoModelAlias =
   | 'dreamina-seedance-2-5-flash'
   | 'wan3'
   | 'wan3-prime'
+  // 阿里万相 261205 邀测模型（灰测中），经 Miau 网关走 DashScope video-synthesis。
+  | 'happywan-preview'
   | 'kling4'
   | 'kling4-omni'
   | 'depth'
@@ -147,6 +149,11 @@ export interface SeedanceModelCapabilities {
   channel: VideoModelChannel
   /** 怎么对待人像库引用 `asset://`。见 `AssetRefPolicy`。 */
   assetRefs: AssetRefPolicy
+  /**
+   * 灰测中模型：工作台选择器行与触发按钮展示虚线灰框 +「灰测」徽标，仍可直接选中发起生成；
+   * 测通转正后移除此标记即可，无需改动 UI 分支。
+   */
+  grayTest?: boolean
   /**
    * 是否支持样片(Seedance 2.5 Draft:先出 480p 预览,满意后用样片任务号出成片)。
    * 另外还看钱包:缺省只有平台余额,见 `draftBillings` 与 `seedanceDraftBillingAllowed`。
@@ -313,6 +320,9 @@ export function coerceVideoOutputFormat(raw: unknown): VideoOutputFormat | undef
  * 且**没有** 21:9。
  */
 const WAN3_RATIOS: readonly string[] = ['adaptive', '16:9', '9:16', '4:3', '3:4', '1:1'] as const
+
+/** 万相 261205（happywan-preview）在万相 3.0 基础上新增 `21:9` 画幅。 */
+const HAPPYWAN_RATIOS: readonly string[] = [...WAN3_RATIOS, '21:9'] as const
 
 /** 万相 3.0：只开四种，理由见下面 `wan3` 那行的注释。 */
 const WAN3_MODES: readonly VideoWorkbenchMode[] = [
@@ -871,6 +881,41 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     multiShot: false,
   },
   /**
+   * 阿里万相 261205 邀测模型（`happywan-preview`，灰测中），经 Miau 网关打 DashScope。
+   *
+   * 相对 wan3 的差异（对齐 new-api #225 与 sora-ui #351）：
+   * - 时长放宽到 2–45 秒整数或 -1（智能时长）；
+   * - 画幅增加 21:9；
+   * - 多模态上限放宽到 50 图 / 10 视频 / 10 音频（合计 70）；
+   * - 不支持 documentOrLink、seed、prompt_extend，仍不走人像库（只收公网 URL）。
+   */
+  'happywan-preview': {
+    provider: 'miau',
+    channel: 'wan',
+    assetRefs: 'none',
+    draft: false,
+    grayTest: true,
+    ratios: HAPPYWAN_RATIOS,
+    seedMax: 0,
+    modes: WAN3_MODES,
+    duration: { min: 2, max: 45 },
+    resolutions: ['480p', '720p', '1080p'],
+    maxImages: 50,
+    maxVideos: 10,
+    maxAudios: 10,
+    maxMaterialsTotal: 70,
+    subtitleErase: false,
+    audioOnlyReference: true,
+    taskModes: [],
+    sourceVideoTransform: false,
+    defaultRatio: 'adaptive',
+    smartDuration: true,
+    documentSlot: false,
+    publicUrlMediaOnly: false,
+    webSearch: false,
+    multiShot: false,
+  },
+  /**
    * 可灵 4.0（`kling-v4-vod`）—— 腾讯云 VOD AIGC 的可灵,经 Miau 网关(渠道类型 76)。
    *
    * 数字出自网关契约(new-api #183 `relay/channel/task/tencentvod/kling.go`):
@@ -988,6 +1033,11 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
 
 export function capabilitiesFor(alias: SeedanceModelAlias): SeedanceModelCapabilities {
   return SEEDANCE_MODEL_CAPABILITIES[alias]
+}
+
+/** 该模型是否处于灰测中（UI 仅做灰测视觉标注，仍允许点击选中发起任务）。 */
+export function isGrayTestVideoModel(alias: VideoModelAlias | undefined): boolean {
+  return Boolean(alias && SEEDANCE_MODEL_CAPABILITIES[alias]?.grayTest)
 }
 
 /**

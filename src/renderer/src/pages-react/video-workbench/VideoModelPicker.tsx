@@ -32,7 +32,12 @@ import {
   type ReactElement,
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { SeedanceModelAlias, VideoBillingSource, VideoModelChannel } from '../../../../types/seedance'
+import {
+  isGrayTestVideoModel,
+  type SeedanceModelAlias,
+  type VideoBillingSource,
+  type VideoModelChannel,
+} from '../../../../types/seedance'
 import {
   channelGroupOf,
   groupModelsByChannel,
@@ -69,6 +74,7 @@ export function VideoModelPicker({
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const label = modelLabel(value)
+  const triggerGray = isGrayTestVideoModel(value)
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false)
@@ -92,10 +98,12 @@ export function VideoModelPicker({
         aria-expanded={open}
         disabled={disabled}
         title="选择渠道与模型"
-        className={`vw-mp-trigger${open ? ' is-open' : ''}`}
+        data-gray-test={triggerGray ? 'true' : undefined}
+        className={`vw-mp-trigger${open ? ' is-open' : ''}${triggerGray ? ' is-gray-test' : ''}`}
         onClick={() => setOpen((cur) => !cur)}
       >
         <span className="vw-mp-trigger__name">{label}</span>
+        {triggerGray ? <span className="vw-mp-gray-badge">灰测</span> : null}
         <span className="vw-mp-trigger__caret" aria-hidden="true">▾</span>
       </button>
       {open && !disabled ? (
@@ -337,13 +345,15 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
           {active.models.map((model) => {
             const selected = model === value
             const hint = modelHint(model, billing)
+            const gray = isGrayTestVideoModel(model)
             return (
               <button
                 key={model}
                 type="button"
-                className={`vw-mp-opt${selected ? ' is-on' : ''}`}
+                className={`vw-mp-opt${selected ? ' is-on' : ''}${gray ? ' is-gray-test' : ''}`}
                 data-vw-mp-option=""
                 data-model={model}
+                data-gray-test={gray ? 'true' : undefined}
                 aria-current={selected ? 'true' : undefined}
                 tabIndex={model === rovingModel ? 0 : -1}
                 // 别名放 tooltip:agent / 任务详情 / 导出文件里写的是这个字,不是界面上的叫法
@@ -352,7 +362,10 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
                 onFocus={() => setFocusModel(model)}
                 onClick={() => onSelect(model)}
               >
-                <span className="vw-mp-opt__name">{modelNameInChannel(model)}</span>
+                <span className="vw-mp-opt__head">
+                  <span className="vw-mp-opt__name">{modelNameInChannel(model)}</span>
+                  {gray ? <span className="vw-mp-gray-badge">灰测</span> : null}
+                </span>
                 {hint ? <span className="vw-mp-opt__desc">{hint}</span> : null}
               </button>
             )

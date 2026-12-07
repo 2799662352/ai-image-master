@@ -8,7 +8,11 @@
 import type { SeedanceModelAlias } from '../../../types/seedance'
 import { DEPTH_UPSTREAM_MODEL_ID_BASE } from '../depth/model'
 import { KLING_4_OMNI_UPSTREAM_MODEL_ID, KLING_4_UPSTREAM_MODEL_ID } from '../kling/model'
-import { WAN3_PRIME_UPSTREAM_MODEL_ID, WAN3_UPSTREAM_MODEL_ID } from '../wan3/model'
+import {
+  HAPPYWAN_UPSTREAM_MODEL_ID,
+  WAN3_PRIME_UPSTREAM_MODEL_ID,
+  WAN3_UPSTREAM_MODEL_ID,
+} from '../wan3/model'
 
 /**
  * 网关目录里的上游模型 ID。MCP 别名仍是 2.0 / 2.0-fast / 2.0-mini / 2.5 / 2.5-flash(火山方舟),
@@ -40,6 +44,7 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash',
   wan3: WAN3_UPSTREAM_MODEL_ID,
   'wan3-prime': WAN3_PRIME_UPSTREAM_MODEL_ID,
+  'happywan-preview': HAPPYWAN_UPSTREAM_MODEL_ID,
   kling4: KLING_4_UPSTREAM_MODEL_ID,
   'kling4-omni': KLING_4_OMNI_UPSTREAM_MODEL_ID,
   depth: DEPTH_UPSTREAM_MODEL_ID_BASE,

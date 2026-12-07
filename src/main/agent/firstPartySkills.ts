@@ -178,8 +178,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       'b868a45d6b5f980796429180efcf1e28cdd64416463b4b34c449bcfaebde6825',
       // apihk line: dreamina-seedance-* routing + lenient-review note (2026-12-01).
       '26e7f11c883575918e68d314d59c0d8aff5ab434f5b2fdb15b2bda59e4b52d8e',
-      // apihk draft (dreamina-seedance-2-5 sample → 1080p formal) opened (2026-12-02) — current.
+      // apihk draft (dreamina-seedance-2-5 sample → 1080p formal) opened (2026-12-02).
       '220ef8ceff10e01dfb4e5728e5f5e8f1ef6a7dc0450cf6010d3e044c9d7f5f29',
+      // happywan-preview (万相 261205 灰测) added (2026-12-07) — current.
+      'd97fff9898cbc92473b377cee7ab5e6eba15b67f5ba8cee55ac88b3cee50c017',
     ]),
   ],
 ])

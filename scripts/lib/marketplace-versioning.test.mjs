@@ -13,6 +13,7 @@ import {
   decideVersion,
   nextStateFromDecisions,
   pluginContentSignature,
+  resolvePublishTargets,
   stripVersion,
 } from './marketplace-versioning.mjs'
 
@@ -95,4 +96,18 @@ test('nextStateFromDecisions maps name → {sig,version}', () => {
     a: { sig: 'SA', version: '1.0.0' },
     b: { sig: 'SB', version: '2.0.1' },
   })
+})
+
+test('resolvePublishTargets: default is r2, supports cos / both via CLI and env', () => {
+  assert.deepEqual(resolvePublishTargets([], {}), ['r2'])
+  assert.deepEqual(resolvePublishTargets(['--cos'], {}), ['cos'])
+  assert.deepEqual(resolvePublishTargets(['--r2'], {}), ['r2'])
+  assert.deepEqual(resolvePublishTargets(['--both'], {}), ['r2', 'cos'])
+  assert.deepEqual(resolvePublishTargets(['--r2', '--cos'], {}), ['r2', 'cos'])
+  assert.deepEqual(resolvePublishTargets(['--target', 'both'], {}), ['r2', 'cos'])
+  assert.deepEqual(resolvePublishTargets(['--target=cos'], {}), ['cos'])
+  assert.deepEqual(resolvePublishTargets([], { PUBLISH_TARGET: 'both' }), ['r2', 'cos'])
+  assert.deepEqual(resolvePublishTargets(['--r2'], { PUBLISH_TARGET: 'cos' }), ['r2'])
+  assert.throws(() => resolvePublishTargets(['--target'], {}), /Missing value/)
+  assert.throws(() => resolvePublishTargets(['--target=oss'], {}), /Invalid publish target/)
 })

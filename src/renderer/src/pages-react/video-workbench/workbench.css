@@ -567,6 +567,8 @@
 .vw-mp-trigger__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vw-mp-trigger__caret { flex: none; font-size: 10px; color: #71717a; }
 .vw-mp-trigger.is-open .vw-mp-trigger__caret { color: #fce300; }
+.vw-mp-trigger.is-gray-test { border-style: dashed; border-color: #71717a; background: rgba(113, 113, 122, 0.14); }
+.vw-mp-trigger.is-gray-test:hover:not(:disabled), .vw-mp-trigger.is-gray-test:focus-visible, .vw-mp-trigger.is-gray-test.is-open { border-color: #fce300; }
 
 .vw-mp { position: fixed; z-index: 90; display: flex; width: 468px; max-width: calc(100vw - 16px); max-height: min(420px, calc(100vh - 16px)); background: #111113; border: 1px solid #3f3f46; box-shadow: 0 0 14px rgba(252, 227, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.5); font-size: 12px; color: #e4e4e7; }
 .vw-mp-rail { flex: none; width: 132px; padding: 4px 0; border-right: 1px solid #27272a; overflow-y: auto; }
@@ -583,9 +585,13 @@
 .vw-mp-rows { flex: 1; min-height: 0; padding: 4px 0; overflow-y: auto; }
 .vw-mp-opt { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 12px; color: #e4e4e7; text-align: left; background: transparent; }
 .vw-mp-opt:hover, .vw-mp-opt:focus-visible { background: #18181b; color: #fff; outline: none; box-shadow: inset 2px 0 0 #fce300; }
+.vw-mp-opt.is-gray-test { width: calc(100% - 12px); margin: 2px 6px; padding: 6px 8px; border: 1px dashed rgba(161, 161, 170, 0.48); background: rgba(113, 113, 122, 0.08); }
+.vw-mp-opt.is-gray-test:hover, .vw-mp-opt.is-gray-test:focus-visible { border-color: rgba(252, 227, 0, 0.65); }
+.vw-mp-opt__head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .vw-mp-opt__name { font-size: 12px; font-weight: 600; }
 .vw-mp-opt.is-on .vw-mp-opt__name { color: #fce300; }
 .vw-mp-opt__desc { font-size: 10px; line-height: 1.4; color: #71717a; }
+.vw-mp-gray-badge { flex: none; padding: 1px 4px; font-size: 9px; font-weight: 600; line-height: 1.2; color: #a1a1aa; border: 1px dashed #71717a; background: rgba(113, 113, 122, 0.18); }
 
 /* 危险按钮:彻底删除 / 清空回收站;armed = 已点第一下,等第二下确认 */
 .vw-danger { height: 28px; padding: 0 10px; border: 1px solid #4a1f1f; color: #f87171; font-size: 11px; background: transparent; white-space: nowrap; }
