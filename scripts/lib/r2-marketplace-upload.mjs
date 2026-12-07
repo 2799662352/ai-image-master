@@ -11,10 +11,82 @@
  * content-addressed `.zip` archives are tagged `public, max-age=31536000, immutable`.
  */
 
+import http from 'node:http'
+import https from 'node:https'
+
 export const DEFAULT_R2_PUBLIC_BASE_URL = 'https://assets.catimation.com'
 export const DEFAULT_R2_UPLOAD_BASE_URL = 'https://upload.catimation.com'
 export const DEFAULT_R2_BUCKET = 'catimation-assets'
 export const DEFAULT_CF_ACCOUNT_ID = '75e143bbfb7b071862eb4005ea3a0eb3'
+
+/**
+ * Fresh-socket PUT helper (`agent: false`, `Connection: close`) with bounded
+ * retries on transient socket drops / 5xx. Node undici's default keep-alive
+ * pool reliably trips `UND_ERR_SOCKET: other side closed` when streaming 3–5 MB
+ * plugin bundles through local TUN proxies.
+ */
+function putBufferOnce(targetUrl, headers, buf) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(targetUrl)
+    const mod = u.protocol === 'http:' ? http : https
+    const req = mod.request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'http:' ? 80 : 443),
+        path: `${u.pathname}${u.search}`,
+        method: 'PUT',
+        agent: false,
+        timeout: 120_000,
+        headers: {
+          ...headers,
+          'Content-Length': buf.length,
+          Connection: 'close',
+        },
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString('utf8'),
+          })
+        })
+      },
+    )
+    req.on('timeout', () => {
+      req.destroy(new Error(`PUT ${u.pathname} timed out after 120s`))
+    })
+    req.on('error', reject)
+    req.end(buf)
+  })
+}
+
+async function putBufferWithRetry(targetUrl, headers, buf, label) {
+  const maxAttempts = 3
+  let lastErr
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await putBufferOnce(targetUrl, headers, buf)
+      if (res.status >= 200 && res.status < 300) return
+      const err = new Error(`${label} failed: HTTP ${res.status} ${res.text.slice(0, 200)}`)
+      if (res.status >= 500 && attempt < maxAttempts) {
+        lastErr = err
+        await new Promise((r) => setTimeout(r, 1500 * attempt))
+        continue
+      }
+      throw err
+    } catch (err) {
+      lastErr = err
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt))
+        continue
+      }
+      throw lastErr
+    }
+  }
+}
 
 function encodeKeyPath(key) {
   return key
@@ -59,40 +131,34 @@ export function createR2MarketplaceUploader({ dryRun = false, env = process.env 
       return
     }
     const cacheControl = cacheControlForMarketplaceKey(cleanKey)
-    const body = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+    const bodyBuf = Buffer.isBuffer(buf) ? buf : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength)
 
     if (mode === 'worker-admin') {
       const target = `${uploadBaseUrl}/admin/object/${encodeKeyPath(cleanKey)}`
-      const res = await fetch(target, {
-        method: 'PUT',
-        headers: {
+      await putBufferWithRetry(
+        target,
+        {
           Authorization: `Bearer ${adminSecret}`,
           'Content-Type': contentType,
           'X-Cache-Control': cacheControl,
         },
-        body,
-      })
-      if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new Error(`R2 worker PUT ${cleanKey} failed: HTTP ${res.status} ${text.slice(0, 200)}`)
-      }
+        bodyBuf,
+        `R2 worker PUT ${cleanKey}`,
+      )
       return
     }
 
     const target = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/${encodeKeyPath(cleanKey)}`
-    const res = await fetch(target, {
-      method: 'PUT',
-      headers: {
+    await putBufferWithRetry(
+      target,
+      {
         Authorization: `Bearer ${cfToken}`,
         'Content-Type': contentType,
         'Cache-Control': cacheControl,
       },
-      body,
-    })
-    if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      throw new Error(`Cloudflare R2 API PUT ${cleanKey} failed: HTTP ${res.status} ${text.slice(0, 200)}`)
-    }
+      bodyBuf,
+      `Cloudflare R2 API PUT ${cleanKey}`,
+    )
   }
 
   return {
