@@ -343,10 +343,9 @@ export function buildWan3CreateBody(
   return {
     model: wan3UpstreamModelId(alias),
     prompt,
-    // 顶层 seconds/size 与 metadata.parameters 同时给：网关先读顶层做默认值，
-    // metadata 合并在其后，`duration: -1` 因此能活着到上游（见网关 adaptor 的
-    // 「默认 5 秒延后到 metadata 合并之后」）。
-    ...(duration !== undefined ? { seconds: String(duration) } : {}),
+    // 顶层 seconds 仅传正秒数；智能时长（-1）通过 metadata.parameters.duration 传递，
+    // 避免撞网关通用入口的 seconds>=1 校验（见网关 adaptor 的「默认时长延后到 metadata 合并之后」）。
+    ...(duration !== undefined && duration > 0 ? { seconds: String(duration) } : {}),
     ...(resolution ? { size: resolution } : {}),
     metadata: {
       input: { media },
