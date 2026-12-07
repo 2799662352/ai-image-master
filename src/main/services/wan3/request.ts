@@ -110,12 +110,15 @@ function requireHttpUrl(raw: unknown, label: string): string {
 }
 
 /** 无值返回 undefined；非法直接抛。三个 normalize 都是这个约定。 */
-export function normalizeWan3Duration(duration: number | undefined): number | undefined {
+export function normalizeWan3Duration(
+  duration: number | undefined,
+  model: Wan3Alias = 'wan3',
+): number | undefined {
   if (duration === undefined || duration === null) return undefined
   const n = Number(duration)
   if (!Number.isFinite(n)) throw new Wan3RequestError('时长无效')
   if (n === -1) return -1
-  const { min, max } = capabilitiesFor('wan3').duration
+  const { min, max } = capabilitiesFor(model).duration
   if (!Number.isInteger(n) || n < min || n > max) {
     throw new Wan3RequestError(`时长须为 ${min}–${max} 秒整数，或 -1（智能时长）`)
   }
@@ -123,22 +126,30 @@ export function normalizeWan3Duration(duration: number | undefined): number | un
 }
 
 /** 内部小写 → 官方大写。空值返回 undefined。 */
-export function normalizeWan3Resolution(resolution: string | undefined): string | undefined {
+export function normalizeWan3Resolution(
+  resolution: string | undefined,
+  model: Wan3Alias = 'wan3',
+): string | undefined {
   if (typeof resolution !== 'string' || !resolution.trim()) return undefined
   const lower = resolution.trim().toLowerCase()
-  if (!capabilitiesFor('wan3').resolutions.includes(lower)) {
+  const allowed = capabilitiesFor(model).resolutions
+  if (!allowed.includes(lower)) {
     throw new Wan3RequestError(
-      `万相 3.0 仅支持 ${capabilitiesFor('wan3').resolutions.join(' / ')}，收到 ${resolution}`,
+      `万相 3.0 仅支持 ${allowed.join(' / ')}，收到 ${resolution}`,
     )
   }
   return lower.toUpperCase()
 }
 
-export function normalizeWan3Ratio(ratio: string | undefined): string | undefined {
+export function normalizeWan3Ratio(
+  ratio: string | undefined,
+  model: Wan3Alias = 'wan3',
+): string | undefined {
   if (typeof ratio !== 'string' || !ratio.trim()) return undefined
   const trimmed = ratio.trim()
-  if (!WAN3_ALLOWED_RATIOS.includes(trimmed)) {
-    throw new Wan3RequestError(`万相 3.0 不支持画幅 ${trimmed}，可用：${WAN3_ALLOWED_RATIOS.join(' / ')}`)
+  const allowed = capabilitiesFor(model).ratios
+  if (!allowed.includes(trimmed)) {
+    throw new Wan3RequestError(`万相 3.0 不支持画幅 ${trimmed}，可用：${allowed.join(' / ')}`)
   }
   return trimmed
 }
@@ -160,8 +171,9 @@ export interface Wan3ResolvedMedia {
 export function buildWan3ReferenceMedia(
   mode: VideoWorkbenchMode,
   resolved: Wan3ResolvedMedia,
+  model: Wan3Alias = 'wan3',
 ): Wan3MediaItem[] {
-  const caps = capabilitiesFor('wan3')
+  const caps = capabilitiesFor(model)
   const images = resolved.imageUrls ?? []
   const videos = resolved.videoUrls ?? []
   const audios = resolved.audioUrls ?? []
@@ -226,8 +238,12 @@ export function mergeWan3DocumentOrLink(
   base: readonly Wan3MediaItem[],
   doc: Wan3DocumentOrLink | undefined | null,
   mode: VideoWorkbenchMode,
+  model: Wan3Alias = 'wan3',
 ): Wan3MediaItem[] {
   if (!doc) return [...base]
+  if (!capabilitiesFor(model).documentSlot) {
+    throw new Wan3RequestError(`模型 ${model} 不支持文档或网页链接槽位`)
+  }
   if (FRAME_MODES.has(mode)) {
     throw new Wan3RequestError('首帧 / 首尾帧模式不能同时使用文档或网页链接')
   }
@@ -287,7 +303,7 @@ export interface Wan3CreateTaskBody {
      */
     media: Wan3MediaItem[]
     parameters: {
-      prompt_extend: boolean
+      prompt_extend?: boolean
       audio: boolean
       /** 恒为 false，理由见 `buildWan3CreateBody`。 */
       watermark: boolean
@@ -306,21 +322,26 @@ export function buildWan3CreateBody(
   const prompt = input.prompt.trim()
   if (!prompt) throw new Wan3RequestError('提示词不能为空')
 
+  // 运行时也校验一次,不只靠类型。`**/*.test.ts` 被 tsconfig 排除(见其 exclude),
+  // 测试里漏传 `model` 编译期不会报,而 `undefined` 在三元里会静默落到标准档
+  // —— 那正是「界面选了 Prime、实际跑标准档」这个无声故障的入口。
+  const alias = asWan3Alias(input.model)
+  const caps = capabilitiesFor(alias)
+  const isHappyWan = alias === 'happywan-preview'
+
   const media = mergeWan3DocumentOrLink(
-    buildWan3ReferenceMedia(input.mode, resolved),
+    buildWan3ReferenceMedia(input.mode, resolved, alias),
     input.documentOrLink,
     input.mode,
+    alias,
   )
 
-  const resolution = normalizeWan3Resolution(input.resolution)
-  const ratio = normalizeWan3Ratio(input.ratio)
-  const duration = normalizeWan3Duration(input.duration)
+  const resolution = normalizeWan3Resolution(input.resolution, alias)
+  const ratio = normalizeWan3Ratio(input.ratio, alias)
+  const duration = normalizeWan3Duration(input.duration, alias)
 
   return {
-    // 运行时也校验一次,不只靠类型。`**/*.test.ts` 被 tsconfig 排除(见其 exclude),
-    // 测试里漏传 `model` 编译期不会报,而 `undefined` 在三元里会静默落到标准档
-    // —— 那正是「界面选了 Prime、实际跑标准档」这个无声故障的入口。
-    model: wan3UpstreamModelId(asWan3Alias(input.model)),
+    model: wan3UpstreamModelId(alias),
     prompt,
     // 顶层 seconds/size 与 metadata.parameters 同时给：网关先读顶层做默认值，
     // metadata 合并在其后，`duration: -1` 因此能活着到上游（见网关 adaptor 的
@@ -331,8 +352,8 @@ export function buildWan3CreateBody(
       input: { media },
       media,
       parameters: {
-        // 官方默认开启的提示词扩写。
-        prompt_extend: true,
+        // wan3 / wan3-prime 官方默认开启提示词扩写；happywan-preview 上游不接收该字段。
+        ...(!isHappyWan ? { prompt_extend: true } : {}),
         // 官方默认有声；只有用户显式关掉才传 false。
         audio: input.generateAudio !== undefined ? Boolean(input.generateAudio) : true,
         // 恒为 false，且**不做成开关**。上游当前默认也是 false，所以这行今天不改变
@@ -345,7 +366,8 @@ export function buildWan3CreateBody(
         // 上游是否认这个字段没有实测证据 —— 未知字段被网关静默忽略，试不出来。
         // 但两害相权：传了最坏是被忽略；不传则是「用户设了种子却毫无作用」，
         // 而他从界面上看不出区别，只会以为这个模型不可复现。
-        ...(typeof input.seed === 'number' && Number.isFinite(input.seed)
+        // seedMax === 0（如 happywan-preview）时不透传 seed。
+        ...(caps.seedMax > 0 && typeof input.seed === 'number' && Number.isFinite(input.seed)
           ? { seed: Math.round(input.seed) }
           : {}),
       },

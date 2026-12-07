@@ -116,3 +116,55 @@ export function nextStateFromDecisions(decisions) {
   for (const d of decisions) state[d.name] = { sig: d.sig, version: d.version }
   return state
 }
+
+const VALID_TARGETS = new Set(['r2', 'cos', 'both'])
+
+/**
+ * Resolve marketplace publish storage targets from CLI args & environment.
+ *
+ * Precedence: explicit CLI flags (`--target <r2|cos|both>`, `--both`, `--r2`,
+ * `--cos`) > `env.PUBLISH_TARGET` > default `['r2']`.
+ *
+ * Returns an ordered array of concrete targets: `['r2']`, `['cos']`, or
+ * `['r2', 'cos']` (for `'both'`, overseas R2 first then domestic COS).
+ */
+export function resolvePublishTargets(argv = [], env = {}) {
+  const flags = new Set()
+  let explicitTarget = null
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--both') {
+      flags.add('both')
+    } else if (arg === '--r2') {
+      flags.add('r2')
+    } else if (arg === '--cos') {
+      flags.add('cos')
+    } else if (arg === '--target') {
+      const next = argv[++i]
+      if (!next || next.startsWith('-')) {
+        throw new Error('Missing value for --target (expected r2, cos, or both)')
+      }
+      explicitTarget = next.trim().toLowerCase()
+    } else if (arg.startsWith('--target=')) {
+      explicitTarget = arg.slice('--target='.length).trim().toLowerCase()
+    }
+  }
+
+  let raw = explicitTarget
+  if (!raw) {
+    if (flags.has('both') || (flags.has('r2') && flags.has('cos'))) raw = 'both'
+    else if (flags.has('cos')) raw = 'cos'
+    else if (flags.has('r2')) raw = 'r2'
+    else if (env.PUBLISH_TARGET && String(env.PUBLISH_TARGET).trim()) {
+      raw = String(env.PUBLISH_TARGET).trim().toLowerCase()
+    } else {
+      raw = 'r2'
+    }
+  }
+
+  if (!VALID_TARGETS.has(raw)) {
+    throw new Error(`Invalid publish target "${raw}" (expected r2, cos, or both)`)
+  }
+  return raw === 'both' ? ['r2', 'cos'] : [raw]
+}

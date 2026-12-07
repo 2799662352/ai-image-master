@@ -2,8 +2,10 @@
 /**
  * ONE-COMMAND marketplace publisher — plugins + skills, drift-proof.
  *
- *   node scripts/publish-marketplace.mjs            # publish both catalogs
- *   node scripts/publish-marketplace.mjs --dry-run  # full plan, nothing written/uploaded
+ *   node scripts/publish-marketplace.mjs                 # publish both catalogs (default: overseas R2)
+ *   node scripts/publish-marketplace.mjs --cos           # publish both catalogs to domestic COS
+ *   node scripts/publish-marketplace.mjs --both          # publish both catalogs to overseas R2 + domestic COS
+ *   node scripts/publish-marketplace.mjs --both --dry-run # full dual-target plan, nothing written/uploaded
  *
  * What it does, in order:
  *   1. VERSION  — marketplace.json is the single source of truth. Detect each
@@ -29,6 +31,7 @@ import {
   decideVersion,
   nextStateFromDecisions,
   pluginContentSignature,
+  resolvePublishTargets,
 } from './lib/marketplace-versioning.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -40,6 +43,7 @@ const MARKETPLACE_FILE = path.join(PLUGINS_SRC, '.claude-plugin', 'marketplace.j
 const STATE_FILE = path.join(REPO_ROOT, 'scripts', 'plugin-publish-state.json')
 
 const dryRun = process.argv.includes('--dry-run')
+const publishTargets = resolvePublishTargets(process.argv.slice(2), process.env)
 
 async function readJson(file, fallback) {
   try {
@@ -49,11 +53,12 @@ async function readJson(file, fallback) {
   }
 }
 
-function run(label, scriptRelPath, args) {
+function run(label, scriptRelPath, args, envOverride = undefined) {
   console.log(`\n▶ ${label}: node ${scriptRelPath} ${args.join(' ')}`.trimEnd())
   const res = spawnSync(process.execPath, [path.join(REPO_ROOT, scriptRelPath), ...args], {
     cwd: REPO_ROOT,
     stdio: 'inherit',
+    env: envOverride ? { ...process.env, ...envOverride } : process.env,
   })
   if (res.status !== 0) {
     console.error(`\n❌ Step failed: ${label} (exit ${res.status}). Aborting.`)
@@ -92,7 +97,9 @@ async function auditAlignment(marketplace) {
 }
 
 async function main() {
-  console.log(`🚀 Marketplace publish (plugins + skills)${dryRun ? '  [DRY-RUN]' : ''}\n`)
+  console.log(
+    `🚀 Marketplace publish (plugins + skills) [targets: ${publishTargets.join(' + ')}]${dryRun ? '  [DRY-RUN]' : ''}\n`,
+  )
 
   const marketplace = await readJson(MARKETPLACE_FILE, null)
   if (!marketplace) {
@@ -171,10 +178,16 @@ async function main() {
     console.log('\n✔ Audit: marketplace.json == all 3 manifests for every plugin.')
   }
 
-  // ---- STEP 4: publish both catalogs --------------------------------------
-  const pubArgs = dryRun ? ['--dry-run'] : []
-  run('Publish plugin catalog', 'scripts/upload-plugins-to-cos.mjs', pubArgs)
-  run('Publish per-skill catalog', 'scripts/upload-skills-to-cos.mjs', pubArgs)
+  // ---- STEP 4: publish both catalogs to each selected target ---------------
+  // For `--both`, overseas R2 runs first then domestic COS; plugin-publish-state
+  // only advances in STEP 5 after EVERY target succeeds.
+  for (const target of publishTargets) {
+    const tag = target === 'cos' ? 'domestic COS' : 'overseas R2'
+    const pubArgs = [...(target === 'cos' ? ['--cos'] : []), ...(dryRun ? ['--dry-run'] : [])]
+    const childEnv = { PUBLISH_TARGET: target }
+    run(`Publish plugin catalog (${tag})`, 'scripts/upload-plugins-to-cos.mjs', pubArgs, childEnv)
+    run(`Publish per-skill catalog (${tag})`, 'scripts/upload-skills-to-cos.mjs', pubArgs, childEnv)
+  }
 
   // ---- STEP 5: only now is the new baseline true ---------------------------
   if (!dryRun) {

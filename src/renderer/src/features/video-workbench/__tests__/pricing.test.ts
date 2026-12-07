@@ -163,6 +163,10 @@ describe('按秒计费(万相)', () => {
     expect(unitPriceCnyPerSecond('wan3', '480p')).toBe(0.3)
     expect(unitPriceCnyPerSecond('wan3', '720p')).toBe(0.6)
     expect(unitPriceCnyPerSecond('wan3', '1080p')).toBe(1.2)
+    expect(unitPriceCnyPerSecond('happywan-preview', '480p')).toBe(0.3)
+    expect(unitPriceCnyPerSecond('happywan-preview', '720p')).toBe(0.6)
+    expect(unitPriceCnyPerSecond('happywan-preview', '1080p')).toBe(1.2)
+    expect(unitPriceCnyPerSecond('happywan-preview', '4k')).toBeNull()
     // 按 token 计费的模型走不到这条路。
     expect(unitPriceCnyPerSecond('2.0', '720p')).toBeNull()
     expect(unitPriceCnyPerSecond('wan3', '4k')).toBeNull()

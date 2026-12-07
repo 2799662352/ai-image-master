@@ -505,6 +505,8 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   wan3: 'wan3',
   // Prime 与标准档共用整条万相链路,只有上游 slug 与单价不同。
   'wan3-prime': 'wan3',
+  // 万相 261205 邀测模型（灰测中）同样走 DashScope video-synthesis 链路。
+  'happywan-preview': 'wan3',
   depth: 'depth',
   // 可灵两档共用整条链路,只有上游 slug 不同(`kling/model.klingUpstreamModelId`)。
   kling4: 'kling',

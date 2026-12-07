@@ -335,12 +335,51 @@ describe('registerVideoTools / schemas', () => {
     // 管 4–15 / 4–30 的差别，schema 这层从来就管不全）。
     expect(schema.safeParse({ prompt: 'x', duration: 3 }).success).toBe(true)
     expect(schema.safeParse({ prompt: 'x', duration: -2 }).success).toBe(false)
-    // schema 放到全模型最宽的 4–30（2.5 需要）；按模型收窄由 validateSeedanceRequest
-    // 在 handler 里做，所以 16 在这一层是合法的、31 才越界。
+    // schema 放到全模型最宽的 2–45（happywan-preview 需要）；按模型收窄由 validateSeedanceRequest
+    // 在 handler 里做，所以 16/45 在这一层是合法的、46 才越界。
     expect(schema.safeParse({ prompt: 'x', duration: 16 }).success).toBe(true)
-    expect(schema.safeParse({ prompt: 'x', duration: 31 }).success).toBe(false)
+    expect(schema.safeParse({ prompt: 'x', duration: 45 }).success).toBe(true)
+    expect(schema.safeParse({ prompt: 'x', duration: 46 }).success).toBe(false)
     expect(schema.safeParse({ prompt: 'x', duration: 15 }).success).toBe(true)
     expect(schema.safeParse({ prompt: 'x', resolution: '4K' }).success).toBe(false)
+  })
+
+  it('generate_video accepts happywan-preview with 45s, 21:9, and 50 reference images', async () => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+    const schema = tools[0].config.inputSchema
+    expect(
+      schema.safeParse({
+        prompt: 'x',
+        model: 'happywan-preview',
+        duration: 45,
+        ratio: '21:9',
+        referenceImages: Array.from({ length: 50 }, (_, i) => `C:/img${i}.png`),
+      }).success,
+    ).toBe(true)
+    expect(
+      schema.safeParse({
+        prompt: 'x',
+        model: 'happywan-preview',
+        referenceImages: Array.from({ length: 51 }, (_, i) => `C:/img${i}.png`),
+      }).success,
+    ).toBe(false)
+
+    await tools[0].handler({
+      prompt: 'x',
+      model: 'happywan-preview',
+      duration: 45,
+      resolution: '1080p',
+      ratio: '21:9',
+    })
+    const [name, params] = router.call.mock.calls[0]
+    expect(name).toBe('generate_video')
+    expect(params).toMatchObject({
+      model: 'happywan-preview',
+      duration: 45,
+      resolution: '1080p',
+      ratio: '21:9',
+    })
   })
 
   it('generate_video handler rejects 1080p on 2.0-fast without calling upstream', async () => {

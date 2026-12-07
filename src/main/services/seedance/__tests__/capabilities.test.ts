@@ -79,11 +79,27 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'dreamina-seedance-2-0-mini',
       'dreamina-seedance-2-5',
       'dreamina-seedance-2-5-flash',
+      'happywan-preview',
       'kling4',
       'kling4-omni',
       'wan3',
       'wan3-prime',
     ])
+  })
+
+  it('happywan-preview 灰测能力:归阿里万相,2–45s/-1,21:9+adaptive,50/10/10,无文档槽/seed', () => {
+    const caps = capabilitiesFor('happywan-preview')
+    expect(caps.channel).toBe('wan')
+    expect(caps.grayTest).toBe(true)
+    expect(caps.duration).toEqual({ min: 2, max: 45 })
+    expect(caps.smartDuration).toBe(true)
+    expect(caps.ratios).toContain('adaptive')
+    expect(caps.ratios).toContain('21:9')
+    expect([caps.maxImages, caps.maxVideos, caps.maxAudios, caps.maxMaterialsTotal]).toEqual([50, 10, 10, 70])
+    expect(caps.documentSlot).toBe(false)
+    expect(caps.seedMax).toBe(0)
+    expect(caps.webSearch).toBe(false)
+    expect(caps.draft).toBe(false)
   })
 
   it('画幅按模型分:万相有 adaptive 没有 21:9,Seedance 反过来', () => {

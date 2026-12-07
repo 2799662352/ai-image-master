@@ -321,10 +321,55 @@ describe('万相档位 → 上游 slug', () => {
   })
 
   it('两档能力完全一致 —— 分叉了就得让 request.ts 认别名', () => {
-    // request.ts 里 `capabilitiesFor('wan3')` 是**写死**的(时长/分辨率/素材上限
-    // 三处校验都读它)。今天两档规格逐项相同,写死是对的;哪天官方给 Prime 放宽
-    // 了时长或分辨率,这条会红 —— 那时要做的不是改这个断言,而是把那三处校验改成
-    // 按传入的别名取能力。
     expect(capabilitiesFor('wan3-prime')).toEqual(capabilitiesFor('wan3'))
+  })
+
+  it('happywan-preview 发 happywan-preview slug:支持 45s、21:9、50 图,不发 prompt_extend/seed,拒文档槽', () => {
+    const imgs = Array.from({ length: 50 }, (_, i) => `https://x/${i}.png`)
+    const body = buildWan3CreateBody(
+      {
+        model: 'happywan-preview',
+        prompt: '城市霓虹雨夜',
+        mode: 'multimodal_ref',
+        resolution: '1080p',
+        ratio: '21:9',
+        duration: 45,
+        seed: 42,
+      },
+      { imageUrls: imgs },
+    )
+    expect(body.model).toBe('happywan-preview')
+    expect(body.metadata.parameters).toEqual({
+      resolution: '1080P',
+      ratio: '21:9',
+      duration: 45,
+      audio: true,
+      watermark: false,
+    })
+    expect(Object.hasOwn(body.metadata.parameters, 'prompt_extend')).toBe(false)
+    expect(Object.hasOwn(body.metadata.parameters, 'seed')).toBe(false)
+    expect(body.metadata.input.media).toHaveLength(50)
+
+    // 46s 被拒、documentOrLink 被拒、wan3 仍保持 30s / 无 21:9
+    expect(() =>
+      buildWan3CreateBody({ model: 'happywan-preview', prompt: 'x', mode: 'text2video', duration: 46 }, {}),
+    ).toThrow(/2–45/)
+    expect(() =>
+      buildWan3CreateBody(
+        {
+          model: 'happywan-preview',
+          prompt: 'x',
+          mode: 'text2video',
+          documentOrLink: { type: 'file', url: 'https://x/a.pdf', displayName: 'a.pdf' },
+        },
+        {},
+      ),
+    ).toThrow(/文档|链接/)
+    expect(() =>
+      buildWan3CreateBody({ model: 'wan3', prompt: 'x', mode: 'text2video', duration: 31 }, {}),
+    ).toThrow(/2–30/)
+    expect(() =>
+      buildWan3CreateBody({ model: 'wan3', prompt: 'x', mode: 'text2video', ratio: '21:9' }, {}),
+    ).toThrow(/21:9/)
   })
 })
