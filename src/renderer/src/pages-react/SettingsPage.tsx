@@ -8,6 +8,7 @@ import { ApiKeyInput } from './settings/ApiKeyInput'
 import { CodexProviderManager } from './settings/CodexProviderManager'
 import { AccountSection } from './settings/AccountSection'
 import { CustomGatewayUrlField } from './settings/CustomGatewayUrlField'
+import { AssetStorageRegionField } from './settings/AssetStorageRegionField'
 import { getAgentApi } from '../utils/agentBridge'
 import {
   CINEMATOGRAPHY_KB_MCP_PROVIDER_ID,
@@ -389,6 +390,7 @@ export default function SettingsPage() {
             onChange={(raw) => setLocalUrl(raw, api)}
           />
         )}
+        <AssetStorageRegionField />
       </section>
 
       <section className="space-y-3">

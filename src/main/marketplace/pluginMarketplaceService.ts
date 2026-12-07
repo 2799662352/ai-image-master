@@ -51,7 +51,7 @@ export interface PluginMarketplaceState {
 }
 
 export interface PluginMarketplaceServiceOptions {
-  catalogUrl: string
+  catalogUrl: string | (() => string)
   /** Where bundled skills are extracted (`$HOME/.agents/skills`). */
   userSkillsDir: string
   stateFile: string
@@ -70,16 +70,25 @@ const STATE_SCHEMA_VERSION = 1
 export class PluginMarketplaceService {
   private readonly opts: PluginMarketplaceServiceOptions
   private cachedCatalog: PluginCatalog | null = null
+  private cachedCatalogUrl: string | null = null
 
   constructor(opts: PluginMarketplaceServiceOptions) {
     this.opts = opts
   }
 
+  private resolveCatalogUrl(): string {
+    return typeof this.opts.catalogUrl === 'function'
+      ? this.opts.catalogUrl()
+      : this.opts.catalogUrl
+  }
+
   async fetchCatalog(force = false): Promise<PluginCatalog> {
-    if (this.cachedCatalog && !force) return this.cachedCatalog
-    const buf = await this.opts.fetcher(this.opts.catalogUrl)
+    const url = this.resolveCatalogUrl()
+    if (this.cachedCatalog && !force && this.cachedCatalogUrl === url) return this.cachedCatalog
+    const buf = await this.opts.fetcher(url)
     const parsed = JSON.parse(buf.toString('utf8')) as PluginCatalog
     this.cachedCatalog = parsed
+    this.cachedCatalogUrl = url
     return parsed
   }
 

@@ -4,6 +4,10 @@ import { getStsCredentials, getMediaStsCredentials } from './stsCredentials'
 import { getMediaAuth } from './mediaAuth'
 import { picOperationsHeader, type PicOperations } from './cosThumbRules'
 import {
+  rewriteCosCnIsolatedKey,
+  rewriteCosCnPicOperations,
+} from '../../../shared/assetStorageRegion'
+import {
   isR2MigratedBucket,
   uploadBufferToR2Assets,
   uploadFileToR2Assets,
@@ -333,9 +337,10 @@ export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): P
     })
   }
   await ensureStsCredentials()
-  const Key = opts.key.replace(/^\/+/, '')
+  const Key = rewriteCosCnIsolatedKey(opts.bucket, opts.key)
+  const picOperations = rewriteCosCnPicOperations(opts.bucket, opts.picOperations)
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key }
-  await withPicOperationsFallback('uploadBufferToBucket', ctx, opts.picOperations, (Headers) =>
+  await withPicOperationsFallback('uploadBufferToBucket', ctx, picOperations, (Headers) =>
     withAccelerateFallback('uploadBufferToBucket', ctx, opts.bucket, (cos) =>
       new Promise<void>((resolve, reject) => {
         cos.putObject(
@@ -410,11 +415,12 @@ export async function uploadStreamToBucket(opts: UploadStreamToBucketOptions): P
     })
   }
   await ensureStsCredentials()
-  const Key = opts.key.replace(/^\/+/, '')
+  const Key = rewriteCosCnIsolatedKey(opts.bucket, opts.key)
+  const picOperations = rewriteCosCnPicOperations(opts.bucket, opts.picOperations)
   const hardTimeoutMs = opts.hardTimeoutMs ?? SLICE_UPLOAD_HARD_TIMEOUT_MS
 
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key, filePath: opts.filePath }
-  await withPicOperationsFallback('uploadStreamToBucket', ctx, opts.picOperations, (Headers) =>
+  await withPicOperationsFallback('uploadStreamToBucket', ctx, picOperations, (Headers) =>
     withAccelerateFallback('uploadStreamToBucket', ctx, opts.bucket, (cos) =>
       new Promise<void>((resolve, reject) => {
         // round-5 加固(同 uploadStream): 抓 taskId 以便异常分支显式 cancelTask,

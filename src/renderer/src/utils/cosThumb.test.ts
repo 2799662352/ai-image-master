@@ -126,4 +126,12 @@ describe('appendCosThumb', () => {
     expect(isPersistedCosThumbUrl(r2Dated.replace(/\.png$/, '.thumb512.webp'))).toBe(true)
     expect(isPersistedCosThumbUrl(r2Dated)).toBe(false)
   })
+
+  it('derives persisted thumbs for domestic COS isolated image-history/cn/ URLs', () => {
+    const cnUrl =
+      'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/cn/2026/12/07/abc123.png'
+    expect(isCosUrl(cnUrl)).toBe(true)
+    expect(persistedCosThumbUrl(cnUrl)).toBe(cnUrl.replace(/\.png$/, '.thumb512.webp'))
+    expect(persistedCosThumbUrl(cnUrl, 1024)).toBe(cnUrl.replace(/\.png$/, '.thumb1024.webp'))
+  })
 })

@@ -8,6 +8,7 @@
 // ✅ 所有方法使用 ipcRenderer.invoke 进行请求-响应通信
 //
 import { ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
+import type { AssetStorageRegion } from '../shared/assetStorageRegion'
 import type {
   SplitSubmitPayload,
   SplitConfig,
@@ -713,6 +714,15 @@ export interface ElectronAPI {
           | { requestId: string; success: false; error: string; localPath?: string },
       ) => void,
     ) => () => void
+    /** 读取当前资产与商城存储线路 (`'cos-cn'` 国内 COS / `'r2-global'` 国外 R2)。 */
+    getAssetStorageRegion: () => Promise<{ region: AssetStorageRegion }>
+    /** 切换并持久化资产与商城存储线路, 立即对后续上传与商城拉取生效。 */
+    setAssetStorageRegion: (
+      region: AssetStorageRegion,
+    ) => Promise<
+      | { ok: true; changed: boolean; region: AssetStorageRegion }
+      | { ok: false; error: string }
+    >
   }
   // Seedance 视频生成（codex `generate_video` 工具）。经 Miau 网关提交(平台余额 /
   // 自填 Miau Key),任务进度经 `seedance:task-update` 推送驱动聊天气泡。
@@ -1788,6 +1798,13 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.on('cos:upload-result', handler)
       return () => ipcRenderer.removeListener('cos:upload-result', handler)
     },
+    getAssetStorageRegion: () =>
+      safeInvoke<{ region: AssetStorageRegion }>('cos:get-asset-storage-region'),
+    setAssetStorageRegion: (region: AssetStorageRegion) =>
+      safeInvoke<
+        | { ok: true; changed: boolean; region: AssetStorageRegion }
+        | { ok: false; error: string }
+      >('cos:set-asset-storage-region', region),
   },
 
   // ============ Seedance 视频生成 ============
