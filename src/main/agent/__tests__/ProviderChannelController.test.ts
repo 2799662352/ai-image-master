@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CodexWorkspacePaths } from '../../../types/agent'
 import {
   ProviderChannelController,
+  ProviderChannelRecoveryError,
   type ProviderChannelBackend,
 } from '../ProviderChannelController'
 
@@ -130,5 +131,46 @@ describe('ProviderChannelController', () => {
     await expect(controller.recover('rightcode-standard')).rejects.toThrow(
       /healthy|unhealthy/i,
     )
+  })
+
+  it('fails fast with a transient error (not recovery poison) when a turn is already running', async () => {
+    const backend: ProviderChannelBackend = {
+      ...createBackend(),
+      hasInFlightWork: vi.fn(() => true),
+    }
+    const controller = createController(backend, 'rightcode-standard')
+
+    const err = await controller.apply('rightcode-qwen').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(ProviderChannelRecoveryError)
+    expect((err as Error).message).toMatch(/Current turn is running/)
+    expect(backend.setProvider).not.toHaveBeenCalled()
+    expect(backend.restartCodex).not.toHaveBeenCalled()
+    expect(controller.currentChannelId()).toBe('rightcode-standard')
+  })
+
+  it('does not trigger a doomed rollback restart when a turn races in before restartCodex', async () => {
+    let busy = false
+    const backend: ProviderChannelBackend = {
+      ...createBackend(),
+      hasInFlightWork: vi.fn(() => busy),
+      restartCodex: vi.fn(async () => {
+        busy = true
+        throw new Error(
+          'Current turn is running; retry the Provider change after it completes',
+        )
+      }),
+    }
+    const controller = createController(backend, 'rightcode-standard')
+
+    const err = await controller.apply('rightcode-qwen').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(ProviderChannelRecoveryError)
+    expect((err as Error).message).toMatch(/Current turn is running/)
+    expect(backend.restartCodex).toHaveBeenCalledTimes(1)
+    expect(backend.setProvider).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'rightcode-standard' }),
+    )
+    expect(controller.currentChannelId()).toBe('rightcode-standard')
   })
 })
