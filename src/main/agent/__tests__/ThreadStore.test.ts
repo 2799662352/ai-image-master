@@ -341,3 +341,205 @@ describe('ThreadStore.findThreadIdByCodexThreadId', () => {
     expect(agentThread.create).not.toHaveBeenCalled()
   })
 })
+
+describe('ThreadStore.cloneThread (Fork Chat)', () => {
+  const t1 = new Date('2026-12-01T10:00:00Z')
+  const t2 = new Date('2026-12-01T10:01:00Z')
+
+  function makeSource() {
+    return {
+      id: 'src-1',
+      title: 'Design chat',
+      model: 'gpt-6.2-sol',
+      manualTitle: false,
+      codexThreadId: 'codex-src-1',
+      gatewayId: 'miau',
+      modelProvider: 'miau-qwen',
+      memoryMode: 'disabled',
+      pinnedAt: new Date('2026-12-01T09:00:00Z'),
+      lastMessageAt: t2,
+      createdAt: t1,
+      updatedAt: t2,
+      messages: [
+        {
+          id: 'm1',
+          threadId: 'src-1',
+          role: 'user',
+          items: [{ type: 'text', content: 'hi', codexReconcile: { turnId: 'turn-1' } }],
+          createdAt: t1,
+          toolCalls: [],
+        },
+        {
+          id: 'm2',
+          threadId: 'src-1',
+          role: 'assistant',
+          items: [{ type: 'text', content: 'hello' }],
+          createdAt: t2,
+          toolCalls: [
+            {
+              id: 'tc1',
+              messageId: 'm2',
+              toolName: 'generate_image',
+              paramsJson: { prompt: 'cat' },
+              resultJson: { url: 'https://example.com/cat.png' },
+              status: 'completed',
+              durationMs: 1200,
+              createdAt: t2,
+            },
+          ],
+        },
+      ],
+      artifacts: [
+        {
+          id: 'art1',
+          threadId: 'src-1',
+          messageId: 'm2',
+          type: 'image',
+          uri: 'https://example.com/cat.png',
+          metadata: { width: 1024 },
+          createdAt: t2,
+        },
+        {
+          id: 'art2',
+          threadId: 'src-1',
+          messageId: null,
+          type: 'note',
+          uri: 'local://note',
+          metadata: {},
+          createdAt: t2,
+        },
+      ],
+      attachments: [
+        {
+          id: 'att1',
+          threadId: 'src-1',
+          originalName: 'ref.png',
+          localPath: 'C:/tmp/ref.png',
+          mime: 'image/png',
+          size: 4096,
+          uploadedAt: t1,
+        },
+      ],
+    }
+  }
+
+  it('clones thread metadata, messages, toolCalls, artifacts (with remapped messageId), and attachments', async () => {
+    let msgSeq = 0
+    const prisma = {
+      agentThread: {
+        findUnique: vi.fn().mockResolvedValue(makeSource()),
+        create: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: 'fork-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...data,
+        })),
+        delete: vi.fn().mockResolvedValue(undefined),
+      },
+      agentMessage: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: `cloned-m-${++msgSeq}`,
+          ...data,
+        })),
+      },
+      agentToolCall: { create: vi.fn().mockResolvedValue({ id: 'cloned-tc-1' }) },
+      agentArtifact: { create: vi.fn().mockResolvedValue({ id: 'cloned-art' }) },
+      agentAttachment: { create: vi.fn().mockResolvedValue({ id: 'cloned-att' }) },
+    } as any
+
+    const store = new ThreadStore(prisma)
+    const cloned = await store.cloneThread('src-1')
+
+    expect(cloned.id).toBe('fork-1')
+    expect(cloned.title).toBe('Design chat (Fork)')
+    expect(cloned.manualTitle).toBe(true)
+    expect(cloned.codexThreadId).toBeNull()
+    expect(cloned.pinnedAt).toBeNull()
+    expect(cloned.model).toBe('gpt-6.2-sol')
+    expect(cloned.gatewayId).toBe('miau')
+    expect(cloned.modelProvider).toBe('miau-qwen')
+    expect(cloned.memoryMode).toBe('disabled')
+    expect(cloned.messageCount).toBe(2)
+
+    expect(prisma.agentMessage.create).toHaveBeenCalledTimes(2)
+    expect((prisma.agentMessage.create.mock.calls[0] as unknown[])[0]).toEqual({
+      data: {
+        threadId: 'fork-1',
+        role: 'user',
+        items: [{ type: 'text', content: 'hi', codexReconcile: { turnId: 'turn-1' } }],
+        createdAt: t1,
+      },
+    })
+    expect((prisma.agentToolCall.create.mock.calls[0] as unknown[])[0]).toEqual({
+      data: {
+        messageId: 'cloned-m-2',
+        toolName: 'generate_image',
+        paramsJson: { prompt: 'cat' },
+        resultJson: { url: 'https://example.com/cat.png' },
+        status: 'completed',
+        durationMs: 1200,
+        createdAt: t2,
+      },
+    })
+    expect((prisma.agentArtifact.create.mock.calls[0] as unknown[])[0]).toEqual({
+      data: {
+        threadId: 'fork-1',
+        messageId: 'cloned-m-2',
+        type: 'image',
+        uri: 'https://example.com/cat.png',
+        metadata: { width: 1024 },
+        createdAt: t2,
+      },
+    })
+    expect((prisma.agentArtifact.create.mock.calls[1] as unknown[])[0]).toEqual({
+      data: {
+        threadId: 'fork-1',
+        messageId: null,
+        type: 'note',
+        uri: 'local://note',
+        metadata: {},
+        createdAt: t2,
+      },
+    })
+    expect((prisma.agentAttachment.create.mock.calls[0] as unknown[])[0]).toEqual({
+      data: {
+        threadId: 'fork-1',
+        originalName: 'ref.png',
+        localPath: 'C:/tmp/ref.png',
+        mime: 'image/png',
+        size: 4096,
+        uploadedAt: t1,
+      },
+    })
+    expect(prisma.agentThread.delete).not.toHaveBeenCalled()
+  })
+
+  it('throws when the source thread does not exist', async () => {
+    const prisma = {
+      agentThread: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
+    } as any
+    const store = new ThreadStore(prisma)
+    await expect(store.cloneThread('missing')).rejects.toThrow(/Thread not found/)
+    expect(prisma.agentThread.create).not.toHaveBeenCalled()
+  })
+
+  it('deletes the freshly created thread row when cloning a child record fails', async () => {
+    const prisma = {
+      agentThread: {
+        findUnique: vi.fn().mockResolvedValue(makeSource()),
+        create: vi.fn().mockResolvedValue({ id: 'fork-partial', title: 'Design chat (Fork)' }),
+        delete: vi.fn().mockResolvedValue(undefined),
+      },
+      agentMessage: {
+        create: vi.fn().mockRejectedValueOnce(new Error('disk full')),
+      },
+      agentToolCall: { create: vi.fn() },
+      agentArtifact: { create: vi.fn() },
+      agentAttachment: { create: vi.fn() },
+    } as any
+
+    const store = new ThreadStore(prisma)
+    await expect(store.cloneThread('src-1')).rejects.toThrow(/disk full/)
+    expect(prisma.agentThread.delete).toHaveBeenCalledWith({ where: { id: 'fork-partial' } })
+  })
+})

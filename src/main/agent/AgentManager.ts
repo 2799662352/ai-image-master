@@ -4495,6 +4495,72 @@ export class AgentManager {
     this.dropToolAttributionFor(threadId)
   }
 
+  /**
+   * Fork an existing App conversation (Cursor-style "Fork Chat"): clones the DB
+   * thread + full history into a new independent thread, and when the source
+   * already has a Codex rollout, forks it via `thread/fork` pinned to the NEW
+   * DB thread id (`withOwnerPin(cloned.id, routingOverrides)`) while leaving
+   * the original conversation live and untouched.
+   *
+   * Failure semantics (informed by upstream openai/codex#56482 & rollout checks):
+   * - Active turn on the source thread is rejected up-front (prevents partial
+   *   history clone or `turn in progress` race).
+   * - If `thread/fork` fails, the newly created DB thread is deleted so the user
+   *   never gets an amnesiac duplicate.
+   * - If persisting `codexThreadId` fails after `thread/fork` succeeds, both the
+   *   new DB row and the orphaned codex rollout are cleaned up (`unsubscribe` +
+   *   `deleteThread`) to prevent lingering MCP pools / disk leaks.
+   */
+  async forkThread(sourceDbThreadId: string) {
+    if (!this.store || typeof this.store.cloneThread !== 'function') {
+      throw new Error('AgentManager.forkThread called without store')
+    }
+    let sourceCodexId = this.codexThreadIdByDbThreadId.get(sourceDbThreadId)
+    if (!sourceCodexId && typeof this.store.getCodexThreadId === 'function') {
+      sourceCodexId = (await this.store.getCodexThreadId(sourceDbThreadId)) ?? undefined
+    }
+    if (sourceCodexId && (this.backend.hasInFlightWorkForThread?.(sourceCodexId) ?? false)) {
+      throw new Error('当前对话正在运行中，请等待本轮回复完成后再分支')
+    }
+    if (sourceCodexId) {
+      if (!this.backend.isHealthy()) {
+        throw new Error('Codex 后端未就绪，暂时无法分支服务端上下文')
+      }
+      if (!this.backend.forkThread) {
+        throw new Error('当前 Codex 后端不支持分支对话')
+      }
+    }
+
+    const routingOverrides = await this.threadRoutingResumeOverrides(sourceDbThreadId)
+    const cloned = await this.store.cloneThread(sourceDbThreadId)
+
+    if (sourceCodexId) {
+      const overrides = this.withOwnerPin(cloned.id, routingOverrides)
+      let forked: CodexThreadSummary
+      try {
+        forked = await this.backend.forkThread!(sourceCodexId, overrides)
+      } catch (err) {
+        await this.store.deleteThread(cloned.id).catch(() => undefined)
+        throw err
+      }
+      try {
+        if (typeof this.store.setCodexThreadId === 'function') {
+          await this.store.setCodexThreadId(cloned.id, forked.id)
+        }
+      } catch (err) {
+        await Promise.resolve(this.backend.unsubscribeThread?.(forked.id)).catch(() => undefined)
+        await Promise.resolve(this.backend.deleteThread?.(forked.id)).catch(() => undefined)
+        await this.store.deleteThread(cloned.id).catch(() => undefined)
+        throw err
+      }
+      this.rememberCodexThread(cloned.id, forked.id, routingOverrides?.modelProvider, {
+        skipPersist: true,
+      })
+    }
+
+    return cloned
+  }
+
   private async deleteCodexRollout(dbThreadId: string): Promise<void> {
     if (!this.backend.deleteThread || !this.backend.isHealthy()) return
     try {
@@ -4862,6 +4928,7 @@ export class AgentManager {
     dbThreadId: string,
     codexThreadId: string,
     channelIdHint?: string,
+    options?: { skipPersist?: boolean },
   ): void {
     // Re-pointing a conversation (fork / rebind) overwrites its binding, but
     // the thread it used a moment ago may still be mid-turn. Keep that id
@@ -4879,11 +4946,13 @@ export class AgentManager {
     // this exact codex thread instead of starting a fresh, amnesiac one. Same
     // fire-and-forget posture as updateLastMessageAt — a crash between mint and
     // persist just loses the resume hint (degrades to today's behaviour).
-    const persist = this.store?.setCodexThreadId?.(dbThreadId, codexThreadId)
-    if (persist && typeof persist.catch === 'function') {
-      persist.catch((err: unknown) =>
-        console.warn('[AgentManager] failed to persist codexThreadId:', err),
-      )
+    if (!options?.skipPersist) {
+      const persist = this.store?.setCodexThreadId?.(dbThreadId, codexThreadId)
+      if (persist && typeof persist.catch === 'function') {
+        persist.catch((err: unknown) =>
+          console.warn('[AgentManager] failed to persist codexThreadId:', err),
+        )
+      }
     }
     // A brand-new codex thread starts at the codex default, so the user's
     // per-thread choice has to be re-applied here — this is the funnel for

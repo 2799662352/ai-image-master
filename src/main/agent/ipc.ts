@@ -28,6 +28,7 @@ const AGENT_HANDLE_CHANNELS = [
   'agent:open-thread',
   'agent:rename-thread',
   'agent:set-thread-pinned',
+  'agent:fork-thread',
   'agent:delete-thread',
   'agent:set-api-key',
   'agent:test-connection',
@@ -198,6 +199,16 @@ export function registerAgentIpc(getManager: GetAgentManager, getRouter: GetTool
       throw new Error('agent:set-thread-pinned: pinned must be a boolean')
     }
     return (await getManager()).setThreadPinned(threadId, pinned)
+  })
+  ipcMain.handle('agent:fork-thread', async (_event, threadId: unknown) => {
+    try {
+      const thread = await (await getManager()).forkThread(
+        validateWorkspaceId(threadId, 'Thread id'),
+      )
+      return { ok: true as const, thread }
+    } catch (err) {
+      return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+    }
   })
   ipcMain.handle('agent:delete-thread', async (_event, threadId: string) =>
     (await getManager()).deleteThread(threadId),

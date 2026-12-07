@@ -11,6 +11,7 @@ const fakeAgent = {
   openThread: vi.fn(),
   renameThread: vi.fn(),
   setThreadPinned: vi.fn(),
+  forkThread: vi.fn(),
   deleteThread: vi.fn(),
   sendMessage: vi.fn(),
   cancel: vi.fn(),
@@ -29,6 +30,16 @@ beforeEach(() => {
   }
   fakeAgent.renameThread.mockResolvedValue(undefined)
   fakeAgent.setThreadPinned.mockResolvedValue(undefined)
+  fakeAgent.forkThread.mockResolvedValue({
+    ok: true,
+    thread: {
+      id: 'today-1-fork',
+      title: 'Today thread (Fork)',
+      createdAt: '',
+      updatedAt: '',
+      lastMessageAt: new Date().toISOString(),
+    },
+  })
   fakeAgent.deleteThread.mockResolvedValue(undefined)
   fakeAgent.listThreads.mockResolvedValue([])
   fakeAgent.listCodexThreads.mockResolvedValue([])
@@ -62,6 +73,7 @@ beforeEach(() => {
     sidebarOpen: true,
     sidebarWidth: 240,
     isRunning: false,
+    runningByThread: {},
     codexThreadList: [
       {
         id: 'codex-1',
@@ -376,5 +388,56 @@ describe('ThreadSidebar', () => {
     move(1000)
     up()
     expect(useAgentChatStore.getState().sidebarWidth).toBe(360)
+  })
+
+  it('exposes Fork Chat in the row menu and switches to the forked thread', async () => {
+    fakeAgent.openThread.mockResolvedValue({ id: 'today-1-fork', messages: [] })
+    render(<ThreadSidebar />)
+
+    fireEvent.click(screen.getByTestId('thread-menu-today-1'))
+    const forkBtn = screen.getByTestId('thread-fork-today-1')
+    expect(forkBtn.textContent).toContain('Fork Chat')
+
+    fireEvent.click(forkBtn)
+    await flush()
+
+    expect(fakeAgent.forkThread).toHaveBeenCalledWith('today-1')
+    expect(fakeAgent.listThreads).toHaveBeenCalled()
+    expect(fakeAgent.openThread).toHaveBeenCalledWith('today-1-fork')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('opens the thread menu on right-click (contextmenu) and supports Fork Chat', async () => {
+    fakeAgent.openThread.mockResolvedValue({ id: 'older-1-fork', messages: [] })
+    fakeAgent.forkThread.mockResolvedValueOnce({
+      ok: true,
+      thread: { id: 'older-1-fork', title: 'Older thread (Fork)', createdAt: '', updatedAt: '' },
+    })
+    render(<ThreadSidebar />)
+
+    fireEvent.contextMenu(screen.getByText('Older thread'), { clientX: 120, clientY: 160 })
+    const forkBtn = screen.getByTestId('thread-fork-older-1')
+    fireEvent.click(forkBtn)
+    await flush()
+
+    expect(fakeAgent.forkThread).toHaveBeenCalledWith('older-1')
+    expect(fakeAgent.openThread).toHaveBeenCalledWith('older-1-fork')
+  })
+
+  it('disables Fork Chat while the thread is running and keeps menu open with alert on error', async () => {
+    useAgentChatStore.setState({ runningByThread: { 'older-1': true } })
+    render(<ThreadSidebar />)
+
+    fireEvent.click(screen.getByTestId('thread-menu-older-1'))
+    expect((screen.getByTestId('thread-fork-older-1') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.pointerDown(screen.getByTestId('thread-menu-shield-older-1'))
+
+    fireEvent.click(screen.getByTestId('thread-menu-today-1'))
+    fakeAgent.forkThread.mockResolvedValueOnce({ ok: false, error: 'rollout missing' })
+    fireEvent.click(screen.getByTestId('thread-fork-today-1'))
+    await flush()
+
+    expect(screen.getByRole('alert').textContent).toContain('rollout missing')
+    expect(screen.getByRole('menu')).toBeTruthy()
   })
 })

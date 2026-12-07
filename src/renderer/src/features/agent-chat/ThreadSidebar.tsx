@@ -8,6 +8,7 @@ import {
   ChatBubbleIcon,
   CircleCheckIcon,
   CloseIcon,
+  GitBranchIcon,
   LayoutDashboardIcon,
   LoaderIcon,
   MoreIcon,
@@ -87,6 +88,7 @@ export function ThreadSidebar(): JSX.Element | null {
   const renameThread = useAgentChatStore((s) => s.renameThread)
   const deleteThread = useAgentChatStore((s) => s.deleteThread)
   const setThreadPinned = useAgentChatStore((s) => s.setThreadPinned)
+  const forkThread = useAgentChatStore((s) => s.forkThread)
   const setThreadMemoryMode = useAgentChatStore((s) => s.setThreadMemoryMode)
   const memoriesGloballyEnabled = useAgentChatStore((s) => s.memoriesGloballyEnabled)
   const forkCodexThread = useAgentChatStore((s) => s.forkCodexThread)
@@ -237,6 +239,7 @@ export function ThreadSidebar(): JSX.Element | null {
                 onRename={renameThread}
                 onDelete={deleteThread}
                 onSetPinned={setThreadPinned}
+                onFork={forkThread}
                 onSetMemoryMode={setThreadMemoryMode}
                 memoriesGloballyEnabled={memoriesGloballyEnabled}
               />
@@ -341,6 +344,7 @@ interface ThreadGroupSectionProps {
   onRename: (id: string, title: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onSetPinned: (id: string, pinned: boolean) => Promise<void>
+  onFork: (id: string) => Promise<{ ok: boolean; error?: string; threadId?: string }>
   onSetMemoryMode: (
     id: string,
     mode: 'enabled' | 'disabled',
@@ -376,6 +380,7 @@ function ThreadGroupSection(props: ThreadGroupSectionProps): JSX.Element {
             onRename={props.onRename}
             onDelete={props.onDelete}
             onSetPinned={props.onSetPinned}
+            onFork={props.onFork}
             onSetMemoryMode={props.onSetMemoryMode}
             memoriesGloballyEnabled={props.memoriesGloballyEnabled}
           />
@@ -398,6 +403,18 @@ function ThreadGroupSection(props: ThreadGroupSectionProps): JSX.Element {
   )
 }
 
+const THREAD_MENU_WIDTH = 190
+const THREAD_MENU_HEIGHT = 230
+
+function clampMenuPosition(left: number, top: number): { top: number; left: number } {
+  const viewportWidth = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024
+  const viewportHeight = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768
+  return {
+    left: Math.max(8, Math.min(viewportWidth - THREAD_MENU_WIDTH - 8, left)),
+    top: Math.max(8, Math.min(viewportHeight - THREAD_MENU_HEIGHT, top)),
+  }
+}
+
 interface ThreadRowProps {
   thread: AgentThreadSummary
   active: boolean
@@ -407,6 +424,7 @@ interface ThreadRowProps {
   onRename: (id: string, title: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onSetPinned: (id: string, pinned: boolean) => Promise<void>
+  onFork: (id: string) => Promise<{ ok: boolean; error?: string; threadId?: string }>
   onSetMemoryMode: (
     id: string,
     mode: 'enabled' | 'disabled',
@@ -421,11 +439,14 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
   const [mode, setMode] = useState<RowMode>('idle')
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null)
   const [draftTitle, setDraftTitle] = useState(props.thread.title)
+  const [forkBusy, setForkBusy] = useState(false)
+  const [forkError, setForkError] = useState<string | undefined>(undefined)
   const [memoryBusy, setMemoryBusy] = useState(false)
   const [memoryError, setMemoryError] = useState<string | undefined>(undefined)
   const inputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const menuAnchorRef = useRef<'button' | 'cursor'>('button')
 
   const pinned = isThreadPinned(props.thread)
 
@@ -446,6 +467,18 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
     setMode('idle')
     await props.onSetPinned(props.thread.id, !pinned)
   }, [pinned, props])
+
+  const forkCurrentThread = useCallback(async () => {
+    if (props.running || forkBusy) return
+    setForkError(undefined)
+    setForkBusy(true)
+    const res = await props.onFork(props.thread.id)
+    setForkBusy(false)
+    // Keep the menu open on failure so the error banner is readable; success
+    // closes the menu and switches directly into the newly forked chat.
+    if (!res.ok) setForkError(res.error ?? '分支对话失败')
+    else setMode('idle')
+  }, [forkBusy, props])
 
   // Absent memoryMode means "never chosen", and codex remembers by default —
   // so an unchosen thread reads as remembering.
@@ -479,14 +512,13 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
   useEffect(() => {
     if (mode !== 'menu') return undefined
     function syncMenuPosition(): void {
+      if (menuAnchorRef.current === 'cursor') {
+        setMenuPos((prev) => (prev ? clampMenuPosition(prev.left, prev.top) : prev))
+        return
+      }
       const rect = menuButtonRef.current?.getBoundingClientRect()
       if (!rect) return
-      const width = 190
-      const viewportWidth = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024
-      const viewportHeight = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768
-      const left = Math.max(8, Math.min(viewportWidth - width - 8, rect.right - width))
-      const top = Math.max(8, Math.min(viewportHeight - 190, rect.bottom + 4))
-      setMenuPos({ top, left })
+      setMenuPos(clampMenuPosition(rect.right - THREAD_MENU_WIDTH, rect.bottom + 4))
     }
     syncMenuPosition()
     if (typeof window.addEventListener === 'function') {
@@ -565,7 +597,18 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
   const actionsVisible = mode === 'menu'
 
   return (
-    <li className="group relative">
+    <li
+      className="group relative"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        menuAnchorRef.current = 'cursor'
+        setForkError(undefined)
+        setMemoryError(undefined)
+        setMenuPos(clampMenuPosition(e.clientX, e.clientY))
+        setMode('menu')
+      }}
+    >
       <div
         className={[
           'flex items-stretch overflow-hidden rounded-md transition-colors duration-150',
@@ -653,14 +696,11 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
                 setMode('idle')
                 return
               }
+              menuAnchorRef.current = 'button'
+              setForkError(undefined)
+              setMemoryError(undefined)
               const rect = e.currentTarget.getBoundingClientRect()
-              const width = 190
-              const viewportWidth = Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 1024
-              const viewportHeight = Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 768
-              setMenuPos({
-                top: Math.max(8, Math.min(viewportHeight - 190, rect.bottom + 4)),
-                left: Math.max(8, Math.min(viewportWidth - width - 8, rect.right - width)),
-              })
+              setMenuPos(clampMenuPosition(rect.right - THREAD_MENU_WIDTH, rect.bottom + 4))
               setMode('menu')
             }}
             className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-zinc-500 transition-colors hover:bg-zinc-700/60 hover:text-zinc-100 aria-expanded:bg-zinc-700/60 aria-expanded:text-zinc-100"
@@ -731,6 +771,36 @@ function ThreadRow(props: ThreadRowProps): JSX.Element {
               <PinIcon className="h-3.5 w-3.5 rotate-45" />
               {pinned ? '取消置顶' : '置顶'}
             </button>
+            <button
+              role="menuitem"
+              type="button"
+              data-testid={`thread-fork-${props.thread.id}`}
+              disabled={props.running || forkBusy}
+              title={
+                props.running
+                  ? '对话运行中，请等待本轮回复完成后再分支'
+                  : '复制上下文与历史消息到新对话'
+              }
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                void forkCurrentThread()
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-zinc-800/60 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <GitBranchIcon className="h-3.5 w-3.5" />
+              <span className="flex-1">Fork Chat</span>
+              {forkBusy ? (
+                <span aria-hidden="true" className="text-[10px] text-cyan-300">
+                  …
+                </span>
+              ) : null}
+            </button>
+            {forkError ? (
+              <p role="alert" className="px-3 pb-1 text-[10px] leading-tight text-red-300">
+                {forkError}
+              </p>
+            ) : null}
             <button
               role="menuitem"
               type="button"

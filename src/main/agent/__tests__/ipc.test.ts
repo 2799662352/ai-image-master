@@ -37,6 +37,7 @@ interface FakeManager {
   openThread: ReturnType<typeof vi.fn>
   renameThread: ReturnType<typeof vi.fn>
   setThreadPinned: ReturnType<typeof vi.fn>
+  forkThread: ReturnType<typeof vi.fn>
   deleteThread: ReturnType<typeof vi.fn>
   sendMessage: ReturnType<typeof vi.fn>
   steer: ReturnType<typeof vi.fn>
@@ -68,6 +69,7 @@ function makeManager(): FakeManager {
     openThread: vi.fn().mockResolvedValue({ id: 't1' }),
     renameThread: vi.fn().mockResolvedValue(undefined),
     setThreadPinned: vi.fn().mockResolvedValue(undefined),
+    forkThread: vi.fn().mockResolvedValue({ id: 't1-fork', title: 'Chat (Fork)' }),
     deleteThread: vi.fn().mockResolvedValue(undefined),
     sendMessage: vi.fn(),
     steer: vi.fn().mockResolvedValue({ threadId: 't1' }),
@@ -413,6 +415,26 @@ describe('registerAgentIpc thread management handlers', () => {
     manager.branchThreadBeforeMessage.mockRejectedValueOnce(new Error('boom'))
     const failed = (await handler!({}, 'db-t1', 'row-9')) as { ok: boolean; error?: string }
     expect(failed).toEqual({ ok: false, error: 'boom' })
+  })
+
+  it('agent:fork-thread validates threadId and wraps the result in {ok,thread|error}', async () => {
+    const handler = get('agent:fork-thread')
+    expect(handler).toBeTypeOf('function')
+
+    const result = (await handler!({}, 'db-t1')) as {
+      ok: boolean
+      thread?: { id: string; title: string }
+    }
+    expect(manager.forkThread).toHaveBeenCalledWith('db-t1')
+    expect(result).toEqual({ ok: true, thread: { id: 't1-fork', title: 'Chat (Fork)' } })
+
+    const bad = (await handler!({}, '  ')) as { ok: boolean; error?: string }
+    expect(bad.ok).toBe(false)
+    expect(bad.error).toMatch(/non-empty/)
+
+    manager.forkThread.mockRejectedValueOnce(new Error('no rollout found'))
+    const failed = (await handler!({}, 'db-t1')) as { ok: boolean; error?: string }
+    expect(failed).toEqual({ ok: false, error: 'no rollout found' })
   })
 
   it('agent:get-providers wraps the snapshot with ok:true', async () => {
