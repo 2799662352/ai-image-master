@@ -64,6 +64,9 @@ describe('codexProviders', () => {
       // Miau 上的 Gemini 4(Neon / Carbon / Argon),同样两个网关各一次。
       'apiyi-gemini-miau',
       'rightcode-gemini-miau',
+      // Miau 上的 GLM-5.4,同样两个网关各一次。
+      'apiyi-glm-miau',
+      'rightcode-glm-miau',
     ])
 
     const claude = resolveProviderChannel('rightcode-claude')
@@ -168,6 +171,19 @@ describe('codexProviders', () => {
       })
     }
 
+    // GLM-5.4 只挂在 Miau:同一枚 Miau token、同一座 namespace 桥,记忆钉在便宜模型上。
+    for (const gatewayId of ['apiyi', 'rightcode']) {
+      expect(resolveProviderChannel(`${gatewayId}-glm-miau`)).toMatchObject({
+        name: 'GLM (Miau)',
+        envKey: 'MIAU_API_KEY',
+        credentialId: 'qwen',
+        model: 'glm-5.4',
+        memoriesModel: 'qwen3.8-flash',
+        allowedModels: ['glm-5.4'],
+        compatibilityPolicy: 'responses-namespace-bridge',
+      })
+    }
+
     const apiyiGrok = resolveProviderChannel('apiyi-grok')
     expect(apiyiGrok).toMatchObject({
       name: 'API Yi Grok',
@@ -195,6 +211,7 @@ describe('codexProviders', () => {
       'rightcode-deepseek-miau',
       'rightcode-grok-miau',
       'rightcode-gemini-miau',
+      'rightcode-glm-miau',
     ])
   })
 

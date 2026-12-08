@@ -184,6 +184,18 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     description: '通义千问 3.8 Flash（Miau 网关）。最新一代里最快最便宜的纯文本档。',
     isDefault: false,
   },
+  // GLM 组(2026-12-08 加入):智谱新一代旗舰 GLM-5.4(阿里云百炼经 Miau 网关)。
+  // 已在测试服阿里渠道实测 `/v1/responses` 流式 + 函数工具调用 200 及过绿网开关生效,
+  // 生产网关 `/api/pricing` 已上架(ratio 4 / completion 3.5 / cache 0.25,57 个分组)。
+  // 官方口径 1M 上下文 / 128K 输出,但尚未对生产网关实测超长报错上限,不登记上下文窗口
+  // 策略(走未知模型的保守默认 200K + 可选 1M 实验项)。
+  {
+    id: 'glm-5.4',
+    displayName: 'GLM-5.4',
+    tier: 'Extra High',
+    description: '智谱新一代旗舰 GLM-5.4（Miau 网关）。Loop Transformer 架构，支持文本与图像输入、1M 上下文与工具调用，适合编程、长程复杂任务与多模态理解，可用平台余额结算。',
+    isDefault: false,
+  },
   // DeepSeek 组:只剩 Miau 的四行(走 Miau 网关,可用平台余额结算)——
   // 火山方舟的标准版 / 经济版在前,官方渠道的 v4-pro / flash 在后
   // (2026-10-30 产品要求调整次序;选择器次序以本数组为准,见 gatewayModelCatalog

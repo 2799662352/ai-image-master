@@ -638,6 +638,62 @@ describe('ModelPicker family grouping and route transition status', () => {
     expect(setSelectedModel).toHaveBeenCalledWith('gemini-4-carbon')
   })
 
+  it('renders GLM-5.4 in its own GLM group between QWEN and DEEPSEEK', () => {
+    const catalog = gatewayFamilyCatalog()
+    const miauRow = (
+      id: string,
+      displayName: string,
+      family: 'qwen' | 'glm' | 'deepseek',
+      channelId: string,
+    ): AgentModelSettingsCatalog['models'][number] => ({
+      id,
+      displayName,
+      description: `${family} model`,
+      hidden: false,
+      isDefault: false,
+      family,
+      route: { gatewayId: 'rightcode', channelId, modelId: id, family },
+      availability: { status: 'available' },
+      capabilities: mergeModelSettingsCapabilities({
+        model: id,
+        gatewayId: 'rightcode',
+        channelId,
+        supportedReasoningEfforts: [],
+      }),
+    })
+    setPickerState({
+      selectedModelId: 'gpt-5.5',
+      modelSettingsCatalog: {
+        ...catalog,
+        models: [
+          miauRow('deepseek-flash', 'DeepSeek Flash', 'deepseek', 'rightcode-deepseek-miau'),
+          ...catalog.models,
+          miauRow('glm-5.4', 'GLM-5.4', 'glm', 'rightcode-glm-miau'),
+          miauRow('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
+        ],
+      },
+      modelReasoningEffortByModel: {},
+      activeModelContextWindow: 272_000,
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    const follows = (before: HTMLElement, after: HTMLElement): boolean =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const qwenHeader = screen.getByText('QWEN')
+    const glmHeader = screen.getByText('GLM')
+    const deepseekHeader = screen.getByText('DEEPSEEK')
+    expect(follows(qwenHeader, glmHeader)).toBe(true)
+    expect(follows(glmHeader, deepseekHeader)).toBe(true)
+
+    const glmOption = screen.getByRole('option', { name: 'GLM-5.4' })
+    expect(follows(glmHeader, glmOption)).toBe(true)
+    expect(follows(glmOption, deepseekHeader)).toBe(true)
+
+    fireEvent.click(glmOption)
+    expect(setSelectedModel).toHaveBeenCalledWith('glm-5.4')
+  })
+
   it('keeps deterministic unauthorized Grok visible and disabled', () => {
     setGatewayPickerState({
       status: 'unauthorized',

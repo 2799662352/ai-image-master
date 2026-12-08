@@ -167,6 +167,37 @@ describe('model settings capabilities', () => {
     })
   })
 
+  describe('GLM-5.4 (Miau)', () => {
+    it('是 canonical 行:Extra High 档、选择器里可见、不是默认模型,紧跟在 Qwen 组之后', () => {
+      const row = CANONICAL_MODEL_SETTINGS_ROWS.find((entry) => entry.id === 'glm-5.4')
+      expect(row).toMatchObject({
+        id: 'glm-5.4',
+        displayName: 'GLM-5.4',
+        tier: 'Extra High',
+        isDefault: false,
+      })
+      expect(isPickerHiddenModel('glm-5.4')).toBe(false)
+      const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
+      const lastQwen = Math.max(...ids.flatMap((id, idx) => (id.startsWith('qwen') ? [idx] : [])))
+      const firstDeepseek = ids.findIndex((id) => id.startsWith('deepseek'))
+      expect(ids.slice(lastQwen + 1, firstDeepseek)).toEqual(['glm-5.4'])
+    })
+
+    it.each([
+      ['apiyi', 'apiyi-glm-miau'],
+      ['rightcode', 'rightcode-glm-miau'],
+    ])('没有登记「已核实」的上下文窗口与思考档位(%s/%s):走未知模型的保守默认', (gatewayId, channelId) => {
+      expect(defaultContextWindowForModel('glm-5.4', gatewayId, channelId))
+        .toBe(UNKNOWN_MODEL_CONTEXT_WINDOW)
+      expect(modelContextOptions('glm-5.4', gatewayId, channelId).map((option) => option.value))
+        .toEqual([UNKNOWN_MODEL_CONTEXT_WINDOW, EXPERIMENTAL_CONTEXT_WINDOW])
+      expect(supportedReasoningEfforts('glm-5.4', gatewayId, channelId)).toEqual([])
+      const merged = mergeModelSettingsCapabilities({ model: 'glm-5.4', gatewayId, channelId })
+      expect(merged.supportedReasoningEfforts).toEqual([])
+      expect(merged.defaultReasoningEffort).toBeUndefined()
+    })
+  })
+
   describe('Gemini 4 (Miau)', () => {
     const GEMINI_4 = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon']
 
