@@ -136,12 +136,27 @@ function providerField(
   }
 }
 
-function billingLabel(billing: VideoBillingSource | undefined): string {
+/**
+ * 这张卡是不是旧版「直连供应商」(没有经网关那一跳)。
+ *
+ * 早期自填 Key(`own-key`)直连时没有网关层,`taskId` 本身就是供应商那边的号(`cgt-…`)。
+ * 如今 apihk / Roneyun-cn 与经 Miau / 自定义网关的 `own-key` 任务都由网关签发 `task_…`,
+ * 不能把网关号冒充成上游供应商任务号。
+ */
+function isDirectTask(card: VideoWorkbenchCard): boolean {
+  if (card.billing !== 'own-key') return false
+  const channel = SEEDANCE_MODEL_CAPABILITIES[card.model]?.channel
+  if (channel === 'apihk' || channel === 'roneyun-cn') return false
+  if (card.taskId?.startsWith('task_')) return false
+  return true
+}
+
+function billingLabel(billing: VideoBillingSource | undefined, direct: boolean): string {
   switch (billing) {
     case 'platform':
       return '平台额度(经网关)'
     case 'own-key':
-      return '自填 Key(直连)'
+      return direct ? '自填 Key(直连)' : '自填 Key(经网关)'
     case undefined:
       return '未记录(旧卡片)'
     default: {
@@ -254,7 +269,7 @@ function requestOf(card: VideoWorkbenchCard): Record<string, unknown> {
 }
 
 function idFields(card: VideoWorkbenchCard): TaskDetailField[] {
-  const direct = card.billing === 'own-key'
+  const direct = isDirectTask(card)
   const submitted = Boolean(card.taskId)
   const vendor = upstreamVendor(card.model)
 
@@ -294,7 +309,7 @@ function idFields(card: VideoWorkbenchCard): TaskDetailField[] {
       ? { key: 'clientId', label: '客户端请求 ID', value: card.clientId, copy: true, hint: '本机提交时生成,用来把广播对回这张卡。' }
       : { key: 'clientId', label: '客户端请求 ID', value: '—', missing: true },
     { key: 'cardId', label: '卡片 ID', value: card.id, copy: true },
-    { key: 'billing', label: '计费来源', value: billingLabel(card.billing) },
+    { key: 'billing', label: '计费来源', value: billingLabel(card.billing, direct) },
   ]
 }
 
