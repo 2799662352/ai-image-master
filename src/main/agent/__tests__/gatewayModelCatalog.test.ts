@@ -57,6 +57,8 @@ describe('buildGatewayModelCatalog', () => {
       'qwen3.8-omni-flash',
       'qwen3.8-max',
       'qwen3.8-flash',
+      // GLM-5.4(2026-12-08 加入):紧跟在 Qwen 组之后、DeepSeek 组之前。
+      'glm-5.4',
       // DeepSeek 组:只剩 Miau 的四行(可用平台余额)——火山方舟的标准版 / 经济版
       // 在前,官方渠道的 v4-pro / flash 在后(2026-10-30 产品要求调整次序)。
       'deepseek-v4-1-flash-261017',
@@ -81,6 +83,11 @@ describe('buildGatewayModelCatalog', () => {
         route: { channelId: 'rightcode-gemini-miau', family: 'gemini' },
       })
     }
+    expect(catalog.models.find((model) => model.id === 'glm-5.4')).toMatchObject({
+      family: 'glm',
+      hidden: false,
+      route: { channelId: 'rightcode-glm-miau', family: 'glm' },
+    })
     expect(catalog.models.find((model) => model.id === 'gpt-5.5-openai-compact')?.route)
       .toMatchObject({ channelId: 'rightcode-standard', family: 'openai' })
     for (const grok of ['grok-4.5', 'grok-4.6']) {
@@ -395,6 +402,8 @@ describe('buildGatewayModelCatalog', () => {
       'gemini-4-argon',
       'gemini-4-carbon',
       'gemini-4-neon',
+      // Miau 上的 GLM-5.4 同样两个网关都挂(同一枚 Miau token)。
+      'glm-5.4',
       'gpt-5.5',
       'grok-4.5',
       // Miau 上的 Grok 4.7 同样两个网关都挂(同一枚 Miau token)。

@@ -238,6 +238,7 @@ describe('gatewayModelRouting', () => {
       'apiyi-deepseek-miau',
       'apiyi-grok-miau',
       'apiyi-gemini-miau',
+      'apiyi-glm-miau',
     ])
   })
 
@@ -422,6 +423,56 @@ describe('gatewayModelRouting', () => {
           expect(owners, `${gatewayId} / ${slug}`).toEqual([`${gatewayId}-gemini-miau`])
         }
       }
+    })
+  })
+
+  describe('Miau 上的 GLM-5.4', () => {
+    it('glm-5.4 在两个网关下都落各自的 Miau 通道,自成一族', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        expect(resolveGatewayModelRoute(gatewayId, 'glm-5.4'), gatewayId).toEqual({
+          gatewayId,
+          channelId: `${gatewayId}-glm-miau`,
+          modelId: 'glm-5.4',
+          family: 'glm',
+        })
+      }
+    })
+
+    it('打 Miau、复用 Miau token 槽位、走 namespace 桥、记忆钉在便宜模型上', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        const channel = resolveProviderChannel(`${gatewayId}-glm-miau`)
+        expect(channel.name).toBe('GLM (Miau)')
+        expect(channel.baseUrl).toBe(MIAU_BASE_URL)
+        expect(channel.envKey).toBe('MIAU_API_KEY')
+        expect(channel.credentialId).toBe('qwen')
+        expect(channel.model).toBe('glm-5.4')
+        expect(channel.memoriesModel).toBe('qwen3.8-flash')
+        expect(channel.allowedModels).toEqual(['glm-5.4'])
+        expect(channel.compatibilityPolicy).toBe('responses-namespace-bridge')
+      }
+    })
+
+    it('GLM 自成一族只影响分组:没被点名的 GLM slug 仍落 standard', () => {
+      expect(inferModelFamily('glm-5.4')).toBe('glm')
+      expect(inferModelFamily('  GLM-4.7 ')).toBe('glm')
+      expect(inferModelFamily('zhipu/glm-5.4')).toBe('other')
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        expect(resolveGatewayModelRoute(gatewayId, 'glm-4.7'), gatewayId).toEqual({
+          gatewayId,
+          channelId: `${gatewayId}-standard`,
+          modelId: 'glm-4.7',
+          family: 'glm',
+        })
+      }
+      expect(resolveAuthorizedGatewayModelRoute({
+        source: 'model-catalog',
+        gatewayId: 'custom-studio',
+      }, 'glm-5.4')).toEqual({
+        gatewayId: 'custom-studio',
+        channelId: 'custom:custom-studio',
+        modelId: 'glm-5.4',
+        family: 'glm',
+      })
     })
   })
 

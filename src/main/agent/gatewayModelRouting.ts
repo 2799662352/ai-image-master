@@ -387,6 +387,48 @@ const GEMINI_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   geminiMiauChannel('rightcode'),
 ])
 
+/**
+ * Miau 上的智谱 GLM(目前为 GLM-5.4,经阿里云百炼渠道)。与 `geminiMiauChannel` 同构:
+ * 同一个 Miau 端点在两个网关下各注册一次,复用 `credentialId: 'qwen'`(存的是 Miau token),
+ * baseUrl 指向 Miau 因此平台余额自动生效。
+ *
+ * 2026-12-08 核对与实测:
+ * - 生产网关 `/api/pricing` 已上架 `glm-5.4`(ratio 4 / completion 3.5 / cache 0.25,57 个分组)。
+ * - 测试服阿里渠道实测 `POST /v1/responses`(非流式 + 流式函数工具调用)均返回 200,
+ *   并正常返回 `function_call` / `response.completed` / `usage`。
+ * - 其它未点名的 GLM slug 仍走 `FAMILY_CHANNEL_SUFFIX.glm` 回落到 `standard`。
+ */
+const GLM_MIAU_MODELS = Object.freeze(['glm-5.4'])
+
+/**
+ * GLM 通道的记忆 / 会话起标题模型:与 Grok / Gemini 通道同一个选择、同一个理由 ——
+ * 钉在便宜的 `qwen3.8-flash`,避免后台记忆任务跑在旗舰 GLM-5.4 上。
+ */
+const GLM_MIAU_MEMORIES_MODEL = 'qwen3.8-flash'
+
+function glmMiauChannel(gatewayId: 'apiyi' | 'rightcode'): ProviderChannelPreset {
+  return Object.freeze({
+    id: `${gatewayId}-glm-miau`,
+    gatewayId,
+    name: 'GLM (Miau)',
+    // ⚠️ 必须是生产常量,不能在这个文件里做环境覆盖 —— 理由见 `qwenChannel`。
+    baseUrl: MIAU_BASE_URL,
+    envKey: 'MIAU_API_KEY',
+    credentialId: 'qwen',
+    model: 'glm-5.4',
+    memoriesModel: GLM_MIAU_MEMORIES_MODEL,
+    allowedModels: GLM_MIAU_MODELS,
+    // 阿里云百炼 Responses 端点不认 codex 的 `{"type":"namespace"}` MCP 工具包裹,
+    // 与 `qwenChannel` 一致地经本机兼容桥摊平为标准 function 再还原。
+    compatibilityPolicy: 'responses-namespace-bridge',
+  })
+}
+
+const GLM_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
+  glmMiauChannel('apiyi'),
+  glmMiauChannel('rightcode'),
+])
+
 const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
   Object.freeze({
     id: 'apiyi',
@@ -394,7 +436,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'API易 Responses 网关',
     credentialId: 'apiyi',
     defaultChannelId: 'apiyi-standard',
-    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau'],
+    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau'],
   }),
   Object.freeze({
     id: 'rightcode',
@@ -402,7 +444,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'Right.Codes Codex 与 Grok 网关',
     credentialId: 'rightcode',
     defaultChannelId: 'rightcode-standard',
-    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau'],
+    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau'],
   }),
 ])
 
@@ -579,6 +621,7 @@ const BUILTIN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   ...DEEPSEEK_MIAU_CHANNELS,
   ...GROK_MIAU_CHANNELS,
   ...GEMINI_MIAU_CHANNELS,
+  ...GLM_MIAU_CHANNELS,
 ])
 
 /** Maps a model slug to its provider family for channel routing. */
@@ -594,6 +637,7 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
   // 只为选择器分组而单列一族:路由上它与 `other` 走同一条回落(standard),
   // 被 Miau 通道点名的 slug 由 `channelForModel` 的精确命中接走。
   if (normalized.startsWith('gemini')) return 'gemini'
+  if (normalized.startsWith('glm')) return 'glm'
   return 'other'
 }
 
@@ -604,18 +648,19 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
  * channel: it is the OpenAI-compatible Responses endpoint, which is the only
  * safe guess for a model we cannot classify.
  *
- * `gemini` keeps that same fallback on purpose. Gemini slugs were `other`
- * until the family was split out for picker grouping, and splitting it must
- * not change where an unlisted Gemini slug goes (pointing it at
- * `gemini-miau` would turn every such slug into "unavailable in gateway",
- * because that channel only admits the slugs it lists). The Miau channel
- * is reached by exact slug match in `channelForModel`, never by this suffix.
+ * `gemini` / `glm` keep that same fallback on purpose. Those slugs were `other`
+ * until their families were split out for picker grouping, and splitting them
+ * must not change where an unlisted slug goes (pointing it at `*-miau` would
+ * turn every such slug into "unavailable in gateway", because that channel only
+ * admits the slugs it lists). The Miau channel is reached by exact slug match
+ * in `channelForModel`, never by this suffix.
  */
 const FAMILY_CHANNEL_SUFFIX: Readonly<Record<AgentModelFamily, string>> =
   Object.freeze({
     openai: 'standard',
     other: 'standard',
     gemini: 'standard',
+    glm: 'standard',
     xai: 'grok',
     anthropic: 'claude',
     qwen: 'qwen',
