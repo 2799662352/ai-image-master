@@ -158,6 +158,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'qwen3.8-max' }),
           expect.objectContaining({ id: 'qwen3.8-flash' }),
           expect.objectContaining({ id: 'glm-5.4' }),
+          expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // apiyi 也挂了 Miau 的 DeepSeek（与 qwen 同一枚 token、同一个端点），
           // 所以这四行在两个网关的目录里都有:火山方舟两个在前 + 官方渠道两个在后。
           expect.objectContaining({ id: 'deepseek-v4-1-flash-261017' }),
@@ -237,6 +238,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'qwen3.8-max' }),
           expect.objectContaining({ id: 'qwen3.8-flash' }),
           expect.objectContaining({ id: 'glm-5.4' }),
+          expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           expect.objectContaining({ id: 'deepseek-v4-1-flash-261017' }),
           expect.objectContaining({ id: 'deepseek-v4-1-flash-economy-261017' }),
           expect.objectContaining({ id: 'deepseek-v4-pro' }),
@@ -365,6 +367,11 @@ describe('AgentManager model settings catalog and snapshot', () => {
             id: 'glm-5.4',
             route: expect.objectContaining({ channelId: 'rightcode-glm-miau' }),
           }),
+          // MiniMax M4 落本网关下的 Miau 渠道（可吃平台余额）。
+          expect.objectContaining({
+            id: 'MiniMax/MiniMax-M4',
+            route: expect.objectContaining({ channelId: 'rightcode-minimax-miau' }),
+          }),
           // DeepSeek 四行全部落 Miau 那条通道，因此都能吃平台余额；火山方舟
           // 两个与 deepseek-flash 同一条通道 —— 调用方法一致。
           expect.objectContaining({
@@ -457,6 +464,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
       'qwen3.8-max',
       'qwen3.8-flash',
       'glm-5.4',
+      'MiniMax/MiniMax-M4',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
       'deepseek-v4-pro',
@@ -501,6 +509,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'qwen3.8-max' }),
           expect.objectContaining({ id: 'qwen3.8-flash' }),
           expect.objectContaining({ id: 'glm-5.4' }),
+          expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // apiyi 也挂了 Miau 的 DeepSeek（与 qwen 同一枚 token、同一个端点），
           // 所以这四行在两个网关的目录里都有:火山方舟两个在前 + 官方渠道两个在后。
           expect.objectContaining({ id: 'deepseek-v4-1-flash-261017' }),

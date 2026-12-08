@@ -41,7 +41,7 @@ describe('buildChannelIdentityInstructions', () => {
     expect(text).not.toContain('联网搜索')
   })
 
-  it('千问 / Grok / Gemini / GLM 的 Miau 通道:有身份说明,但不替它们声明联网搜索(没验过)', () => {
+  it('千问 / Grok / Gemini / GLM / MiniMax 的 Miau 通道:有身份说明,但不替它们声明联网搜索(没验过)', () => {
     for (const id of [
       'rightcode-qwen',
       'apiyi-qwen',
@@ -50,6 +50,8 @@ describe('buildChannelIdentityInstructions', () => {
       'apiyi-gemini-miau',
       'rightcode-glm-miau',
       'apiyi-glm-miau',
+      'rightcode-minimax-miau',
+      'apiyi-minimax-miau',
     ]) {
       const text = buildChannelIdentityInstructions(channel(id), { webSearch: 'live' })
       expect(text, id).toContain('`rightcode`')

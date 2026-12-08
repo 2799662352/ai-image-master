@@ -239,6 +239,7 @@ describe('gatewayModelRouting', () => {
       'apiyi-grok-miau',
       'apiyi-gemini-miau',
       'apiyi-glm-miau',
+      'apiyi-minimax-miau',
     ])
   })
 
@@ -472,6 +473,55 @@ describe('gatewayModelRouting', () => {
         channelId: 'custom:custom-studio',
         modelId: 'glm-5.4',
         family: 'glm',
+      })
+    })
+  })
+
+  describe('Miau 上的 MiniMax M4', () => {
+    it('MiniMax/MiniMax-M4 在两个网关下都落各自的 Miau 通道,自成一族', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        expect(resolveGatewayModelRoute(gatewayId, 'MiniMax/MiniMax-M4'), gatewayId).toEqual({
+          gatewayId,
+          channelId: `${gatewayId}-minimax-miau`,
+          modelId: 'MiniMax/MiniMax-M4',
+          family: 'minimax',
+        })
+      }
+    })
+
+    it('打 Miau、复用 Miau token 槽位、走 namespace 桥、记忆钉在便宜模型上', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        const channel = resolveProviderChannel(`${gatewayId}-minimax-miau`)
+        expect(channel.name).toBe('MiniMax (Miau)')
+        expect(channel.baseUrl).toBe(MIAU_BASE_URL)
+        expect(channel.envKey).toBe('MIAU_API_KEY')
+        expect(channel.credentialId).toBe('qwen')
+        expect(channel.model).toBe('MiniMax/MiniMax-M4')
+        expect(channel.memoriesModel).toBe('qwen3.8-flash')
+        expect(channel.allowedModels).toEqual(['MiniMax/MiniMax-M4'])
+        expect(channel.compatibilityPolicy).toBe('responses-namespace-bridge')
+      }
+    })
+
+    it('MiniMax 自成一族只影响分组:没被点名的 MiniMax slug 仍落 standard', () => {
+      expect(inferModelFamily('MiniMax/MiniMax-M4')).toBe('minimax')
+      expect(inferModelFamily('  minimax-m2.5 ')).toBe('minimax')
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        expect(resolveGatewayModelRoute(gatewayId, 'minimax-m2.5'), gatewayId).toEqual({
+          gatewayId,
+          channelId: `${gatewayId}-standard`,
+          modelId: 'minimax-m2.5',
+          family: 'minimax',
+        })
+      }
+      expect(resolveAuthorizedGatewayModelRoute({
+        source: 'model-catalog',
+        gatewayId: 'custom-studio',
+      }, 'MiniMax/MiniMax-M4')).toEqual({
+        gatewayId: 'custom-studio',
+        channelId: 'custom:custom-studio',
+        modelId: 'MiniMax/MiniMax-M4',
+        family: 'minimax',
       })
     })
   })

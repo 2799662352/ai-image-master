@@ -59,6 +59,8 @@ describe('buildGatewayModelCatalog', () => {
       'qwen3.8-flash',
       // GLM-5.4(2026-12-08 加入):紧跟在 Qwen 组之后、DeepSeek 组之前。
       'glm-5.4',
+      // MiniMax M4(2026-12-08 加入):紧跟在 GLM-5.4 之后、DeepSeek 组之前。
+      'MiniMax/MiniMax-M4',
       // DeepSeek 组:只剩 Miau 的四行(可用平台余额)——火山方舟的标准版 / 经济版
       // 在前,官方渠道的 v4-pro / flash 在后(2026-10-30 产品要求调整次序)。
       'deepseek-v4-1-flash-261017',
@@ -87,6 +89,11 @@ describe('buildGatewayModelCatalog', () => {
       family: 'glm',
       hidden: false,
       route: { channelId: 'rightcode-glm-miau', family: 'glm' },
+    })
+    expect(catalog.models.find((model) => model.id === 'MiniMax/MiniMax-M4')).toMatchObject({
+      family: 'minimax',
+      hidden: false,
+      route: { channelId: 'rightcode-minimax-miau', family: 'minimax' },
     })
     expect(catalog.models.find((model) => model.id === 'gpt-5.5-openai-compact')?.route)
       .toMatchObject({ channelId: 'rightcode-standard', family: 'openai' })
@@ -389,6 +396,8 @@ describe('buildGatewayModelCatalog', () => {
     })
 
     expect(catalog.models.map((model) => model.id).sort()).toEqual([
+      // Miau 上的 MiniMax M4 同样两个网关都挂(同一枚 Miau token;大写 M 在 ASCII 排序最前)。
+      'MiniMax/MiniMax-M4',
       'claude-fable-5',
       'claude-opus-5',
       'claude-sonnet-5',

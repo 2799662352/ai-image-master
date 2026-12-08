@@ -429,6 +429,45 @@ const GLM_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   glmMiauChannel('rightcode'),
 ])
 
+/**
+ * Miau 上的 MiniMax(目前为 MiniMax/MiniMax-M4,经阿里云百炼渠道)。与 `glmMiauChannel` 同构:
+ * 同一个 Miau 端点在两个网关下各注册一次,复用 `credentialId: 'qwen'`(存的是 Miau token),
+ * baseUrl 指向 Miau 因此平台余额自动生效。
+ *
+ * 百炼原生 `/v1/responses` 端点不支持 `MiniMax/MiniMax-M4`,由 Miau 网关侧(new-api PR #229)
+ * 自动将 Responses 请求桥接至 `/compatible-mode/v1/chat/completions` 再转回 Responses 事件流。
+ * 其它未点名的 MiniMax slug 仍走 `FAMILY_CHANNEL_SUFFIX.minimax` 回落到 `standard`。
+ */
+const MINIMAX_MIAU_MODELS = Object.freeze(['MiniMax/MiniMax-M4'])
+
+/**
+ * MiniMax 通道的记忆 / 会话起标题模型:与 GLM / Grok / Gemini 通道一致,
+ * 钉在便宜的 `qwen3.8-flash`,避免后台记忆任务跑在旗舰模型上。
+ */
+const MINIMAX_MIAU_MEMORIES_MODEL = 'qwen3.8-flash'
+
+function minimaxMiauChannel(gatewayId: 'apiyi' | 'rightcode'): ProviderChannelPreset {
+  return Object.freeze({
+    id: `${gatewayId}-minimax-miau`,
+    gatewayId,
+    name: 'MiniMax (Miau)',
+    // ⚠️ 必须是生产常量,不能在这个文件里做环境覆盖 —— 理由见 `qwenChannel`。
+    baseUrl: MIAU_BASE_URL,
+    envKey: 'MIAU_API_KEY',
+    credentialId: 'qwen',
+    model: 'MiniMax/MiniMax-M4',
+    memoriesModel: MINIMAX_MIAU_MEMORIES_MODEL,
+    allowedModels: MINIMAX_MIAU_MODELS,
+    // 与 qwen / glm 通道保持一致,经本机兼容桥摊平 MCP namespace 工具与清洗空 reasoning。
+    compatibilityPolicy: 'responses-namespace-bridge',
+  })
+}
+
+const MINIMAX_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
+  minimaxMiauChannel('apiyi'),
+  minimaxMiauChannel('rightcode'),
+])
+
 const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
   Object.freeze({
     id: 'apiyi',
@@ -436,7 +475,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'API易 Responses 网关',
     credentialId: 'apiyi',
     defaultChannelId: 'apiyi-standard',
-    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau'],
+    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau', 'apiyi-minimax-miau'],
   }),
   Object.freeze({
     id: 'rightcode',
@@ -444,7 +483,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'Right.Codes Codex 与 Grok 网关',
     credentialId: 'rightcode',
     defaultChannelId: 'rightcode-standard',
-    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau'],
+    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau', 'rightcode-minimax-miau'],
   }),
 ])
 
@@ -622,6 +661,7 @@ const BUILTIN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   ...GROK_MIAU_CHANNELS,
   ...GEMINI_MIAU_CHANNELS,
   ...GLM_MIAU_CHANNELS,
+  ...MINIMAX_MIAU_CHANNELS,
 ])
 
 /** Maps a model slug to its provider family for channel routing. */
@@ -638,6 +678,7 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
   // 被 Miau 通道点名的 slug 由 `channelForModel` 的精确命中接走。
   if (normalized.startsWith('gemini')) return 'gemini'
   if (normalized.startsWith('glm')) return 'glm'
+  if (normalized.startsWith('minimax')) return 'minimax'
   return 'other'
 }
 
@@ -648,7 +689,7 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
  * channel: it is the OpenAI-compatible Responses endpoint, which is the only
  * safe guess for a model we cannot classify.
  *
- * `gemini` / `glm` keep that same fallback on purpose. Those slugs were `other`
+ * `gemini` / `glm` / `minimax` keep that same fallback on purpose. Those slugs were `other`
  * until their families were split out for picker grouping, and splitting them
  * must not change where an unlisted slug goes (pointing it at `*-miau` would
  * turn every such slug into "unavailable in gateway", because that channel only
@@ -661,6 +702,7 @@ const FAMILY_CHANNEL_SUFFIX: Readonly<Record<AgentModelFamily, string>> =
     other: 'standard',
     gemini: 'standard',
     glm: 'standard',
+    minimax: 'standard',
     xai: 'grok',
     anthropic: 'claude',
     qwen: 'qwen',

@@ -694,6 +694,63 @@ describe('ModelPicker family grouping and route transition status', () => {
     expect(setSelectedModel).toHaveBeenCalledWith('glm-5.4')
   })
 
+  it('renders MiniMax M4 in its own MINIMAX group between GLM and DEEPSEEK', () => {
+    const catalog = gatewayFamilyCatalog()
+    const miauRow = (
+      id: string,
+      displayName: string,
+      family: 'qwen' | 'glm' | 'minimax' | 'deepseek',
+      channelId: string,
+    ): AgentModelSettingsCatalog['models'][number] => ({
+      id,
+      displayName,
+      description: `${family} model`,
+      hidden: false,
+      isDefault: false,
+      family,
+      route: { gatewayId: 'rightcode', channelId, modelId: id, family },
+      availability: { status: 'available' },
+      capabilities: mergeModelSettingsCapabilities({
+        model: id,
+        gatewayId: 'rightcode',
+        channelId,
+        supportedReasoningEfforts: [],
+      }),
+    })
+    setPickerState({
+      selectedModelId: 'gpt-5.5',
+      modelSettingsCatalog: {
+        ...catalog,
+        models: [
+          miauRow('deepseek-flash', 'DeepSeek Flash', 'deepseek', 'rightcode-deepseek-miau'),
+          ...catalog.models,
+          miauRow('MiniMax/MiniMax-M4', 'MiniMax M4', 'minimax', 'rightcode-minimax-miau'),
+          miauRow('glm-5.4', 'GLM-5.4', 'glm', 'rightcode-glm-miau'),
+          miauRow('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
+        ],
+      },
+      modelReasoningEffortByModel: {},
+      activeModelContextWindow: 272_000,
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    const follows = (before: HTMLElement, after: HTMLElement): boolean =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const glmHeader = screen.getByText('GLM')
+    const minimaxHeader = screen.getByText('MINIMAX')
+    const deepseekHeader = screen.getByText('DEEPSEEK')
+    expect(follows(glmHeader, minimaxHeader)).toBe(true)
+    expect(follows(minimaxHeader, deepseekHeader)).toBe(true)
+
+    const minimaxOption = screen.getByRole('option', { name: 'MiniMax M4' })
+    expect(follows(minimaxHeader, minimaxOption)).toBe(true)
+    expect(follows(minimaxOption, deepseekHeader)).toBe(true)
+
+    fireEvent.click(minimaxOption)
+    expect(setSelectedModel).toHaveBeenCalledWith('MiniMax/MiniMax-M4')
+  })
+
   it('keeps deterministic unauthorized Grok visible and disabled', () => {
     setGatewayPickerState({
       status: 'unauthorized',

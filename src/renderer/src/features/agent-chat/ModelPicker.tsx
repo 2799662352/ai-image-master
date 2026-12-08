@@ -44,6 +44,7 @@ import { usePopoverPlacement } from './usePopoverPlacement'
 const FAMILY_ORDER: readonly AgentModelFamily[] = [
   'qwen',
   'glm',
+  'minimax',
   'deepseek',
   'gemini',
   'xai',
@@ -58,6 +59,7 @@ const FAMILY_LABEL: Record<AgentModelFamily, string> = {
   anthropic: 'ANTHROPIC',
   qwen: 'QWEN',
   glm: 'GLM',
+  minimax: 'MINIMAX',
   deepseek: 'DEEPSEEK',
   gemini: 'GEMINI',
   other: 'OTHER',

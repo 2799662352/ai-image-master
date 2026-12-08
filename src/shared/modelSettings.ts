@@ -196,6 +196,18 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     description: '智谱新一代旗舰 GLM-5.4（Miau 网关）。Loop Transformer 架构，支持文本与图像输入、1M 上下文与工具调用，适合编程、长程复杂任务与多模态理解，可用平台余额结算。',
     isDefault: false,
   },
+  // MiniMax 组(2026-12-08 加入):MiniMax M4(阿里云百炼经 Miau 网关)。
+  // 百炼原生 Responses 端点未开放 MiniMax/MiniMax-M4,由 Miau new-api(PR #229)在阿里渠道
+  // 自动桥接至 `/compatible-mode/v1/chat/completions` 并转回 Responses 协议;
+  // 官方口径 2.74T/66B 激活、1M 上下文、文本/图像/视频输入,不登记上下文窗口策略
+  // (走未知模型的保守默认 200K + 可选 1M 实验项)。
+  {
+    id: 'MiniMax/MiniMax-M4',
+    displayName: 'MiniMax M4',
+    tier: 'Extra High',
+    description: 'MiniMax 新一代旗舰 M4（Miau 网关）。支持文本、图像与视频输入、1M 上下文与工具调用，适合编程、深度思考与多模态理解，可用平台余额结算。',
+    isDefault: false,
+  },
   // DeepSeek 组:只剩 Miau 的四行(走 Miau 网关,可用平台余额结算)——
   // 火山方舟的标准版 / 经济版在前,官方渠道的 v4-pro / flash 在后
   // (2026-10-30 产品要求调整次序;选择器次序以本数组为准,见 gatewayModelCatalog
