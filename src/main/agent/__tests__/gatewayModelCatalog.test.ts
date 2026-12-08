@@ -57,16 +57,15 @@ describe('buildGatewayModelCatalog', () => {
       'qwen3.8-omni-flash',
       'qwen3.8-max',
       'qwen3.8-flash',
-      // GLM-5.4(2026-12-08 加入):紧跟在 Qwen 组之后、DeepSeek 组之前。
-      'glm-5.4',
-      // MiniMax M4(2026-12-08 加入):紧跟在 GLM-5.4 之后、DeepSeek 组之前。
-      'MiniMax/MiniMax-M4',
       // DeepSeek 组:只剩 Miau 的四行(可用平台余额)——火山方舟的标准版 / 经济版
       // 在前,官方渠道的 v4-pro / flash 在后(2026-10-30 产品要求调整次序)。
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
       'deepseek-v4-pro',
       'deepseek-flash',
+      // GLM-5.4 与 MiniMax M4(2026-12-08 加入):紧跟在 DeepSeek 组之后、Gemini 组之前。
+      'glm-5.4',
+      'MiniMax/MiniMax-M4',
       // Gemini 4 组(2026-11-20 加入):夹在 DeepSeek 与 Grok 之间,组内由新到旧。
       'gemini-4-neon',
       'gemini-4-carbon',

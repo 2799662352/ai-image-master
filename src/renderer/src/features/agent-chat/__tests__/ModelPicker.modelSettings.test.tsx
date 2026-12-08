@@ -638,12 +638,12 @@ describe('ModelPicker family grouping and route transition status', () => {
     expect(setSelectedModel).toHaveBeenCalledWith('gemini-4-carbon')
   })
 
-  it('renders GLM-5.4 in its own GLM group between QWEN and DEEPSEEK', () => {
+  it('renders GLM and MINIMAX groups together after DEEPSEEK and before GEMINI', () => {
     const catalog = gatewayFamilyCatalog()
     const miauRow = (
       id: string,
       displayName: string,
-      family: 'qwen' | 'glm' | 'deepseek',
+      family: 'qwen' | 'deepseek' | 'glm' | 'minimax' | 'gemini',
       channelId: string,
     ): AgentModelSettingsCatalog['models'][number] => ({
       id,
@@ -666,9 +666,11 @@ describe('ModelPicker family grouping and route transition status', () => {
       modelSettingsCatalog: {
         ...catalog,
         models: [
-          miauRow('deepseek-flash', 'DeepSeek Flash', 'deepseek', 'rightcode-deepseek-miau'),
+          miauRow('gemini-4-neon', 'Gemini 4 Neon', 'gemini', 'rightcode-gemini-miau'),
+          miauRow('MiniMax/MiniMax-M4', 'MiniMax M4', 'minimax', 'rightcode-minimax-miau'),
           ...catalog.models,
           miauRow('glm-5.4', 'GLM-5.4', 'glm', 'rightcode-glm-miau'),
+          miauRow('deepseek-flash', 'DeepSeek Flash', 'deepseek', 'rightcode-deepseek-miau'),
           miauRow('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
         ],
       },
@@ -681,71 +683,21 @@ describe('ModelPicker family grouping and route transition status', () => {
     const follows = (before: HTMLElement, after: HTMLElement): boolean =>
       Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
     const qwenHeader = screen.getByText('QWEN')
-    const glmHeader = screen.getByText('GLM')
     const deepseekHeader = screen.getByText('DEEPSEEK')
-    expect(follows(qwenHeader, glmHeader)).toBe(true)
-    expect(follows(glmHeader, deepseekHeader)).toBe(true)
-
-    const glmOption = screen.getByRole('option', { name: 'GLM-5.4' })
-    expect(follows(glmHeader, glmOption)).toBe(true)
-    expect(follows(glmOption, deepseekHeader)).toBe(true)
-
-    fireEvent.click(glmOption)
-    expect(setSelectedModel).toHaveBeenCalledWith('glm-5.4')
-  })
-
-  it('renders MiniMax M4 in its own MINIMAX group between GLM and DEEPSEEK', () => {
-    const catalog = gatewayFamilyCatalog()
-    const miauRow = (
-      id: string,
-      displayName: string,
-      family: 'qwen' | 'glm' | 'minimax' | 'deepseek',
-      channelId: string,
-    ): AgentModelSettingsCatalog['models'][number] => ({
-      id,
-      displayName,
-      description: `${family} model`,
-      hidden: false,
-      isDefault: false,
-      family,
-      route: { gatewayId: 'rightcode', channelId, modelId: id, family },
-      availability: { status: 'available' },
-      capabilities: mergeModelSettingsCapabilities({
-        model: id,
-        gatewayId: 'rightcode',
-        channelId,
-        supportedReasoningEfforts: [],
-      }),
-    })
-    setPickerState({
-      selectedModelId: 'gpt-5.5',
-      modelSettingsCatalog: {
-        ...catalog,
-        models: [
-          miauRow('deepseek-flash', 'DeepSeek Flash', 'deepseek', 'rightcode-deepseek-miau'),
-          ...catalog.models,
-          miauRow('MiniMax/MiniMax-M4', 'MiniMax M4', 'minimax', 'rightcode-minimax-miau'),
-          miauRow('glm-5.4', 'GLM-5.4', 'glm', 'rightcode-glm-miau'),
-          miauRow('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
-        ],
-      },
-      modelReasoningEffortByModel: {},
-      activeModelContextWindow: 272_000,
-    })
-    render(<ModelPicker />)
-    openPicker()
-
-    const follows = (before: HTMLElement, after: HTMLElement): boolean =>
-      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
     const glmHeader = screen.getByText('GLM')
     const minimaxHeader = screen.getByText('MINIMAX')
-    const deepseekHeader = screen.getByText('DEEPSEEK')
+    const geminiHeader = screen.getByText('GEMINI')
+    expect(follows(qwenHeader, deepseekHeader)).toBe(true)
+    expect(follows(deepseekHeader, glmHeader)).toBe(true)
     expect(follows(glmHeader, minimaxHeader)).toBe(true)
-    expect(follows(minimaxHeader, deepseekHeader)).toBe(true)
+    expect(follows(minimaxHeader, geminiHeader)).toBe(true)
 
+    const glmOption = screen.getByRole('option', { name: 'GLM-5.4' })
     const minimaxOption = screen.getByRole('option', { name: 'MiniMax M4' })
+    expect(follows(glmHeader, glmOption)).toBe(true)
+    expect(follows(glmOption, minimaxHeader)).toBe(true)
     expect(follows(minimaxHeader, minimaxOption)).toBe(true)
-    expect(follows(minimaxOption, deepseekHeader)).toBe(true)
+    expect(follows(minimaxOption, geminiHeader)).toBe(true)
 
     fireEvent.click(minimaxOption)
     expect(setSelectedModel).toHaveBeenCalledWith('MiniMax/MiniMax-M4')

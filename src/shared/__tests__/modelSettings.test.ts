@@ -168,7 +168,7 @@ describe('model settings capabilities', () => {
   })
 
   describe('GLM-5.4 (Miau)', () => {
-    it('是 canonical 行:Extra High 档、选择器里可见、不是默认模型,紧跟在 Qwen 组之后', () => {
+    it('是 canonical 行:Extra High 档、选择器里可见、不是默认模型,与 MiniMax M4 紧跟在 DeepSeek 组之后', () => {
       const row = CANONICAL_MODEL_SETTINGS_ROWS.find((entry) => entry.id === 'glm-5.4')
       expect(row).toMatchObject({
         id: 'glm-5.4',
@@ -178,9 +178,9 @@ describe('model settings capabilities', () => {
       })
       expect(isPickerHiddenModel('glm-5.4')).toBe(false)
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
-      const lastQwen = Math.max(...ids.flatMap((id, idx) => (id.startsWith('qwen') ? [idx] : [])))
-      const firstDeepseek = ids.findIndex((id) => id.startsWith('deepseek'))
-      expect(ids.slice(lastQwen + 1, firstDeepseek)).toEqual(['glm-5.4', 'MiniMax/MiniMax-M4'])
+      const lastDeepseek = Math.max(...ids.flatMap((id, idx) => (id.startsWith('deepseek') ? [idx] : [])))
+      const firstGemini = ids.findIndex((id) => id.startsWith('gemini'))
+      expect(ids.slice(lastDeepseek + 1, firstGemini)).toEqual(['glm-5.4', 'MiniMax/MiniMax-M4'])
     })
 
     it.each([
@@ -239,16 +239,14 @@ describe('model settings capabilities', () => {
       for (const id of GEMINI_4) expect(isPickerHiddenModel(id), id).toBe(false)
     })
 
-    it('紧挨着排在 DeepSeek 组之后、Grok 组之前,组内由新到旧', () => {
+    it('紧挨着排在 GLM / MiniMax 之后、Grok 组之前,组内由新到旧', () => {
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
       // Gemini 只有这三行,且次序固定。
       expect(ids.filter((id) => id.startsWith('gemini'))).toEqual(GEMINI_4)
-      const lastDeepseek = Math.max(
-        ...ids.flatMap((id, index) => (id.startsWith('deepseek') ? [index] : [])),
-      )
+      const minimaxIdx = ids.indexOf('MiniMax/MiniMax-M4')
       const firstGrok = ids.findIndex((id) => id.startsWith('grok'))
-      // 三行连续,正好填满 DeepSeek 最后一行与 Grok 第一行之间。
-      expect(ids.slice(lastDeepseek + 1, firstGrok)).toEqual(GEMINI_4)
+      // 三行连续,正好填满 MiniMax M4 与 Grok 第一行之间。
+      expect(ids.slice(minimaxIdx + 1, firstGrok)).toEqual(GEMINI_4)
     })
 
     it.each([
