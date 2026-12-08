@@ -43,8 +43,9 @@ import { usePopoverPlacement } from './usePopoverPlacement'
 // DeepSeek 和 Grok 中间）。
 const FAMILY_ORDER: readonly AgentModelFamily[] = [
   'qwen',
-  'glm',
   'deepseek',
+  'glm',
+  'minimax',
   'gemini',
   'xai',
   'openai',
@@ -58,6 +59,7 @@ const FAMILY_LABEL: Record<AgentModelFamily, string> = {
   anthropic: 'ANTHROPIC',
   qwen: 'QWEN',
   glm: 'GLM',
+  minimax: 'MINIMAX',
   deepseek: 'DEEPSEEK',
   gemini: 'GEMINI',
   other: 'OTHER',

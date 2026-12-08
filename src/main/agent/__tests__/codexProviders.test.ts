@@ -67,6 +67,9 @@ describe('codexProviders', () => {
       // Miau 上的 GLM-5.4,同样两个网关各一次。
       'apiyi-glm-miau',
       'rightcode-glm-miau',
+      // Miau 上的 MiniMax M4,同样两个网关各一次。
+      'apiyi-minimax-miau',
+      'rightcode-minimax-miau',
     ])
 
     const claude = resolveProviderChannel('rightcode-claude')
@@ -184,6 +187,19 @@ describe('codexProviders', () => {
       })
     }
 
+    // MiniMax M4 只挂在 Miau:同一枚 Miau token、同一座 namespace 桥,记忆钉在便宜模型上。
+    for (const gatewayId of ['apiyi', 'rightcode']) {
+      expect(resolveProviderChannel(`${gatewayId}-minimax-miau`)).toMatchObject({
+        name: 'MiniMax (Miau)',
+        envKey: 'MIAU_API_KEY',
+        credentialId: 'qwen',
+        model: 'MiniMax/MiniMax-M4',
+        memoriesModel: 'qwen3.8-flash',
+        allowedModels: ['MiniMax/MiniMax-M4'],
+        compatibilityPolicy: 'responses-namespace-bridge',
+      })
+    }
+
     const apiyiGrok = resolveProviderChannel('apiyi-grok')
     expect(apiyiGrok).toMatchObject({
       name: 'API Yi Grok',
@@ -212,6 +228,7 @@ describe('codexProviders', () => {
       'rightcode-grok-miau',
       'rightcode-gemini-miau',
       'rightcode-glm-miau',
+      'rightcode-minimax-miau',
     ])
   })
 
