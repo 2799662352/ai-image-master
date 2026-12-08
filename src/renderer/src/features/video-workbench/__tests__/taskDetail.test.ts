@@ -81,7 +81,7 @@ describe('标识区', () => {
       'dreamina-seedance-2-5-flash',
     ] as const) {
       const d = buildTaskDetail(
-        card({ model, status: 'running', taskId: 'cgt-apihk', upstreamTaskId: 'cgt-apihk', billing: 'platform' }),
+        card({ model, status: 'running', taskId: 'task_apihk', upstreamTaskId: 'cgt-apihk', billing: 'platform' }),
         { index: 0 },
       )
       const hint = field(d, 'upstreamTaskId').hint ?? ''
@@ -90,9 +90,50 @@ describe('标识区', () => {
     }
   })
 
+  it('自填 Key 经网关(apihk / Roneyun-cn / task_ 前缀):不把网关 task_ 冒充成上游 ID', () => {
+    for (const patch of [
+      { model: 'dreamina-seedance-2-5' as const, taskId: 'task_apihk_own' },
+      { model: 'cn-seedance-2.5' as const, taskId: 'task_cn_own' },
+      { model: '2.5' as const, taskId: 'task_volc_own' },
+    ]) {
+      const d = buildTaskDetail(card({ ...patch, status: 'running', billing: 'own-key' }), { index: 0 })
+      expect(field(d, 'taskId').label, patch.model).toMatch(/网关/)
+      expect(field(d, 'billing').value, patch.model).toMatch(/经网关/)
+      expect(field(d, 'upstreamTaskId'), patch.model).toMatchObject({ missing: true })
+      expect(field(d, 'upstreamTaskId').copy, patch.model).toBeFalsy()
+      expect(field(d, 'upstreamTaskId').value, patch.model).not.toContain('task_')
+    }
+    // apihk / Roneyun-cn 只有经网关通道,即使未提交或非 task_ 前缀也绝不标「直连」
+    for (const model of ['dreamina-seedance-2-5', 'cn-seedance-2.5'] as const) {
+      const d = buildTaskDetail(card({ model, status: 'running', taskId: 'gw-legacy-1', billing: 'own-key' }), { index: 0 })
+      expect(field(d, 'taskId').label, model).toMatch(/网关/)
+      expect(field(d, 'billing').value, model).toMatch(/经网关/)
+      expect(field(d, 'upstreamTaskId'), model).toMatchObject({ missing: true })
+    }
+  })
+
+  it('自填 Key 经网关且已回传上游号(apihk):任务 ID 显示网关号,上游任务 ID 显示回传号', () => {
+    const d = buildTaskDetail(
+      card({
+        model: 'dreamina-seedance-2-5',
+        status: 'succeeded',
+        taskId: 'task_apihk_pub',
+        upstreamTaskId: 'cgt-20261208120000-abc12',
+        billing: 'own-key',
+      }),
+      { index: 0 },
+    )
+    expect(field(d, 'taskId')).toMatchObject({ value: 'task_apihk_pub', copy: true })
+    expect(field(d, 'taskId').label).toMatch(/网关/)
+    expect(field(d, 'upstreamTaskId')).toMatchObject({ value: 'cgt-20261208120000-abc12', copy: true })
+    expect(field(d, 'upstreamTaskId').hint).toMatch(/apihk/)
+    expect(field(d, 'billing').value).toMatch(/经网关/)
+  })
+
   it('直连(自填 Key)没有另一跳:上游任务 ID 行直接给任务 ID,并说明原因', () => {
     const d = buildTaskDetail(card({ status: 'succeeded', taskId: 'cgt-direct-1', billing: 'own-key' }), { index: 0 })
     expect(field(d, 'taskId').label).toMatch(/直连/)
+    expect(field(d, 'billing').value).toMatch(/直连/)
     expect(field(d, 'upstreamTaskId')).toMatchObject({ value: 'cgt-direct-1', copy: true })
     expect(field(d, 'upstreamTaskId').hint).toMatch(/直连/)
   })

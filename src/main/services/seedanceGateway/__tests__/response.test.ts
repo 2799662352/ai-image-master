@@ -244,6 +244,22 @@ describe('upstream_task_id(网关之后那一跳的任务号)', () => {
     })
     expect(Object.hasOwn(r, 'upstreamTaskId')).toBe(false)
   })
+
+  it('apihk 插件查询响应(方舟扁平体 + metadata.upstream_task_id):id 保持网关 task_，upstreamTaskId 抽出上游号', () => {
+    const r = parseSeedanceGatewayTaskResult({
+      id: 'task_apihk_pub_1',
+      model: 'dreamina-seedance-2-5',
+      status: 'succeeded',
+      content: { video_url: URL_A },
+      usage: { completion_tokens: 38830 },
+      metadata: { upstream_task_id: 'cgt-20261208120000-abc12' },
+    })
+    expect(r.id).toBe('task_apihk_pub_1')
+    expect(r.status).toBe('succeeded')
+    expect(r.content?.video_url).toBe(URL_A)
+    expect(r.usage?.completion_tokens).toBe(38830)
+    expect(r.upstreamTaskId).toBe('cgt-20261208120000-abc12')
+  })
 })
 
 /**
