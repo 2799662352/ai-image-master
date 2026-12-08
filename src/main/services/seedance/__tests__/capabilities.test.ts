@@ -101,6 +101,26 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
     expect(caps.seedMax).toBe(0)
     expect(caps.webSearch).toBe(false)
     expect(caps.draft).toBe(false)
+    expect(caps.modes).toEqual([
+      'text2video',
+      'first_frame',
+      'first_last_frame',
+      'multimodal_ref',
+      'edit_video',
+      'extend_video',
+    ])
+    expect(caps.taskModes).toEqual(['edit', 'extend'])
+    expect(capabilitiesFor('happywan-prime').taskModes).toEqual(['edit', 'extend'])
+    // HappyWan taskMode 校验：edit 需视频且时长 -1；extend 仅限视频（拒图/音频）
+    expect(validateSeedanceRequest('happywan', { taskMode: 'edit', duration: -1, videos: 1, images: 1, audios: 1 })).toEqual([])
+    expect(validateSeedanceRequest('happywan', { taskMode: 'edit', duration: 8, videos: 1 })[0]).toMatch(/-1/)
+    expect(validateSeedanceRequest('happywan', { taskMode: 'edit', duration: -1, videos: 0 })[0]).toMatch(/视频/)
+    expect(validateSeedanceRequest('happywan', { taskMode: 'extend', duration: 15, videos: 1 })).toEqual([])
+    expect(validateSeedanceRequest('happywan', { taskMode: 'extend', duration: 15, videos: 1, images: 1 })[0]).toMatch(/仅支持参考视频/)
+    expect(validateSeedanceRequest('happywan-prime', { taskMode: 'extend', duration: 15, videos: 1, audios: 1 })[0]).toMatch(/仅支持参考视频/)
+    // wan3 / wan3-prime 仍不支持 edit / extend
+    expect(validateSeedanceRequest('wan3', { taskMode: 'edit', duration: -1, videos: 1 })[0]).toMatch(/不支持 taskMode/)
+    expect(validateSeedanceRequest('wan3-prime', { taskMode: 'extend', duration: 10, videos: 1 })[0]).toMatch(/不支持 taskMode/)
   })
 
   it('画幅按模型分:万相有 adaptive 没有 21:9,Seedance 反过来', () => {

@@ -90,6 +90,27 @@ describe('Seedance 2.5 Flash 在工作台里的行为', () => {
   })
 })
 
+describe('HappyWan 在工作台里的编辑 / 延长行为', () => {
+  it('happywan / happywan-prime 派生出 edit / extend，wan3 / wan3-prime 不派生', () => {
+    for (const model of ['happywan', 'happywan-prime'] as const) {
+      expect(taskModeForCard(buildCard({ model, mode: 'edit_video' }, 0))).toBe('edit')
+      expect(taskModeForCard(buildCard({ model, mode: 'extend_video' }, 0))).toBe('extend')
+      expect(taskModeForCard(buildCard({ model, mode: 'multimodal_ref' }, 0))).toBeUndefined()
+    }
+    for (const model of ['wan3', 'wan3-prime'] as const) {
+      expect(taskModeForCard(buildCard({ model, mode: 'edit_video' }, 0))).toBeUndefined()
+      expect(taskModeForCard(buildCard({ model, mode: 'extend_video' }, 0))).toBeUndefined()
+    }
+  })
+
+  it('edit_video 建卡强制锁定 -1，extend_video 保留时长，缺视频不可启动', () => {
+    expect(buildCard({ prompt: '编辑', model: 'happywan', mode: 'edit_video', duration: 15 }, 0).duration).toBe(-1)
+    expect(buildCard({ prompt: '延长', model: 'happywan-prime', mode: 'extend_video', duration: 20 }, 0).duration).toBe(20)
+    expect(canStart(buildCard({ prompt: '编辑', model: 'happywan', mode: 'edit_video' }, 0)).ok).toBe(false)
+    expect(canStart(buildCard({ prompt: '延长', model: 'happywan', mode: 'extend_video' }, 0)).ok).toBe(false)
+  })
+})
+
 describe('canStart 按模型能力判定', () => {
   const withVideo = (over: Record<string, unknown>) =>
     buildCard({ prompt: '一只猫', referenceVideos: [{ src: 'https://x/v.mp4', kind: 'video' }], ...over } as never, 0)

@@ -38,10 +38,14 @@
  */
 
 import { capabilitiesFor } from '../../../types/seedance'
+import type { SeedanceTaskMode } from '../../../types/seedance'
 import type { VideoWorkbenchMode } from '../../../types/videoModes'
 import type { Wan3DocumentOrLink } from '../../../shared/wan3Document'
 import { asWan3Alias, wan3UpstreamModelId } from './model'
 import type { Wan3Alias } from './model'
+
+/** HappyWan 专属编辑 / 延长任务类型（对应阿里云 parameters.reference_task_type）。 */
+export type Wan3ReferenceTaskType = 'edit' | 'extend'
 
 /** 业务校验失败。调用方应转成用户可读的错误，而不是 500。 */
 export class Wan3RequestError extends Error {
@@ -210,7 +214,29 @@ export function buildWan3ReferenceMedia(
     return media
   }
 
-  // multimodal_ref
+  if (mode === 'extend_video') {
+    if (resolved.firstFrameUrl || resolved.lastFrameUrl || images.length || audios.length) {
+      throw new Wan3RequestError('延长视频模式仅支持参考视频，不能携带图片或音频')
+    }
+    if (videos.length < 1) {
+      throw new Wan3RequestError('延长视频模式至少需要一段参考视频')
+    }
+    if (videos.length > caps.maxVideos) {
+      throw new Wan3RequestError(`参考视频最多 ${caps.maxVideos} 段，收到 ${videos.length}`)
+    }
+    return videos.map((url) => ({ type: 'reference_video', url: requireHttpUrl(url, '参考视频') }))
+  }
+
+  if (mode === 'edit_video') {
+    if (resolved.firstFrameUrl || resolved.lastFrameUrl) {
+      throw new Wan3RequestError('编辑视频模式不能同时传入首帧 / 尾帧图')
+    }
+    if (videos.length < 1) {
+      throw new Wan3RequestError('编辑视频模式至少需要一段参考视频')
+    }
+  }
+
+  // multimodal_ref / edit_video
   if (images.length > caps.maxImages) {
     throw new Wan3RequestError(`参考图最多 ${caps.maxImages} 张，收到 ${images.length}`)
   }
@@ -263,6 +289,8 @@ export interface Wan3CreateBodyInput {
   model: Wan3Alias
   prompt: string
   mode: VideoWorkbenchMode
+  /** HappyWan 专属编辑 / 延长（与 mode: edit_video / extend_video 对应）。 */
+  taskMode?: SeedanceTaskMode
   resolution?: string
   ratio?: string
   duration?: number
@@ -307,6 +335,8 @@ export interface Wan3CreateTaskBody {
       audio: boolean
       /** 恒为 false，理由见 `buildWan3CreateBody`。 */
       watermark: boolean
+      /** HappyWan 视频编辑 / 延长任务类型（对应官方 parameters.reference_task_type）。 */
+      reference_task_type?: Wan3ReferenceTaskType
       resolution?: string
       ratio?: string
       duration?: number
@@ -329,6 +359,16 @@ export function buildWan3CreateBody(
   const caps = capabilitiesFor(alias)
   const isHappyWan = alias === 'happywan' || alias === 'happywan-prime'
 
+  if (input.taskMode) {
+    if (!isHappyWan) {
+      throw new Wan3RequestError(`模型 ${alias} 不支持 taskMode="${input.taskMode}"`)
+    }
+    const expectedMode: VideoWorkbenchMode = input.taskMode === 'edit' ? 'edit_video' : 'extend_video'
+    if (input.mode !== expectedMode) {
+      throw new Wan3RequestError(`taskMode="${input.taskMode}" 必须搭配模式 ${expectedMode}，收到 ${input.mode}`)
+    }
+  }
+
   const media = mergeWan3DocumentOrLink(
     buildWan3ReferenceMedia(input.mode, resolved, alias),
     input.documentOrLink,
@@ -336,9 +376,24 @@ export function buildWan3CreateBody(
     alias,
   )
 
+  const referenceTaskType: Wan3ReferenceTaskType | undefined = isHappyWan
+    ? input.mode === 'edit_video'
+      ? 'edit'
+      : input.mode === 'extend_video'
+        ? 'extend'
+        : undefined
+    : undefined
+
   const resolution = normalizeWan3Resolution(input.resolution, alias)
-  const ratio = normalizeWan3Ratio(input.ratio, alias)
-  const duration = normalizeWan3Duration(input.duration, alias)
+  const normalizedRatio = normalizeWan3Ratio(input.ratio, alias)
+  const ratio = referenceTaskType ? 'adaptive' : normalizedRatio
+  let duration = normalizeWan3Duration(input.duration, alias)
+  if (referenceTaskType === 'edit') {
+    if (duration !== undefined && duration !== -1) {
+      throw new Wan3RequestError('编辑视频模式时长固定为 -1（智能时长），不能指定固定秒数')
+    }
+    duration = -1
+  }
 
   return {
     model: wan3UpstreamModelId(alias),
@@ -359,6 +414,7 @@ export function buildWan3CreateBody(
         // 任何行为 —— 留着是因为「默认值」不是承诺：哪天上游翻成 true，成片就带着
         // 水印发出去了，而这种事不会有任何编译期或运行期提示，只会由用户来告诉我们。
         watermark: false,
+        ...(referenceTaskType ? { reference_task_type: referenceTaskType } : {}),
         ...(resolution ? { resolution } : {}),
         ...(ratio ? { ratio } : {}),
         ...(duration !== undefined ? { duration } : {}),

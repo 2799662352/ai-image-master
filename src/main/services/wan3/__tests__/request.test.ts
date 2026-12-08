@@ -386,3 +386,122 @@ describe('万相档位 → 上游 slug', () => {
     ).toThrow(/21:9/)
   })
 })
+
+describe('HappyWan edit_video / extend_video（reference_task_type + 约束）', () => {
+  it.each(['happywan', 'happywan-prime'] as const)(
+    '%s edit_video 发出 reference_task_type="edit"，强制 ratio="adaptive" 与 duration=-1，省略顶层 seconds，支持图+视频+音频',
+    (model) => {
+      const body = buildWan3CreateBody(
+        {
+          model,
+          prompt: '把视频1里人物的外套换成红色风衣，参考图片1和音频1',
+          mode: 'edit_video',
+          resolution: '1080p',
+          ratio: '16:9',
+        },
+        { imageUrls: [IMG], videoUrls: [VID], audioUrls: [AUD] },
+      )
+      expect(body.model).toBe(model)
+      expect(Object.hasOwn(body, 'seconds')).toBe(false)
+      expect(body.metadata.parameters).toEqual({
+        audio: true,
+        watermark: false,
+        reference_task_type: 'edit',
+        resolution: '1080P',
+        ratio: 'adaptive',
+        duration: -1,
+      })
+      expect(body.metadata.input.media).toEqual([
+        { type: 'reference_image', url: IMG },
+        { type: 'reference_video', url: VID },
+        { type: 'reference_audio', url: AUD },
+      ])
+    },
+  )
+
+  it.each(['happywan', 'happywan-prime'] as const)(
+    '%s extend_video 发出 reference_task_type="extend"，强制 ratio="adaptive"，保留正整数时长与顶层 seconds，仅收视频',
+    (model) => {
+      const body = buildWan3CreateBody(
+        {
+          model,
+          prompt: '续写视频1的后半段镜头',
+          mode: 'extend_video',
+          resolution: '720p',
+          ratio: '21:9',
+          duration: 12,
+        },
+        { videoUrls: [VID] },
+      )
+      expect(body.model).toBe(model)
+      expect(body.seconds).toBe('12')
+      expect(body.metadata.parameters).toEqual({
+        audio: true,
+        watermark: false,
+        reference_task_type: 'extend',
+        resolution: '720P',
+        ratio: 'adaptive',
+        duration: 12,
+      })
+      expect(body.metadata.input.media).toEqual([{ type: 'reference_video', url: VID }])
+    },
+  )
+
+  it('HappyWan edit_video 拒绝固定时长 / 缺视频 / 首尾帧；extend_video 拒绝图 / 音频 / 缺视频', () => {
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: '编辑', mode: 'edit_video', duration: 8 },
+        { videoUrls: [VID] },
+      ),
+    ).toThrow(/-1/)
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: '编辑', mode: 'edit_video' },
+        { imageUrls: [IMG] },
+      ),
+    ).toThrow(/参考视频/)
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: '编辑', mode: 'edit_video' },
+        { firstFrameUrl: IMG, videoUrls: [VID] },
+      ),
+    ).toThrow(/首帧/)
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: '延长', mode: 'extend_video' },
+        { imageUrls: [IMG], videoUrls: [VID] },
+      ),
+    ).toThrow(/仅支持参考视频/)
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: '延长', mode: 'extend_video' },
+        { audioUrls: [AUD], videoUrls: [VID] },
+      ),
+    ).toThrow(/仅支持参考视频/)
+    expect(() =>
+      buildWan3CreateBody({ model: 'happywan', prompt: '延长', mode: 'extend_video' }, {}),
+    ).toThrow(/参考视频/)
+  })
+
+  it('wan3 / wan3-prime 仍拒绝 edit_video 与 extend_video，且拒绝错配 taskMode', () => {
+    for (const model of ['wan3', 'wan3-prime'] as const) {
+      for (const mode of ['edit_video', 'extend_video'] as const) {
+        expect(() =>
+          buildWan3CreateBody({ model, prompt: 'x', mode }, { videoUrls: [VID] }),
+        ).toThrow(/不支持/)
+      }
+      expect(() =>
+        buildWan3CreateBody(
+          { model, prompt: 'x', mode: 'multimodal_ref', taskMode: 'edit' },
+          { videoUrls: [VID] },
+        ),
+      ).toThrow(/不支持 taskMode/)
+    }
+    expect(() =>
+      buildWan3CreateBody(
+        { model: 'happywan', prompt: 'x', mode: 'multimodal_ref', taskMode: 'extend' },
+        { imageUrls: [IMG], videoUrls: [VID] },
+      ),
+    ).toThrow(/必须搭配模式 extend_video/)
+  })
+})

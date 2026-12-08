@@ -367,3 +367,73 @@ describe('万相 × 平台余额', () => {
     expect(Object.keys(auth).length).toBeGreaterThan(1)
   })
 })
+
+describe('HappyWan edit / extend 经 createWan3Transport 透传 reference_task_type', () => {
+  it('MCP 只传 taskMode="edit"（无 input.mode）时自动映射为 edit_video 并下发 reference_task_type="edit"', async () => {
+    const client = wan3Client()
+    await createWan3Transport(client, ownKey('user-key')).createTask(
+      ctx({
+        model: 'happywan',
+        taskMode: 'edit',
+        ratio: '16:9',
+        duration: -1,
+        content: [
+          { type: 'text', text: '把视频1的天空换成极光' },
+          { type: 'video_url', role: 'reference_video', video_url: { url: 'https://cos.example/v.mp4' } },
+          { type: 'image_url', role: 'reference_image', image_url: { url: IMG } },
+        ],
+      }),
+    )
+
+    const sent = client.createTask.mock.calls[0][0] as Record<string, unknown>
+    expect(sent).toMatchObject({
+      model: 'happywan',
+      metadata: {
+        input: {
+          media: [
+            { type: 'reference_image', url: IMG },
+            { type: 'reference_video', url: 'https://cos.example/v.mp4' },
+          ],
+        },
+        parameters: {
+          reference_task_type: 'edit',
+          ratio: 'adaptive',
+          duration: -1,
+        },
+      },
+    })
+    expect(Object.hasOwn(sent, 'seconds')).toBe(false)
+  })
+
+  it('MCP 只传 taskMode="extend"（无 input.mode）时自动映射为 extend_video 并下发 reference_task_type="extend"', async () => {
+    const client = wan3Client()
+    await createWan3Transport(client, ownKey('user-key')).createTask(
+      ctx({
+        model: 'happywan-prime',
+        taskMode: 'extend',
+        ratio: '21:9',
+        duration: 15,
+        content: [
+          { type: 'text', text: '续写视频1后半段' },
+          { type: 'video_url', role: 'reference_video', video_url: { url: 'https://cos.example/v.mp4' } },
+        ],
+      }),
+    )
+
+    const sent = client.createTask.mock.calls[0][0] as Record<string, unknown>
+    expect(sent).toMatchObject({
+      model: 'happywan-prime',
+      seconds: '15',
+      metadata: {
+        input: {
+          media: [{ type: 'reference_video', url: 'https://cos.example/v.mp4' }],
+        },
+        parameters: {
+          reference_task_type: 'extend',
+          ratio: 'adaptive',
+          duration: 15,
+        },
+      },
+    })
+  })
+})

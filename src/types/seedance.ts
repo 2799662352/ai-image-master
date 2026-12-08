@@ -333,6 +333,13 @@ const WAN3_MODES: readonly VideoWorkbenchMode[] = [
   'multimodal_ref',
 ] as const
 
+/** 万相 HappyWan：在万相 3.0 四种模式之上，官方支持视频编辑（edit）与视频延长（extend）。 */
+const HAPPYWAN_MODES: readonly VideoWorkbenchMode[] = [
+  ...WAN3_MODES,
+  'edit_video',
+  'extend_video',
+] as const
+
 /**
  * 可灵 4.0 / 4.0 Omni 的画幅（new-api #183 `klingRatio`：21:9 / 16:9 / 9:16 / 1:1 /
  * adaptive,别的一律 400）。没有 4:3 / 3:4,与 Seedance 不同。
@@ -897,7 +904,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     draft: false,
     ratios: HAPPYWAN_RATIOS,
     seedMax: 0,
-    modes: WAN3_MODES,
+    modes: HAPPYWAN_MODES,
     duration: { min: 2, max: 45 },
     resolutions: ['480p', '720p', '1080p'],
     maxImages: 50,
@@ -906,7 +913,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     maxMaterialsTotal: 70,
     subtitleErase: false,
     audioOnlyReference: true,
-    taskModes: [],
+    taskModes: ['edit', 'extend'],
     sourceVideoTransform: false,
     defaultRatio: 'adaptive',
     smartDuration: true,
@@ -925,7 +932,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     draft: false,
     ratios: HAPPYWAN_RATIOS,
     seedMax: 0,
-    modes: WAN3_MODES,
+    modes: HAPPYWAN_MODES,
     duration: { min: 2, max: 45 },
     resolutions: ['480p', '720p', '1080p'],
     maxImages: 50,
@@ -934,7 +941,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     maxMaterialsTotal: 70,
     subtitleErase: false,
     audioOnlyReference: true,
-    taskModes: [],
+    taskModes: ['edit', 'extend'],
     sourceVideoTransform: false,
     defaultRatio: 'adaptive',
     smartDuration: true,
@@ -1297,6 +1304,13 @@ export function validateSeedanceRequest(
     if (videos < 1) errors.push(`taskMode="${taskMode}" 必须至少带一段视频参考`)
     if (taskMode === 'edit' && duration !== undefined && duration !== -1) {
       errors.push('taskMode="edit" 的时长固定为 -1（智能时长），不能指定固定秒数')
+    }
+    if (
+      taskMode === 'extend' &&
+      (alias === 'happywan' || alias === 'happywan-prime') &&
+      (images > 0 || audios > 0)
+    ) {
+      errors.push(`模型 ${alias} 的 taskMode="extend" 仅支持参考视频，不支持图片或音频`)
     }
   }
 

@@ -382,6 +382,49 @@ describe('registerVideoTools / schemas', () => {
     })
   })
 
+  it('generate_video accepts happywan / happywan-prime taskMode edit & extend (and rejects extend with images)', async () => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+
+    await tools[0].handler({
+      prompt: '编辑视频1',
+      model: 'happywan',
+      taskMode: 'edit',
+      referenceVideos: ['https://cos.example/v.mp4'],
+      referenceImages: ['https://cos.example/i.png'],
+    })
+    expect(router.call).toHaveBeenCalledWith(
+      'generate_video',
+      expect.objectContaining({ model: 'happywan', taskMode: 'edit' }),
+      undefined,
+    )
+
+    router.call.mockClear()
+    const badExtend = await tools[0].handler({
+      prompt: '延长视频1',
+      model: 'happywan-prime',
+      taskMode: 'extend',
+      duration: 10,
+      referenceVideos: ['https://cos.example/v.mp4'],
+      referenceImages: ['https://cos.example/i.png'],
+    })
+    expect(router.call).not.toHaveBeenCalled()
+    expect((badExtend.content[0] as { text: string }).text).toContain('仅支持参考视频')
+
+    await tools[0].handler({
+      prompt: '延长视频1',
+      model: 'happywan-prime',
+      taskMode: 'extend',
+      duration: 10,
+      referenceVideos: ['https://cos.example/v.mp4'],
+    })
+    expect(router.call).toHaveBeenCalledWith(
+      'generate_video',
+      expect.objectContaining({ model: 'happywan-prime', taskMode: 'extend', duration: 10 }),
+      undefined,
+    )
+  })
+
   it('generate_video handler rejects 1080p on 2.0-fast without calling upstream', async () => {
     const { tools, server, router } = capture()
     registerVideoTools(server, router)

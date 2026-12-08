@@ -17,6 +17,7 @@
  * 而真实原因是那张图还是本地路径 —— 说人话的地方只能有一个。
  */
 
+import type { SeedanceTaskMode } from '../../../types/seedance'
 import type { VideoWorkbenchMode } from '../../../types/videoModes'
 import type { SeedanceContentItem } from '../seedance/types'
 import type { Wan3ResolvedMedia } from './request'
@@ -69,8 +70,11 @@ export function toWan3ResolvedMedia(content: readonly SeedanceContentItem[]): Wa
 export function resolveVideoMode(
   explicit: VideoWorkbenchMode | undefined,
   resolved: Wan3ResolvedMedia,
+  taskMode?: SeedanceTaskMode,
 ): VideoWorkbenchMode {
   if (explicit) return explicit
+  if (taskMode === 'edit') return 'edit_video'
+  if (taskMode === 'extend') return 'extend_video'
   // 只有尾帧没有首帧不算首尾帧：那样组包层会去抱怨尾帧，而真正缺的是首帧。
   if (resolved.firstFrameUrl) return resolved.lastFrameUrl ? 'first_last_frame' : 'first_frame'
   const hasRefs =

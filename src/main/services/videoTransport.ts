@@ -128,8 +128,9 @@ export function createWan3Transport(
           // 静默兜底会变成「按标准档扣费、跑标准档模型」,而上游照常 200。
           model: asWan3Alias(ctx.model),
           prompt: promptFrom(ctx),
-          // 工作台显式带模式;agent 那条路没有模式概念,按素材形状兜底。
-          mode: resolveVideoMode(ctx.input.mode, resolved),
+          // 工作台显式带模式;agent 那条路没有模式概念,优先认 taskMode(edit/extend),再按素材形状兜底。
+          mode: resolveVideoMode(ctx.input.mode, resolved, ctx.taskMode),
+          ...(ctx.taskMode ? { taskMode: ctx.taskMode } : {}),
           resolution: ctx.resolution,
           ratio: ctx.ratio,
           duration: ctx.duration,
