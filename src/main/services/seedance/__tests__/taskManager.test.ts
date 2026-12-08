@@ -148,6 +148,30 @@ describe('SeedanceTaskManager', () => {
     mgr.dispose()
   })
 
+  it('taskMode="edit" 省略 duration 时默认落到 -1（不填 5 秒导致自相矛盾）并强制 adaptive', async () => {
+    const client = makeClient([{ id: 'task-edit-hw', status: 'running' }])
+    const wan3CreateTask = vi.fn(async () => ({ id: 'task-edit-hw' }))
+    const mgr = new SeedanceTaskManager({
+      ...fakeOwnKeyDeps(client),
+      wan3Transport: {
+        kind: 'wan3',
+        requireApiKey: () => {},
+        createTask: wan3CreateTask,
+        queryTask: vi.fn(async () => ({ id: 'task-edit-hw', status: 'running' as const })),
+      },
+      persistVideo,
+      broadcast: (u) => broadcasts.push(u),
+    })
+    await mgr.submit({
+      input: { prompt: '编辑视频1', model: 'happywan', taskMode: 'edit', ratio: '16:9' },
+      content: [{ type: 'video_url', video_url: { url: 'https://x/v.mp4' } }],
+    })
+    expect(wan3CreateTask).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'happywan', taskMode: 'edit', ratio: 'adaptive', duration: -1 }),
+    )
+    mgr.dispose()
+  })
+
   it('提交前按模型能力拦下非法组合，不打上游', async () => {
     const client = makeClient([{ id: 'task-1', status: 'running' }])
     const mgr = makeManager(client)

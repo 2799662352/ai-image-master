@@ -107,4 +107,10 @@ describe('resolveVideoMode', () => {
     // 反推成 first_last_frame 则会让它去抱怨尾帧,指错方向。
     expect(resolveVideoMode(undefined, { ...empty, lastFrameUrl: 'https://c/b.png' })).toBe('multimodal_ref')
   })
+
+  it('MCP 省略 mode 但传 taskMode 时映射到 edit_video / extend_video，且显式 mode 仍优先', () => {
+    expect(resolveVideoMode(undefined, { ...empty, videoUrls: [VID] }, 'edit')).toBe('edit_video')
+    expect(resolveVideoMode(undefined, { ...empty, videoUrls: [VID] }, 'extend')).toBe('extend_video')
+    expect(resolveVideoMode('multimodal_ref', { ...empty, videoUrls: [VID] }, 'edit')).toBe('multimodal_ref')
+  })
 })

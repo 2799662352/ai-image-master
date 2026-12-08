@@ -93,10 +93,14 @@ function referenceUrlsOf(content: SeedanceContentItem[]): SeedanceReferenceUrls 
  */
 function shapeDefaults(
   model: SeedanceModelAlias,
-  input: Pick<CreateVideoTaskInput, 'ratio' | 'duration'>,
+  input: Pick<CreateVideoTaskInput, 'ratio' | 'duration' | 'taskMode'>,
 ): { ratio: string; duration: number } {
   if (capabilitiesFor(model).sourceVideoTransform) return { ratio: 'adaptive', duration: -1 }
-  return { ratio: input.ratio ?? '16:9', duration: input.duration ?? 5 }
+  return {
+    ratio: input.ratio ?? '16:9',
+    // edit 上游只接受智能时长(-1);调用方(如 MCP generate_video)省略 duration 时不应默认填成 5 秒再把自己拦掉。
+    duration: input.duration ?? (input.taskMode === 'edit' ? -1 : 5),
+  }
 }
 
 /** 上游轮询间隔。文档建议 5~10s。 */

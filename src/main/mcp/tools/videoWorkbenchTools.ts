@@ -118,7 +118,7 @@ const cardInputSchema = z.object({
   ratio: zRatio().optional().describe(
     'Aspect ratio. Default 16:9 (wan3/happywan default "adaptive"). "21:9" is Seedance/kling/"happywan"; "4:3"/"3:4" are not kling; '
     + '"adaptive" is wan3/happywan/kling (kling: follows the first frame). '
-    + 'Ignored for edit_video / extend_video on "2.5" / "2.5-flash" (forced adaptive).',
+    + 'Ignored for edit_video / extend_video on "2.5" / "2.5-flash" / "happywan" / "happywan-prime" (forced adaptive).',
   ),
   // 刻意用**朴素整数区间**而不是 union([literal(-1), int().min(4)])。
   //
@@ -582,7 +582,7 @@ const irCardSchema = z.looseObject({
     'text2video', 'first_frame', 'first_last_frame', 'reference_images',
     'multimodal_ref', 'edit_video', 'extend_video',
   ]).optional().describe(
-    'edit_video / extend_video need model "2.5", "2.5-flash", "cn-seedance-2.5" or "dreamina-seedance-2-5(-flash)" plus at least one reference video, and force '
+    'edit_video / extend_video need model "2.5", "2.5-flash", "cn-seedance-2.5", "dreamina-seedance-2-5(-flash)" or "happywan(-prime)" plus at least one reference video, and force '
     + 'ratio adaptive; edit_video additionally forces duration -1. Model "kling4" only has '
     + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref.',
   ),
@@ -978,7 +978,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
         'Workbench mode. Changing it re-checks material caps and may TRUNCATE materials that no longer fit. '
         + 'Switching to edit_video also resets duration to -1 (smart) — upstream takes nothing else there, '
         + 'so a sweep of "改成编辑视频 + 都 10 秒" lands as -1 and that is correct, not a dropped write. '
-        + 'edit_video / extend_video additionally require model "2.5", "2.5-flash", "cn-seedance-2.5" or "dreamina-seedance-2-5(-flash)" and ≥1 reference video per card; '
+        + 'edit_video / extend_video additionally require model "2.5", "2.5-flash", "cn-seedance-2.5", "dreamina-seedance-2-5(-flash)" or "happywan(-prime)" and ≥1 reference video per card; '
         + 'cards without one stay unstartable until the user attaches a video. '
         + 'Model "kling4" has no multimodal_ref (kling4-omni does); switching a card to kling auto-picks a legal mode.',
       ),
