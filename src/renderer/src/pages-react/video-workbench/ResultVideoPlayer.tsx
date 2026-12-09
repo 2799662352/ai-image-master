@@ -287,8 +287,9 @@ function PlaybackFallback({ localPath, reason, onRetry, externalUrl }: {
 function LocalResultVideo({
   localPath,
   remotes,
+  downloadName,
   onLocalUnavailable,
-}: { localPath: string; remotes: string[]; onLocalUnavailable?: () => void }) {
+}: { localPath: string; remotes: string[]; downloadName?: string; onLocalUnavailable?: () => void }) {
   // 文件不存在 / 编码不受支持都由 <video> 的 error 事件报出来,统一走降级。
   const [failed, setFailed] = useState(false)
 
@@ -302,7 +303,7 @@ function LocalResultVideo({
     <video
       controls
       preload="metadata"
-      src={toStreamableUri(localPath)}
+      src={toStreamableUri(localPath, downloadName)}
       className={VIDEO_CLASS}
       onError={() => {
         setFailed(true)
@@ -323,14 +324,16 @@ export type PlaybackSource = Pick<VideoWorkbenchCard, 'localPath' | 'remoteUrl' 
  */
 export function ResultVideoPlayer({
   source,
+  downloadName,
   onLocalUnavailable,
-}: { source: PlaybackSource; onLocalUnavailable?: () => void }) {
+}: { source: PlaybackSource; downloadName?: string; onLocalUnavailable?: () => void }) {
   const remotes = remoteVideoCandidates(source)
   if (source.localPath) {
     return (
       <LocalResultVideo
         localPath={source.localPath}
         remotes={remotes}
+        downloadName={downloadName}
         onLocalUnavailable={onLocalUnavailable}
       />
     )

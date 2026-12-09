@@ -13,6 +13,15 @@ const QUOTE_TYPE = 'application/x-catimation-quote'
  * 分开之后,文件树只认自己那个 MIME,天然忽略卡片;聊天栏显式认领这一个。
  */
 const WORKBENCH_CARD_TYPE = 'application/x-catimation-workbench-cards'
+/**
+ * 聊天栏缩略图(生成图气泡 / 附件卡 / 正文内嵌图)→ 生图页 / 视频工作台 / 聊天输入框。
+ *
+ * 同样**刻意不复用 {@link FILE_TYPE}**,避免把聊天气泡里的图片拖过左侧文件树时触发
+ * `fs.move` 把 uploads 里的本地副本移走。拖出侧会把原始 `ref.uri`(而非 512px 缩略图或
+ * `blob:`)装进这个载荷,并同步覆写 `text/uri-list` / `text/plain`,让只读标准 MIME 的目标
+ * 也能拿到原图。
+ */
+const CHAT_MEDIA_TYPE = 'application/x-catimation-chat-media'
 
 /**
  * Serialize one or more file paths into the drag DataTransfer.
@@ -194,6 +203,122 @@ export function serializeQuoteDrag(dt: DataTransfer, quote: string): void {
 
 export function parseQuoteDrop(dt: DataTransfer): string | null {
   return dt.getData(QUOTE_TYPE) || null
+}
+
+/**
+ * 聊天栏缩略图(生成图气泡 / 附件卡 / 正文内嵌图)的拖拽载荷。
+ *
+ * 聊天气泡为了省内存会把 `<img>` 的 `src` 指到 512px 缩略图(`.thumb512.webp` 或
+ * `?imageMogr2/...`)或本地解码出的 `blob:`。不自定义 `onDragStart` 时,浏览器默认
+ * 把缩略图 `src` 写进 `text/uri-list`,拖到生图页 / 视频工作台就成了缩略图。
+ * 这里始终携带**原始地址**与(如有)**本地原图路径**。
+ */
+export interface ChatMediaDragItem {
+  /** 原始媒体地址(优先 https 原图或规范 local-file:/// 原图,绝非缩略图/blob:)。 */
+  uri: string
+  /** 本地原图绝对路径(从 ref.uri 或 fallbackUris 拆出,供本地附件/无网回落)。 */
+  localPath?: string
+  kind: 'image' | 'video' | 'audio'
+  name: string
+  mime?: string
+}
+
+function extractLocalPathCandidate(uri: string | undefined): string | undefined {
+  if (typeof uri !== 'string' || uri.length === 0) return undefined
+  if (/^local-file:\/\//i.test(uri)) {
+    const prefix = 'local-file:///'
+    if (!uri.toLowerCase().startsWith(prefix)) return undefined
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(uri.slice(prefix.length))
+    } catch {
+      return undefined
+    }
+    if (decoded.split(/[\\/]/).some((seg) => seg === '..')) return undefined
+    if (/^[A-Za-z]:[\\/]/.test(decoded)) return decoded
+    return decoded.startsWith('/') ? decoded : '/' + decoded
+  }
+  if (/^file:\/\//i.test(uri)) {
+    let rest = uri.replace(/^file:\/\//i, '')
+    if (!rest.startsWith('/')) {
+      const slash = rest.indexOf('/')
+      rest = slash >= 0 ? rest.slice(slash) : '/' + rest
+    }
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(rest)
+    } catch {
+      return undefined
+    }
+    if (decoded.split(/[\\/]/).some((seg) => seg === '..')) return undefined
+    const win = /^\/([A-Za-z]:[\\/].*)$/.exec(decoded)
+    return win ? win[1] : decoded
+  }
+  if (/^(https?|blob|data):/i.test(uri)) return undefined
+  if (uri.split(/[\\/]/).some((seg) => seg === '..')) return undefined
+  if (/^[A-Za-z]:[\\/]/.test(uri) || (uri.startsWith('/') && !uri.startsWith('//'))) return uri
+  return undefined
+}
+
+/** 从 AttachmentRef 形状的条目组装原图拖拽载荷(忽略 thumbnailUri,只取原图 uri 与本地原图路径)。 */
+export function buildChatMediaDragItem(input: {
+  uri: string
+  fallbackUris?: readonly string[]
+  kind: 'image' | 'video' | 'audio'
+  name: string
+  mime?: string
+}): ChatMediaDragItem {
+  const localPath =
+    extractLocalPathCandidate(input.uri)
+    ?? (input.fallbackUris ?? []).map(extractLocalPathCandidate).find((p): p is string => Boolean(p))
+  return {
+    uri: input.uri,
+    ...(localPath ? { localPath } : {}),
+    kind: input.kind,
+    name: input.name,
+    ...(input.mime ? { mime: input.mime } : {}),
+  }
+}
+
+export function serializeChatMediaDrag(dt: DataTransfer, item: ChatMediaDragItem): void {
+  if (!item.uri && !item.localPath) return
+  dt.setData(CHAT_MEDIA_TYPE, JSON.stringify(item))
+  // 显式覆写 text/uri-list 与 text/plain:避免 Chromium 把 <img> 上的 512px 缩略图
+  // 或 blob: 写进标准 MIME。外链原图优先;纯本地图写本地路径,不往外露 blob:。
+  if (/^https?:\/\//i.test(item.uri)) {
+    dt.setData('text/uri-list', item.uri)
+    dt.setData('text/plain', item.uri)
+  } else if (item.localPath) {
+    dt.setData('text/plain', item.localPath)
+  } else if (item.uri) {
+    dt.setData('text/plain', item.uri)
+  }
+}
+
+export function parseChatMediaDrop(dt: DataTransfer): ChatMediaDragItem | null {
+  const raw = dt.getData(CHAT_MEDIA_TYPE)
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      parsed
+      && typeof parsed === 'object'
+      && typeof (parsed as ChatMediaDragItem).uri === 'string'
+      && ((parsed as ChatMediaDragItem).kind === 'image'
+        || (parsed as ChatMediaDragItem).kind === 'video'
+        || (parsed as ChatMediaDragItem).kind === 'audio')
+      && typeof (parsed as ChatMediaDragItem).name === 'string'
+    ) {
+      return parsed as ChatMediaDragItem
+    }
+  } catch {
+    // 损坏载荷直接忽略
+  }
+  return null
+}
+
+export function dragCarriesChatMedia(dt: DataTransfer): boolean {
+  return dt.types.includes(CHAT_MEDIA_TYPE)
 }
 
 /**

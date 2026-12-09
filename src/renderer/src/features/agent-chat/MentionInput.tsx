@@ -10,12 +10,17 @@ import { ReferenceChip } from './references/ReferenceChip'
 import { makeFileReference } from './references/referenceUtils'
 import { useAgentChatStore, type PluginMentionCandidate } from './store'
 import {
+  dragCarriesChatMedia,
   dragCarriesDroppablePayload,
   dragCarriesWorkbenchCards,
+  parseChatMediaDrop,
   parseFileDrop,
   parseQuoteDrop,
   parseWorkbenchCardDrop,
 } from '../file-explorer/dragHelpers'
+import { externalImageUrlFromText } from '../video-workbench/externalImageUrl'
+import { isImageHref } from '../file-explorer/revealInExplorer'
+import { stripCosThumb } from '../../utils/cosThumb'
 import {
   buildWorkbenchCardDoc,
   buildWorkbenchCardsDoc,
@@ -1152,6 +1157,41 @@ export function MentionInput() {
       return
     }
 
+    // 聊天气泡拖进来的图片 / 视频 / 音频(生成图、附件卡、正文内嵌图):
+    // 优先挂本地原图(能出 56px 缩略图 tile + localImage 协议项);若无本地副本或不在
+    // allowedRoots,回落为 https 原图 URL 引用(主进程 mapReferencesToInputItems 直接
+    // 转成 `{ type: 'image', url }`,零 base64、零二次下载)。
+    const chatMedia = parseChatMediaDrop(event.dataTransfer)
+    if (chatMedia) {
+      let localFailure: string | null = null
+      if (chatMedia.localPath) {
+        const reason = await attachFileByPath(chatMedia.localPath, chatMedia.name)
+        if (!reason) {
+          setError(undefined)
+          return
+        }
+        localFailure = reason
+      }
+      const cleanUri = stripCosThumb(chatMedia.uri)
+      if (/^https:\/\//i.test(cleanUri)) {
+        addPendingReference({
+          id: `url:${cleanUri}`,
+          type: chatMedia.kind,
+          label: chatMedia.name || 'image',
+          source: { kind: 'url', url: cleanUri },
+          status: 'ready',
+          openBehavior: chatMedia.kind === 'image' ? 'image' : chatMedia.kind === 'video' ? 'video' : 'audio',
+          preview: { mime: chatMedia.mime },
+        })
+        setError(undefined)
+        return
+      }
+      if (localFailure) {
+        setError(`已跳过 ${chatMedia.name}（${localFailure}）`)
+      }
+      return
+    }
+
     // Two source tiers, normalised into a single Candidate list so the quota
     // loop below stays linear:
     //   Tier 2 — internal file-explorer drag with our custom MIME. We only
@@ -1188,6 +1228,22 @@ export function MentionInput() {
         })
         .filter((c): c is Candidate => c !== null)
     } else {
+      // 浏览器等外部拖来的图片地址(只有 text/uri-list,没有自定义 MIME 也没有 Files):
+      // 仅对 https 图片链接挂为 image URL 引用,避免抢掉普通文本/网址拖入。
+      const droppedUrl = externalImageUrlFromText(event.dataTransfer.getData('text/uri-list'))
+      if (droppedUrl && /^https:\/\//i.test(droppedUrl) && isImageHref(droppedUrl)) {
+        const cleanUri = stripCosThumb(droppedUrl)
+        const name = decodeURIComponent(cleanUri.split(/[?#]/)[0].split('/').pop() || 'image')
+        addPendingReference({
+          id: `url:${cleanUri}`,
+          type: 'image',
+          label: name,
+          source: { kind: 'url', url: cleanUri },
+          status: 'ready',
+          openBehavior: 'image',
+        })
+        setError(undefined)
+      }
       return
     }
 
@@ -1366,7 +1422,9 @@ export function MentionInput() {
         // 少了它,拖一张卡过来毫无反应,松手才知道成没成 —— 未出片的卡尤其像拖失败了。
         if (
           !dragCarriesDroppablePayload(event.dataTransfer) &&
-          !dragCarriesWorkbenchCards(event.dataTransfer)
+          !dragCarriesWorkbenchCards(event.dataTransfer) &&
+          !dragCarriesChatMedia(event.dataTransfer) &&
+          !event.dataTransfer.types.includes('text/uri-list')
         ) {
           return
         }
@@ -1422,7 +1480,22 @@ export function MentionInput() {
               <ReferenceChip
                 key={reference.id}
                 reference={reference}
-                onOpen={(ref) => void openReference(ref)}
+                onOpen={(ref) => {
+                  if (ref.source.kind === 'url' && ref.type === 'image') {
+                    useAgentChatStore.getState().openPreview([
+                      {
+                        id: ref.id,
+                        kind: 'image',
+                        name: ref.label,
+                        mime: ref.preview?.mime ?? 'image/png',
+                        size: 0,
+                        uri: ref.source.url,
+                      },
+                    ], 0)
+                    return
+                  }
+                  void openReference(ref)
+                }}
                 onRemove={() => {
                   removePendingReference(reference.id)
                   removeAttachmentForReference(reference)
@@ -1880,7 +1953,7 @@ export function MentionInput() {
             className="rounded-lg bg-cyan-300 px-3 py-1.5 text-[12px] font-semibold text-zinc-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
             disabled={
               modelSelectionPending
-              || (input.trim().length === 0 && attachments.length === 0)
+              || (input.trim().length === 0 && attachments.length === 0 && pendingReferences.length === 0)
             }
             title={
               modelSelectionPending

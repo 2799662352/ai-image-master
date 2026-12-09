@@ -10,6 +10,8 @@
 // 挡在门外,而这正是用户要贴的那一类。贴错了也看得见 —— 缩略图出不来、随手删掉,
 // 代价远小于「明明是图却加不进来」。
 
+import { stripCosThumb } from '../../utils/cosThumb'
+
 /** 从 URL 推一个像样的素材名:路径末段 → 主机名 → 兜底。 */
 function nameFromUrl(url: string): string {
   try {
@@ -56,7 +58,8 @@ export function pasteTargetAcceptsMaterial(target: EventTarget | null): boolean 
 export function externalImageMaterialFromText(
   text: unknown,
 ): { name: string; src: string } | null {
-  const url = externalImageUrlFromText(text)
-  if (!url) return null
+  const raw = externalImageUrlFromText(text)
+  if (!raw) return null
+  const url = stripCosThumb(raw)
   return { name: nameFromUrl(url), src: url }
 }

@@ -1,7 +1,13 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { isAllowedLocalFileFetchSite, isTrustedLocalFileInitiator, resolveOsPathFromRequest } from '../protocolHandler'
+import {
+  buildInlineContentDisposition,
+  extractMediaDownloadName,
+  isAllowedLocalFileFetchSite,
+  isTrustedLocalFileInitiator,
+  resolveOsPathFromRequest,
+} from '../protocolHandler'
 
 describe('protocolHandler.resolveOsPathFromRequest', () => {
   it('extracts Windows drive path from local-file:///D:/x/y.png', () => {
@@ -162,5 +168,34 @@ describe('protocolHandler.isTrustedLocalFileInitiator (frame guard behind corsEn
     }
     walk(mainRoot)
     expect(offenders).toEqual(['file-explorer/protocolHandler.ts'])
+  })
+})
+
+describe('protocolHandler media download filename & Content-Disposition', () => {
+  it('resolves OS path when media URL carries an index filename path segment', () => {
+    const url = `local-file://media/${encodeURIComponent('雨夜走廊_分段 1_#01.mp4')}?p=${encodeURIComponent('D:\\videos\\seedance-1.mp4')}`
+    const r = resolveOsPathFromRequest(url, 'win32')
+    expect(r).toEqual({ ok: true, path: 'D:\\videos\\seedance-1.mp4' })
+    expect(extractMediaDownloadName(url, 'D:\\videos\\seedance-1.mp4')).toBe('雨夜走廊_分段 1_#01.mp4')
+  })
+
+  it('falls back to osPath basename when media URL has empty or invalid filename segment', () => {
+    expect(
+      extractMediaDownloadName('local-file://media/?p=D%3A%5Cvideos%5Cclip.mp4', 'D:\\videos\\clip.mp4'),
+    ).toBe('clip.mp4')
+    expect(
+      extractMediaDownloadName('local-file://media/a/b.mp4?p=D%3A%5Cvideos%5Cclip.mp4', 'D:\\videos\\clip.mp4'),
+    ).toBe('clip.mp4')
+    expect(
+      extractMediaDownloadName('local-file://media/..%2Fevil.mp4?p=D%3A%5Cvideos%5Cclip.mp4', 'D:\\videos\\clip.mp4'),
+    ).toBe('clip.mp4')
+  })
+
+  it('builds ASCII-safe RFC 5987 inline Content-Disposition header', () => {
+    const header = buildInlineContentDisposition('雨夜走廊_分段 1_#01_v2.mp4')
+    expect(header.startsWith('inline; filename="')).toBe(true)
+    expect(header).toContain(`filename*=UTF-8''${encodeURIComponent('雨夜走廊_分段 1_#01_v2.mp4')}`)
+    // HTTP 头值必须是纯 ASCII,否则 WHATWG Headers 会抛 TypeError
+    expect(/^[\x20-\x7e]+$/.test(header)).toBe(true)
   })
 })

@@ -146,3 +146,19 @@ export function persistedCosThumbUrl(url: string | undefined, size: number = DEF
 export function isPersistedCosThumbUrl(url: string): boolean {
   return isCosUrl(url) && !url.includes('?') && PERSISTED_THUMB_SUFFIX.test(url)
 }
+
+/**
+ * 去掉腾讯 COS URL 上由 `appendCosThumb` 附加的 `?imageMogr2/...` 参数,还原原图地址。
+ *
+ * 只剥离纯 `imageMogr2/...` 查询串,不碰带预签名参数(如 `q-sign-algorithm=`)或其他
+ * 域名的地址。注意持久化缩略图(`.thumb512.webp`)丢失了原扩展名,无法从 URL 反推原图,
+ * 必须由拖出侧直接传递原始 `ref.uri`。
+ */
+export function stripCosThumb(url: string): string {
+  if (!isTencentCosUrl(url)) return url
+  const q = url.indexOf('?')
+  if (q < 0) return url
+  const query = url.slice(q + 1)
+  if (/^imageMogr2\//i.test(query)) return url.slice(0, q)
+  return url
+}

@@ -64,6 +64,7 @@ export function AttachmentCard({ item }: { item: AttachmentItem }) {
                 // thumbnailUri 打不开就退到原图,再退到本地副本(如有)。
                 fallbackSrcs={[ref.thumbnailUri ? toRenderableUri(ref.uri) : undefined, ...(ref.fallbackUris ?? []).map(toRenderableUri)]}
                 uri={ref.uri}
+                fallbackUris={ref.fallbackUris}
                 thumbnailUri={ref.thumbnailUri}
                 kind={kind}
                 name={ref.name}

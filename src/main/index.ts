@@ -2328,6 +2328,8 @@ ipcMain.handle('shell:save-as', async (_event, payload: { uri: string; suggested
   try {
     return await saveImageUri(payload?.uri, payload?.suggestedName, {
       fetch: (url) => net.fetch(url),
+      // 另存为也服务视频工作台的远程视频兜底下载(4K/15s 成片可能超过 64MB)
+      maxBytes: 512 * 1024 * 1024,
       pickSavePath: async (defaultName) => {
         const result = await dialog.showSaveDialog({ defaultPath: defaultName })
         return result.canceled || !result.filePath ? null : result.filePath
