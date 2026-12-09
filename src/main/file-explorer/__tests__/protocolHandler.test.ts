@@ -189,6 +189,9 @@ describe('protocolHandler media download filename & Content-Disposition', () => 
     expect(
       extractMediaDownloadName('local-file://media/..%2Fevil.mp4?p=D%3A%5Cvideos%5Cclip.mp4', 'D:\\videos\\clip.mp4'),
     ).toBe('clip.mp4')
+    expect(
+      extractMediaDownloadName('local-file://media/?p=%2Ftmp%2Fvideos%2Fclip.mp4', '/tmp/videos/clip.mp4'),
+    ).toBe('clip.mp4')
   })
 
   it('builds ASCII-safe RFC 5987 inline Content-Disposition header', () => {

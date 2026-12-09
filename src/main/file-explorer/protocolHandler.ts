@@ -92,7 +92,7 @@ export function extractMediaDownloadName(url: string, osPath: string): string {
   } catch {
     // 退回文件原名
   }
-  return path.basename(osPath)
+  return path.posix.basename(osPath.replace(/\\/g, '/'))
 }
 
 /**
