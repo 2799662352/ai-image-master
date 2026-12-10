@@ -4700,6 +4700,11 @@ export class ApiService {
       if (maskMime !== 'image/png') {
         throw new Error(`Nano Banana 3 蒙版编辑要求蒙版图为 PNG（image/png），当前为「${maskMime ?? '未知'}」。`)
       }
+      const extraRefParts: Record<string, unknown>[] = []
+      for (const extraSrc of imageSources.slice(1)) {
+        const extraPart = this.buildGeminiImagePart(extraSrc)
+        if (extraPart) extraRefParts.push(extraPart)
+      }
       const maskGenerationConfig: Record<string, unknown> = {
         responseModalities: ['IMAGE'],
       }
@@ -4710,6 +4715,7 @@ export class ApiService {
           parts: [
             { ...basePart, imageMetadata: { referenceType: 'BASE_IMAGE' } },
             { ...maskPart, imageMetadata: { referenceType: 'MASK' } },
+            ...extraRefParts,
             { text: prompt },
           ],
         }],
@@ -5279,6 +5285,34 @@ export class ApiService {
         const ordered = layers.map(layer => layer.url)
         return { success: true, images: ordered, urls: ordered, layers }
       }
+    }
+
+    // Google Nano Banana 3 多层拆解（nb3_multi_layer）：
+    // 官方文档指出响应顺序不保证背景在第一位，通常不透明的 JPEG 为背景底图、带 Alpha 的 PNG 为前景图层。
+    // 将不透明背景排至 zIndex=0、前景排至 zIndex=1..N 并构造 layers，直接复用 LayerStackViewer 分层查看与下载。
+    if (preserveAllGeminiParts && images.length > 1) {
+      const backgrounds: string[] = []
+      const foregrounds: string[] = []
+      for (const img of images) {
+        if (/^data:image\/jpe?g/i.test(img)) backgrounds.push(img)
+        else foregrounds.push(img)
+      }
+      const ordered = backgrounds.length > 0 ? [...backgrounds, ...foregrounds] : images
+      const layers: ImageLayer[] = ordered.map((url, idx) => {
+        const mimeMatch = /^data:([^;,]+)/i.exec(url)
+        return {
+          url,
+          mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : 'image/png',
+          zIndex: idx,
+          name:
+            backgrounds.length > 0
+              ? idx === 0
+                ? '背景层'
+                : `前景层 ${idx}`
+              : `图层 ${idx + 1}`,
+        }
+      })
+      return { success: true, images: ordered, urls: ordered, layers }
     }
 
     // P0 闪退修复(2026-07-09): 成功分支不再回带 rawResponse。base64 直出模型

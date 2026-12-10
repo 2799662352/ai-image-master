@@ -19,13 +19,17 @@ import BatchConfigGrid from './batch/BatchConfigGrid'
 import { getModelParamSpecs, type ImageParamModelConfig } from '../services/api/imageParamControls'
 import { ModelParamsPanel } from '../react-app/components/ModelParamsPanel'
 import { MaskImageControl } from '../react-app/components/MaskImageControl'
-import { Nb3ModeHintsBar } from '../react-app/components/Nb3ModeHintsBar'
+import { Nb3WorkflowBar, type Nb3ThinkingPill } from '../react-app/components/Nb3WorkflowBar'
 import { MASK_INPAINT_MODELS } from '../services/api/ApiService'
 import {
+  deriveNb3WorkflowMode,
+  getNb3AxisConstraints,
   getNb3ModeHints,
+  isNb3Model,
   isNb3UpscaleActive,
   reconcileNb3UiSelection,
   type Nb3SelectionTrigger,
+  type Nb3WorkflowMode,
 } from '../services/api/nb3ModeRules'
 import type { ModelParamValue } from '../../../shared/imageModelParams'
 import BatchRefDrop from './batch/BatchRefDrop'
@@ -238,9 +242,130 @@ export default function BatchPage() {
   const handleMaskChange = useCallback(
     (m: string | null) => {
       setMaskImage(m)
+      if (m) setNb3MaskArmed(true)
       applyNb3Reconcile({ maskImage: m }, 'maskImage')
     },
     [setMaskImage, applyNb3Reconcile],
+  )
+
+  const isNb3 = isNb3Model(currentModelKey)
+  const [nb3MaskArmed, setNb3MaskArmed] = useState(false)
+  const [baseImageSize, setBaseImageSize] = useState<{ w: number; h: number } | null>(null)
+  const firstRefBase64 = refImages[0]?.base64
+
+  useEffect(() => {
+    if (!isNb3UpscaleActive(currentModelKey, lockedModelParams) || !firstRefBase64) {
+      setBaseImageSize(null)
+      return
+    }
+    let alive = true
+    const img = new Image()
+    img.onload = () => {
+      if (alive) setBaseImageSize({ w: img.naturalWidth, h: img.naturalHeight })
+    }
+    img.onerror = () => {
+      if (alive) setBaseImageSize(null)
+    }
+    img.src = firstRefBase64
+    return () => {
+      alive = false
+    }
+  }, [currentModelKey, lockedModelParams, firstRefBase64])
+
+  const handleReplaceBaseImage = useCallback((baseDataUrl: string) => {
+    useBatchStore.setState((s) => ({
+      refImages:
+        s.refImages.length > 0
+          ? [{ ...s.refImages[0], base64: baseDataUrl }, ...s.refImages.slice(1)]
+          : [
+              {
+                id: crypto.randomUUID(),
+                base64: baseDataUrl,
+                fileName: 'base-preprocessed.jpg',
+                fileSize: baseDataUrl.length,
+              },
+            ],
+    }))
+  }, [])
+
+  const nb3ActiveMode: Nb3WorkflowMode = useMemo(() => {
+    if (!isNb3) return 'standard'
+    if (
+      nb3MaskArmed &&
+      !maskImage &&
+      !lockedModelParams.nb3_task &&
+      lockedModelParams.nb3_multi_layer !== true &&
+      !transparentBackground
+    ) {
+      return 'mask'
+    }
+    return deriveNb3WorkflowMode({
+      modelParams: lockedModelParams,
+      transparentBackground,
+      hasMaskImage: Boolean(maskImage),
+    })
+  }, [isNb3, nb3MaskArmed, maskImage, lockedModelParams, transparentBackground])
+
+  const nb3AxisConstraints = useMemo(
+    () => (isNb3 ? getNb3AxisConstraints(nb3ActiveMode) : null),
+    [isNb3, nb3ActiveMode],
+  )
+
+  const handleSelectNb3Workflow = useCallback(
+    (wf: Nb3WorkflowMode) => {
+      setNb3MaskArmed(wf === 'mask')
+      if (wf === 'standard') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setTransparentBackground(false)
+        setMaskImage(null)
+        return
+      }
+      if (wf === 'transparent') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setTransparentBackground(true)
+        return
+      }
+      if (wf === 'upscale') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'UPSCALE')
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (wf === 'multi_layer') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_multi_layer', true)
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_multi_layer')
+        return
+      }
+      if (wf === 'svg_layering') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'SVG_LAYERING')
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (wf === 'mask') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+      }
+    },
+    [setModelParam, setTransparentBackground, setMaskImage, applyNb3Reconcile],
+  )
+
+  const handleNb3ThinkingChange = useCallback(
+    (level: Nb3ThinkingPill) => {
+      setModelParam('nb3_thinking_level', level === 'medium' ? undefined : level)
+    },
+    [setModelParam],
   )
 
   const nb3Hints = useMemo(
@@ -252,8 +377,9 @@ export default function BatchPage() {
         transparentBackground,
         hasMaskImage: Boolean(maskImage),
         refCount: refImages.length,
+        baseImageSize,
       }),
-    [currentModelKey, lockedModelParams, resolution, transparentBackground, maskImage, refImages.length],
+    [currentModelKey, lockedModelParams, resolution, transparentBackground, maskImage, refImages.length, baseImageSize],
   )
 
   // gemini 原生端点 = base64 内联组:参考图以 inline_data 发送。
@@ -569,6 +695,27 @@ export default function BatchPage() {
 
         {/* ===== 右栏:配置 + 参考图 ===== */}
         <section className="space-y-3">
+          {isNb3 && (
+            <Nb3WorkflowBar
+              compact
+              activeMode={nb3ActiveMode}
+              onSelectMode={handleSelectNb3Workflow}
+              thinkingLevel={
+                typeof lockedModelParams.nb3_thinking_level === 'string'
+                  ? lockedModelParams.nb3_thinking_level
+                  : undefined
+              }
+              onThinkingLevelChange={handleNb3ThinkingChange}
+              hints={nb3Hints}
+              onApplyPromptStarter={(starter) => {
+                if (mode === 'card') {
+                  setCardPrompt(cardPrompt.trim() ? `${cardPrompt.trim()}\n${starter}` : starter)
+                } else {
+                  setMultiText(multiText.trim() ? `${multiText.trim()}\n${starter}` : starter)
+                }
+              }}
+            />
+          )}
           <BatchConfigGrid
             modelConfig={modelConfig}
             ratio={ratio}
@@ -577,6 +724,10 @@ export default function BatchPage() {
             count={count}
             concurrency={concurrency}
             transparentBackground={transparentBackground}
+            hideTransparentBackground={isNb3}
+            ratioDisabledHint={nb3AxisConstraints?.ratioDisabledHint}
+            resolutionDisabledHint={nb3AxisConstraints?.resolutionDisabledHint}
+            allowedResolutions={nb3AxisConstraints?.allowedResolutions}
             onRatioChange={setRatio}
             onResolutionChange={handleResolutionChange}
             onQualityChange={setQuality}
@@ -584,8 +735,8 @@ export default function BatchPage() {
             onConcurrencyChange={setConcurrency}
             onTransparentBackgroundChange={handleTransparentChange}
           />
-          {/* 模型专属参数(悠船 / Nano Banana 3 / GPT 2.6……);没声明的渠道不出现 */}
-          {modelParamSpecs.length > 0 && (
+          {/* 模型专属参数(悠船 / GPT 2.6……);NB3 已由上方 Nb3WorkflowBar 统一收拢 */}
+          {modelParamSpecs.length > 0 && !isNb3 && (
             <ModelParamsPanel
               specs={modelParamSpecs}
               values={modelParams}
@@ -593,7 +744,6 @@ export default function BatchPage() {
               onReset={resetModelParams}
             />
           )}
-          <Nb3ModeHintsBar hints={nb3Hints} />
           <BatchRefDrop
             images={refImages}
             onAdd={addRefImage}
@@ -607,7 +757,10 @@ export default function BatchPage() {
             baseImageUrl={refImages[0]?.base64}
             maskImage={maskImage}
             onChange={handleMaskChange}
+            onReplaceBaseImage={handleReplaceBaseImage}
+            onNotify={(msg) => addToast({ message: msg, type: 'info', duration: 3500 })}
             onError={(msg) => addToast({ message: msg, type: 'warning' })}
+            highlighted={isNb3 && nb3ActiveMode === 'mask'}
           />
         </section>
       </div>

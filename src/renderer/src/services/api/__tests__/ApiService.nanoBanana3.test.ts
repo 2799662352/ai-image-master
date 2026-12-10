@@ -207,6 +207,24 @@ describe('ApiService Nano Banana 3 (gemini-nano-banana-3)', () => {
     })
     expect(payload.generationConfig).not.toHaveProperty('imageConfig')
 
+    // Google Cloud 官方支持在 BASE_IMAGE + MASK 同轮附带额外无标注参考图（如注入指定商品/风格）
+    const multiRefMask = priv.buildGeminiNativePayload({
+      prompt: 'Replace the masked sneaker with the shoe from the reference image.',
+      model: 'gemini-nano-banana-3',
+      referenceImages: [
+        'data:image/jpeg;base64,BASEDATA',
+        'data:image/png;base64,PRODUCTREF',
+      ],
+      maskImage: 'data:image/png;base64,MASKDATA',
+      modelConfig: cfg,
+    })
+    expect(multiRefMask.contents[0].parts).toEqual([
+      { inline_data: { mime_type: 'image/jpeg', data: 'BASEDATA' }, imageMetadata: { referenceType: 'BASE_IMAGE' } },
+      { inline_data: { mime_type: 'image/png', data: 'MASKDATA' }, imageMetadata: { referenceType: 'MASK' } },
+      { inline_data: { mime_type: 'image/png', data: 'PRODUCTREF' } },
+      { text: 'Replace the masked sneaker with the shoe from the reference image.' },
+    ])
+
     expect(() =>
       priv.buildGeminiNativePayload({
         prompt: 'edit',
@@ -247,7 +265,7 @@ describe('ApiService Nano Banana 3 (gemini-nano-banana-3)', () => {
     expect(extractImagesFromApiResponse(response)).toEqual(['data:image/jpeg;base64,FINAL_JPEG'])
   })
 
-  it('preserves all non-thought layers in multi-layer mode and SVG + preview in SVG_LAYERING mode', () => {
+  it('preserves all non-thought layers in multi-layer mode and SVG + preview in SVG_LAYERING mode', async () => {
     const multiLayerResp = {
       candidates: [{
         content: {
@@ -264,6 +282,40 @@ describe('ApiService Nano Banana 3 (gemini-nano-banana-3)', () => {
       'data:image/jpeg;base64,BG_LAYER',
       'data:image/png;base64,FG_LAYER_1',
       'data:image/png;base64,FG_LAYER_2',
+    ])
+
+    // parseResponse 在多层拆解下按 Google 官方规则把不透明 JPEG 背景排至 zIndex=0、RGBA PNG 前景排后
+    const unorderedResp = new Response(
+      JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [
+              { inlineData: { mimeType: 'image/png', data: 'FG_FIRST' } },
+              { inlineData: { mimeType: 'image/jpeg', data: 'BG_LATER' } },
+              { inlineData: { mimeType: 'image/png', data: 'FG_SECOND' } },
+            ],
+          },
+        }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )
+    const parsed = await (priv as unknown as {
+      parseResponse: (r: Response, c: unknown, ld: boolean, keepAll: boolean) => Promise<{
+        success: boolean
+        images?: string[]
+        layers?: Array<{ url: string; zIndex: number; name?: string }>
+      }>
+    }).parseResponse(unorderedResp, cfg, false, true)
+    expect(parsed.success).toBe(true)
+    expect(parsed.images).toEqual([
+      'data:image/jpeg;base64,BG_LATER',
+      'data:image/png;base64,FG_FIRST',
+      'data:image/png;base64,FG_SECOND',
+    ])
+    expect(parsed.layers).toEqual([
+      { url: 'data:image/jpeg;base64,BG_LATER', mimeType: 'image/jpeg', zIndex: 0, name: '背景层' },
+      { url: 'data:image/png;base64,FG_FIRST', mimeType: 'image/png', zIndex: 1, name: '前景层 1' },
+      { url: 'data:image/png;base64,FG_SECOND', mimeType: 'image/png', zIndex: 2, name: '前景层 2' },
     ])
 
     const svgResp = {

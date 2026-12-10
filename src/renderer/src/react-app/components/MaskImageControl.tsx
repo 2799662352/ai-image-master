@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Brush, Eraser, RotateCcw, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Brush, Eraser, RotateCcw, Trash2, Upload, X } from 'lucide-react'
 import { MASK_INPAINT_MODELS } from '../../services/api/ApiService'
-import { NB3_MODEL_ID } from '../../services/api/nb3ModeRules'
+import {
+  NB3_MODEL_ID,
+  computeNb3MaskSafeDimensions,
+  type Nb3MaskSafeDimensions,
+} from '../../services/api/nb3ModeRules'
 
 interface Point {
   x: number
@@ -20,7 +24,50 @@ interface MaskImageControlProps {
   baseImageUrl?: string
   maskImage: string | null
   onChange: (maskDataUrl: string | null) => void
+  /** 当 NB3 底图超 4.19 MP 或含透明像素时，自动替换为合规尺寸的不透明底图（确保底图与蒙版严格同尺寸） */
+  onReplaceBaseImage?: (baseDataUrl: string) => void
+  onNotify?: (message: string) => void
   onError?: (message: string) => void
+  /** 由 NB3 工作流切换器激活「蒙版编辑」时高亮提示 */
+  highlighted?: boolean
+}
+
+function inspectImageAlpha(img: HTMLImageElement): boolean {
+  try {
+    const sampleW = Math.min(img.naturalWidth || 0, 512)
+    const sampleH = Math.min(img.naturalHeight || 0, 512)
+    if (!sampleW || !sampleH) return false
+    const c = document.createElement('canvas')
+    c.width = sampleW
+    c.height = sampleH
+    const ctx = c.getContext('2d')
+    if (!ctx) return false
+    ctx.drawImage(img, 0, 0, sampleW, sampleH)
+    const data = ctx.getImageData(0, 0, sampleW, sampleH).data
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) return true
+    }
+    return false
+  } catch {
+    // 跨域外链图无法读像素时静默跳过，由服务端兜底校验
+    return false
+  }
+}
+
+function renderOpaqueResizedBase(img: HTMLImageElement, width: number, height: number): string | null {
+  try {
+    const c = document.createElement('canvas')
+    c.width = width
+    c.height = height
+    const ctx = c.getContext('2d')
+    if (!ctx) return null
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(img, 0, 0, width, height)
+    return c.toDataURL('image/jpeg', 0.94)
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -89,13 +136,15 @@ function MaskPaintModal({
   baseImageUrl: string
   binaryMode: boolean
   onClose: () => void
-  onConfirm: (maskDataUrl: string) => void
+  onConfirm: (maskDataUrl: string, preprocessedBase?: { dataUrl: string; notice: string }) => void
 }) {
   const imgRef = useRef<HTMLImageElement>(null)
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const [brushPx, setBrushPx] = useState(36)
   const drawingRef = useRef<Stroke | null>(null)
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
+  const [safeDim, setSafeDim] = useState<Nb3MaskSafeDimensions | null>(null)
+  const [hasTransparency, setHasTransparency] = useState(false)
 
   const toNormPoint = useCallback((clientX: number, clientY: number): Point | null => {
     const img = imgRef.current
@@ -141,10 +190,28 @@ function MaskPaintModal({
   }
 
   const handleSave = () => {
-    const w = naturalSize.w || imgRef.current?.naturalWidth || 1024
-    const h = naturalSize.h || imgRef.current?.naturalHeight || 1024
-    const dataUrl = renderMaskDataUrl(w, h, strokes, binaryMode)
-    if (dataUrl) onConfirm(dataUrl)
+    const rawW = naturalSize.w || imgRef.current?.naturalWidth || 1024
+    const rawH = naturalSize.h || imgRef.current?.naturalHeight || 1024
+    const target = binaryMode ? computeNb3MaskSafeDimensions(rawW, rawH) : null
+    const outW = target ? target.width : rawW
+    const outH = target ? target.height : rawH
+    const dataUrl = renderMaskDataUrl(outW, outH, strokes, binaryMode)
+    if (!dataUrl) return
+
+    let preprocessedBase: { dataUrl: string; notice: string } | undefined
+    if (binaryMode && imgRef.current && (target?.needsDownscale || hasTransparency)) {
+      const fixedBase = renderOpaqueResizedBase(imgRef.current, outW, outH)
+      if (fixedBase) {
+        const reasons: string[] = []
+        if (target?.needsDownscale) reasons.push(`等比缩放至 ${outW}×${outH}（≤ 4.19 MP）`)
+        if (hasTransparency) reasons.push('透明像素自动铺白转不透明')
+        preprocessedBase = {
+          dataUrl: fixedBase,
+          notice: `已按 Google NB3 蒙版规范自动预处理底图：${reasons.join('，')}`,
+        }
+      }
+    }
+    onConfirm(dataUrl, preprocessedBase)
   }
 
   useEffect(() => {
@@ -229,6 +296,10 @@ function MaskPaintModal({
               onLoad={(e) => {
                 const el = e.currentTarget
                 setNaturalSize({ w: el.naturalWidth, h: el.naturalHeight })
+                if (binaryMode && el.naturalWidth > 0 && el.naturalHeight > 0) {
+                  setSafeDim(computeNb3MaskSafeDimensions(el.naturalWidth, el.naturalHeight))
+                  setHasTransparency(inspectImageAlpha(el))
+                }
               }}
               className="block max-h-[58vh] max-w-full object-contain"
             />
@@ -265,6 +336,32 @@ function MaskPaintModal({
             </svg>
           </div>
         </div>
+
+        {binaryMode && (safeDim?.needsDownscale || safeDim?.belowMinPixels || hasTransparency) && (
+          <div
+            className="mb-2.5 flex items-start gap-2 border border-amber-500/60 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200"
+            data-testid="mask-preflight-warning"
+          >
+            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-400" aria-hidden />
+            <div className="space-y-0.5 leading-snug">
+              {safeDim?.needsDownscale && (
+                <div>
+                  底图 {naturalSize.w}×{naturalSize.h}（{((naturalSize.w * naturalSize.h) / 1_000_000).toFixed(2)} MP）超过 Google NB3 蒙版上限 4.19 MP，确认时将自动等比缩放底图与蒙版至 {safeDim.width}×{safeDim.height} 防止 400。
+                </div>
+              )}
+              {safeDim?.belowMinPixels && (
+                <div>
+                  底图面积 {naturalSize.w}×{naturalSize.h} 低于 NB3 蒙版下限（231,361 px，约 481×481），上游可能拒收，建议先放大原图。
+                </div>
+              )}
+              {hasTransparency && (
+                <div>
+                  检测到透明像素：Google NB3 蒙版编辑要求底图完全不透明，确认时将自动铺白底转为不透明底图。
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className="font-mono text-[11px] text-zinc-400">
@@ -304,7 +401,10 @@ export function MaskImageControl({
   baseImageUrl,
   maskImage,
   onChange,
+  onReplaceBaseImage,
+  onNotify,
   onError,
+  highlighted = false,
 }: MaskImageControlProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [paintOpen, setPaintOpen] = useState(false)
@@ -331,7 +431,11 @@ export function MaskImageControl({
 
   return (
     <div
-      className="border-2 border-zinc-700 bg-zinc-900/60 p-3"
+      className={`border-2 p-3 transition-colors ${
+        highlighted
+          ? 'border-cyberpunk-yellow bg-cyberpunk-yellow/5'
+          : 'border-zinc-700 bg-zinc-900/60'
+      }`}
       data-testid="mask-image-control"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -407,7 +511,11 @@ export function MaskImageControl({
           baseImageUrl={baseImageUrl}
           binaryMode={isNb3}
           onClose={() => setPaintOpen(false)}
-          onConfirm={(url) => {
+          onConfirm={(url, preprocessedBase) => {
+            if (preprocessedBase && onReplaceBaseImage) {
+              onReplaceBaseImage(preprocessedBase.dataUrl)
+              onNotify?.(preprocessedBase.notice)
+            }
             onChange(url)
             setPaintOpen(false)
           }}

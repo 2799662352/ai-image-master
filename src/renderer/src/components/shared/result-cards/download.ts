@@ -28,13 +28,28 @@ export async function downloadImage(url: string, filename: string): Promise<void
   }
 }
 
-/** `<prefix>-001-<prompt 前 24 字>-<ts>.png` —— 文件名里去掉路径非法字符。 */
-export function buildDownloadFilename(prefix: string, index: number, prompt: string): string {
+/** 判断 URL 是否为 SVG 矢量图（如 Nano Banana 3 SVG_LAYERING 产出的可编辑分层 .svg）。 */
+export function isSvgImageUrl(url: string | null | undefined): boolean {
+  if (!url) return false
+  const trimmed = url.trim().toLowerCase()
+  if (trimmed.startsWith('data:image/svg+xml')) return true
+  const pathPart = trimmed.split(/[?#]/)[0]
+  return pathPart.endsWith('.svg')
+}
+
+/** `<prefix>-001-<prompt 前 24 字>-<ts>.png|.svg` —— 文件名里去掉路径非法字符，SVG 自动保留 .svg 扩展名。 */
+export function buildDownloadFilename(
+  prefix: string,
+  index: number,
+  prompt: string,
+  url?: string,
+): string {
   const slug =
     prompt
       .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
       .trim()
       .slice(0, 24)
       .replace(/\s+/g, '_') || 'untitled'
-  return `${prefix}-${String(index + 1).padStart(3, '0')}-${slug}-${Date.now()}.png`
+  const ext = isSvgImageUrl(url) ? 'svg' : 'png'
+  return `${prefix}-${String(index + 1).padStart(3, '0')}-${slug}-${Date.now()}.${ext}`
 }

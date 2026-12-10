@@ -9,6 +9,10 @@ interface Props {
   count: number
   concurrency: number
   transparentBackground?: boolean
+  hideTransparentBackground?: boolean
+  ratioDisabledHint?: string
+  resolutionDisabledHint?: string
+  allowedResolutions?: string[]
   onRatioChange: (s: string) => void
   onResolutionChange: (s: string) => void
   onQualityChange: (s: string) => void
@@ -37,6 +41,10 @@ export default function BatchConfigGrid({
   count,
   concurrency,
   transparentBackground,
+  hideTransparentBackground,
+  ratioDisabledHint,
+  resolutionDisabledHint,
+  allowedResolutions,
   onRatioChange,
   onResolutionChange,
   onQualityChange,
@@ -59,6 +67,10 @@ export default function BatchConfigGrid({
         onCountChange={onCountChange}
         transparentBackground={transparentBackground}
         onTransparentBackgroundChange={onTransparentBackgroundChange}
+        hideTransparentBackground={hideTransparentBackground}
+        ratioDisabledHint={ratioDisabledHint}
+        resolutionDisabledHint={resolutionDisabledHint}
+        allowedResolutions={allowedResolutions}
       />
 
       {/* CONCURRENCY 并发 —— 批量页专属 */}

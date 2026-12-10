@@ -11,14 +11,18 @@ import { BillingHintBar } from '../features/account/BillingHintBar'
 import { ImageParamControls } from '../react-app/components/ImageParamControls'
 import { ModelParamsPanel } from '../react-app/components/ModelParamsPanel'
 import { MaskImageControl } from '../react-app/components/MaskImageControl'
-import { Nb3ModeHintsBar } from '../react-app/components/Nb3ModeHintsBar'
+import { Nb3WorkflowBar, type Nb3ThinkingPill } from '../react-app/components/Nb3WorkflowBar'
 import { getModelParamSpecs } from '../services/api/imageParamControls'
 import { MASK_INPAINT_MODELS } from '../services/api/ApiService'
 import {
+  deriveNb3WorkflowMode,
+  getNb3AxisConstraints,
   getNb3ModeHints,
+  isNb3Model,
   isNb3UpscaleActive,
   reconcileNb3UiSelection,
   type Nb3SelectionTrigger,
+  type Nb3WorkflowMode,
 } from '../services/api/nb3ModeRules'
 import type { ModelParamValue } from '../../../shared/imageModelParams'
 import { TemplateInline } from '../react-app/components/TemplateInline'
@@ -91,7 +95,29 @@ export default function GeneratePage() {
   const failedRunCount = runs.filter((r) => r.status === 'error').length
   // gemini 原生端点(nano / 大香蕉全系)= base64 内联组:参考图以 inline_data 发送。
   const wantsInlineBase64 = currentModel?.apiType === 'gemini-native'
+  const isNb3 = isNb3Model(currentModelKey)
   const isNb3Upscale = isNb3UpscaleActive(currentModelKey, modelParams)
+  const [nb3MaskArmed, setNb3MaskArmed] = useState(false)
+  const [baseImageSize, setBaseImageSize] = useState<{ w: number; h: number } | null>(null)
+
+  useEffect(() => {
+    if (!isNb3Upscale || !referenceImages[0]) {
+      setBaseImageSize(null)
+      return
+    }
+    let alive = true
+    const img = new Image()
+    img.onload = () => {
+      if (alive) setBaseImageSize({ w: img.naturalWidth, h: img.naturalHeight })
+    }
+    img.onerror = () => {
+      if (alive) setBaseImageSize(null)
+    }
+    img.src = referenceImages[0]
+    return () => {
+      alive = false
+    }
+  }, [isNb3Upscale, referenceImages])
 
   const applyNb3Reconcile = useCallback(
     (
@@ -166,9 +192,91 @@ export default function GeneratePage() {
   const handleMaskChange = useCallback(
     (m: string | null) => {
       setMaskImage(m)
+      if (m) setNb3MaskArmed(true)
       applyNb3Reconcile({ maskImage: m }, 'maskImage')
     },
     [setMaskImage, applyNb3Reconcile],
+  )
+
+  const handleReplaceBaseImage = useCallback((baseDataUrl: string) => {
+    useGenerateStore.setState((s) => ({
+      referenceImages:
+        s.referenceImages.length > 0 ? [baseDataUrl, ...s.referenceImages.slice(1)] : [baseDataUrl],
+    }))
+  }, [])
+
+  const nb3ActiveMode: Nb3WorkflowMode = useMemo(() => {
+    if (!isNb3) return 'standard'
+    if (nb3MaskArmed && !maskImage && !modelParams.nb3_task && modelParams.nb3_multi_layer !== true && !transparentBackground) {
+      return 'mask'
+    }
+    return deriveNb3WorkflowMode({
+      modelParams,
+      transparentBackground,
+      hasMaskImage: Boolean(maskImage),
+    })
+  }, [isNb3, nb3MaskArmed, maskImage, modelParams, transparentBackground])
+
+  const nb3AxisConstraints = useMemo(
+    () => (isNb3 ? getNb3AxisConstraints(nb3ActiveMode) : null),
+    [isNb3, nb3ActiveMode],
+  )
+
+  const handleSelectNb3Workflow = useCallback(
+    (mode: Nb3WorkflowMode) => {
+      setNb3MaskArmed(mode === 'mask')
+      if (mode === 'standard') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setTransparentBackground(false)
+        setMaskImage(null)
+        return
+      }
+      if (mode === 'transparent') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setTransparentBackground(true)
+        return
+      }
+      if (mode === 'upscale') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'UPSCALE')
+        applyNb3Reconcile({ modelParams: useGenerateStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (mode === 'multi_layer') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_multi_layer', true)
+        applyNb3Reconcile({ modelParams: useGenerateStore.getState().modelParams }, 'nb3_multi_layer')
+        return
+      }
+      if (mode === 'svg_layering') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'SVG_LAYERING')
+        applyNb3Reconcile({ modelParams: useGenerateStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (mode === 'mask') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+      }
+    },
+    [setModelParam, setTransparentBackground, setMaskImage, applyNb3Reconcile],
+  )
+
+  const handleNb3ThinkingChange = useCallback(
+    (level: Nb3ThinkingPill) => {
+      setModelParam('nb3_thinking_level', level === 'medium' ? undefined : level)
+    },
+    [setModelParam],
   )
 
   const nb3Hints = useMemo(
@@ -180,8 +288,9 @@ export default function GeneratePage() {
         transparentBackground,
         hasMaskImage: Boolean(maskImage),
         refCount: referenceImages.length,
+        baseImageSize,
       }),
-    [currentModelKey, modelParams, resolution, transparentBackground, maskImage, referenceImages.length],
+    [currentModelKey, modelParams, resolution, transparentBackground, maskImage, referenceImages.length, baseImageSize],
   )
 
   // 切模型时双向清洗不兼容的参考图(共用 hook,生成/批量一致,一改全改)。
@@ -423,6 +532,19 @@ export default function GeneratePage() {
         <MentionChips value={prompt} mediaRefs={genMediaRefs} theme="default" onValueChange={setPrompt} />
       </div>
 
+      {isNb3 && (
+        <Nb3WorkflowBar
+          activeMode={nb3ActiveMode}
+          onSelectMode={handleSelectNb3Workflow}
+          thinkingLevel={typeof modelParams.nb3_thinking_level === 'string' ? modelParams.nb3_thinking_level : undefined}
+          onThinkingLevelChange={handleNb3ThinkingChange}
+          hints={nb3Hints}
+          onApplyPromptStarter={(starter) => {
+            setPrompt(prompt.trim() ? `${prompt.trim()}\n${starter}` : starter)
+          }}
+        />
+      )}
+
       <ImageParamControls
         variant="cyberpunk"
         modelConfig={currentModel}
@@ -436,10 +558,14 @@ export default function GeneratePage() {
         onCountChange={setCount}
         transparentBackground={transparentBackground}
         onTransparentBackgroundChange={handleTransparentChange}
+        hideTransparentBackground={isNb3}
+        ratioDisabledHint={nb3AxisConstraints?.ratioDisabledHint}
+        resolutionDisabledHint={nb3AxisConstraints?.resolutionDisabledHint}
+        allowedResolutions={nb3AxisConstraints?.allowedResolutions}
       />
 
-      {/* 模型专属参数(悠船 / Nano Banana 3 / GPT 2.6……);没声明的渠道不出现 */}
-      {modelParamSpecs.length > 0 && (
+      {/* 模型专属参数(悠船 / GPT 2.6……);NB3 已由上方 Nb3WorkflowBar 统一收拢，不重复渲染 */}
+      {modelParamSpecs.length > 0 && !isNb3 && (
         <ModelParamsPanel
           specs={modelParamSpecs}
           values={modelParams}
@@ -447,8 +573,6 @@ export default function GeneratePage() {
           onReset={resetModelParams}
         />
       )}
-
-      <Nb3ModeHintsBar hints={nb3Hints} />
 
       {/* 参考图:复用 Batch 的拖拽上传 + 自动压缩 + 点击预览 */}
       <BatchRefDrop
@@ -466,7 +590,10 @@ export default function GeneratePage() {
         baseImageUrl={referenceImages[0]}
         maskImage={maskImage}
         onChange={handleMaskChange}
+        onReplaceBaseImage={handleReplaceBaseImage}
+        onNotify={(msg) => addToast({ message: msg, type: 'info', duration: 3500 })}
         onError={(msg) => addToast({ message: msg, type: 'warning' })}
+        highlighted={isNb3 && nb3ActiveMode === 'mask'}
       />
 
       {/* M4 · 7:主按钮同尺寸同色,加角标 + 右侧 mono 快捷键 / 预计耗时 */}

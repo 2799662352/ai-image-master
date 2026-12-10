@@ -2,6 +2,34 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useDisplaySrc } from '../../hooks/useDisplaySrc'
 import { useImageLoadRetry } from '../../hooks/useImageLoadRetry'
+import { isSvgImageUrl } from './result-cards/download'
+
+type LightboxBackdrop = 'dark' | 'checker' | 'light'
+
+const CHECKER_BG =
+  'repeating-conic-gradient(#3f3f46 0% 25%, #27272a 0% 50%) 50% / 16px 16px'
+
+async function extractSvgSourceText(url: string): Promise<string | null> {
+  try {
+    if (url.startsWith('data:image/svg+xml')) {
+      const comma = url.indexOf(',')
+      if (comma < 0) return null
+      const header = url.slice(0, comma).toLowerCase()
+      const payload = url.slice(comma + 1)
+      if (header.includes(';base64')) {
+        const bin = atob(payload)
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0))
+        return new TextDecoder('utf-8').decode(bytes)
+      }
+      return decodeURIComponent(payload)
+    }
+    const res = await fetch(url, { mode: 'cors' })
+    if (!res.ok) return null
+    return await res.text()
+  } catch {
+    return null
+  }
+}
 
 interface ImageLightboxProps {
   /** 当前预览集合(有序)。左右切换在这个集合里循环移动。 */
@@ -53,11 +81,17 @@ async function downloadImage(url: string, filename: string): Promise<void> {
  */
 export function ImageLightbox({ urls, startIndex, onClose, renderActions }: ImageLightboxProps) {
   const [index, setIndex] = useState(startIndex)
+  const [backdrop, setBackdrop] = useState<LightboxBackdrop>('checker')
+  const [svgCopied, setSvgCopied] = useState(false)
 
   // 父组件可能在已打开状态下换一张缩略图(传新的 startIndex),同步过去。
   useEffect(() => {
     setIndex(startIndex)
   }, [startIndex, urls])
+
+  useEffect(() => {
+    setSvgCopied(false)
+  }, [index])
 
   const total = urls.length
   const clampedIndex = Math.min(Math.max(index, 0), Math.max(0, total - 1))
@@ -89,6 +123,7 @@ export function ImageLightbox({ urls, startIndex, onClose, renderActions }: Imag
   }, [onClose, goPrev, goNext, hasMultiple])
 
   const currentUrl = urls[clampedIndex]
+  const isSvg = isSvgImageUrl(currentUrl)
   const imgSrc = useDisplaySrc(currentUrl)
   const {
     reloadKey: imgReloadKey,
@@ -96,34 +131,96 @@ export function ImageLightbox({ urls, startIndex, onClose, renderActions }: Imag
     failed: imgFailed,
   } = useImageLoadRetry(imgSrc)
 
+  const handleCopySvg = async () => {
+    if (!currentUrl || !isSvg) return
+    const text = await extractSvgSourceText(currentUrl)
+    if (!text) return
+    try {
+      await navigator.clipboard?.writeText(text)
+      setSvgCopied(true)
+      setTimeout(() => setSvgCopied(false), 2000)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   if (total === 0 || !currentUrl) return null
+
+  const frameBgStyle =
+    backdrop === 'checker'
+      ? { background: CHECKER_BG }
+      : backdrop === 'light'
+        ? { background: '#f4f4f5' }
+        : { background: '#09090b' }
 
   return createPortal(
     <div
       onClick={onClose}
       className="fixed inset-0 z-[70000] flex items-center justify-center bg-black/92 backdrop-blur p-6"
     >
-      {/* 顶部:计数 + 关闭 */}
-      <div className="absolute left-4 right-4 top-4 flex items-center justify-between text-sm text-zinc-300 font-mono">
-        <span className="px-2 py-1 bg-black/60 tabular-nums">
-          {clampedIndex + 1} / {total}
-        </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onClose()
-          }}
-          aria-label="关闭预览"
-          className="w-9 h-9 flex items-center justify-center bg-zinc-900 border-2 border-zinc-700 text-white hover:bg-red-900/50 hover:border-red-700/60 text-lg font-bold transition-colors"
-        >
-          ×
-        </button>
+      {/* 顶部:计数 + SVG 标 + 透明底背景切换 + 关闭 */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute left-4 right-4 top-4 flex items-center justify-between gap-3 text-sm text-zinc-300 font-mono"
+      >
+        <div className="flex items-center gap-2">
+          <span className="px-2 py-1 bg-black/60 tabular-nums">
+            {clampedIndex + 1} / {total}
+          </span>
+          {isSvg && (
+            <span
+              className="border border-cyan-400/70 bg-cyan-950/70 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200"
+              data-testid="lightbox-svg-badge"
+            >
+              SVG 可编辑矢量
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex border border-zinc-700 bg-zinc-900/90 text-[11px]" role="group" aria-label="预览背景">
+            {(
+              [
+                { id: 'checker', label: '棋盘格' },
+                { id: 'dark', label: '暗底' },
+                { id: 'light', label: '白底' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setBackdrop(opt.id)}
+                aria-pressed={backdrop === opt.id}
+                data-testid={`lightbox-bg-${opt.id}`}
+                className={`px-2 py-1 transition-colors ${
+                  backdrop === opt.id
+                    ? 'bg-cyberpunk-yellow text-cyberpunk-black font-bold'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onClose()
+            }}
+            aria-label="关闭预览"
+            className="w-9 h-9 flex items-center justify-center bg-zinc-900 border-2 border-zinc-700 text-white hover:bg-red-900/50 hover:border-red-700/60 text-lg font-bold transition-colors"
+          >
+            ×
+          </button>
+        </div>
       </div>
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative max-w-[92vw] max-h-[82vh] border-2 border-zinc-700 bg-zinc-950 shadow-2xl"
+        style={frameBgStyle}
+        className="relative max-w-[92vw] max-h-[82vh] border-2 border-zinc-700 shadow-2xl"
       >
         {imgFailed ? (
           <div className="flex h-[50vh] w-[60vw] max-w-[92vw] items-center justify-center text-sm text-zinc-500">
@@ -148,16 +245,29 @@ export function ImageLightbox({ urls, startIndex, onClose, renderActions }: Imag
           </div>
         )}
         <div className="absolute bottom-2 right-2 flex gap-2">
+          {isSvg && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleCopySvg()
+              }}
+              data-testid="lightbox-copy-svg"
+              className="px-3 py-1.5 bg-zinc-900 text-cyan-200 border-2 border-cyan-500/70 font-mono text-xs font-bold uppercase tracking-wider hover:bg-cyan-500 hover:text-black transition-colors"
+            >
+              {svgCopied ? '✓ 已复制 SVG' : '复制 SVG'}
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              void downloadImage(currentUrl, `preview-${Date.now()}.png`)
+              void downloadImage(currentUrl, `preview-${Date.now()}.${isSvg ? 'svg' : 'png'}`)
             }}
             aria-label="下载图片"
             className="px-3 py-1.5 bg-cyberpunk-yellow text-cyberpunk-black border-2 border-cyberpunk-yellow font-mono text-xs font-bold uppercase tracking-wider hover:bg-cyberpunk-accent transition-colors"
           >
-            ↓ 下载
+            {isSvg ? '↓ 下载 .svg' : '↓ 下载'}
           </button>
           {!currentUrl.startsWith('data:') && (
             <a

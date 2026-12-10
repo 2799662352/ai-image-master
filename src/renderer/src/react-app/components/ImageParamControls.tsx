@@ -51,6 +51,14 @@ interface ImageParamControlsProps {
    */
   transparentBackground?: boolean
   onTransparentBackgroundChange?: (v: boolean) => void
+  /** 隐藏内嵌透明背景下拉框（例如 Nano Banana 3 由上方工作流切换器统一管理透明底模式时） */
+  hideTransparentBackground?: boolean
+  /** 非空时禁用比例选择并显示原因（例如 NB3 UPSCALE / 蒙版编辑） */
+  ratioDisabledHint?: string
+  /** 非空时禁用分辨率选择并显示原因（例如 NB3 蒙版编辑锁定跟随底图） */
+  resolutionDisabledHint?: string
+  /** 限制可选分辨率集合（例如 NB3 UPSCALE 仅 2K/4K/8K、SVG_LAYERING 仅 1K/2K） */
+  allowedResolutions?: string[]
   /** 比例自动归位时优先选中的 key(默认 auto) */
   preferRatio?: string
   className?: string
@@ -139,13 +147,17 @@ export function ImageParamControls({
   onNegativePromptChange,
   transparentBackground,
   onTransparentBackgroundChange,
+  hideTransparentBackground = false,
+  ratioDisabledHint,
+  resolutionDisabledHint,
+  allowedResolutions,
   preferRatio = 'auto',
   className,
 }: ImageParamControlsProps) {
   const theme = THEMES[variant]
   const {
     ratioOptions,
-    resolutionOptions,
+    resolutionOptions: rawResolutionOptions,
     qualityOptions,
     supportsResolution,
     supportsQuality,
@@ -159,11 +171,17 @@ export function ImageParamControls({
     supportsTransparentBackground,
   } = deriveImageParamControls(modelConfig)
 
+  const resolutionOptions =
+    allowedResolutions && allowedResolutions.length > 0
+      ? rawResolutionOptions.filter((opt) => allowedResolutions.includes(opt.key))
+      : rawResolutionOptions
+
   const showQuality = supportsQuality && typeof quality === 'string' && Boolean(onQualityChange)
   const showCount = supportsCount && typeof count === 'number' && Boolean(onCountChange)
   const showNegativePrompt =
     supportsNegativePrompt && typeof negativePrompt === 'string' && Boolean(onNegativePromptChange)
   const showTransparentBackground =
+    !hideTransparentBackground &&
     supportsTransparentBackground &&
     typeof transparentBackground === 'boolean' &&
     Boolean(onTransparentBackgroundChange)
@@ -175,12 +193,14 @@ export function ImageParamControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ratioOptions])
 
+  const allowedResKey = allowedResolutions ? allowedResolutions.join(',') : ''
+
   useEffect(() => {
-    if (!supportsResolution) return
+    if (!supportsResolution || resolutionDisabledHint) return
     const next = normalizeOption(resolution, resolutionOptions, defaultResolution)
     if (next !== resolution) onResolutionChange(next)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolutionOptions, supportsResolution])
+  }, [rawResolutionOptions, supportsResolution, allowedResKey, resolutionDisabledHint])
 
   useEffect(() => {
     if (!showQuality) return
@@ -232,26 +252,36 @@ export function ImageParamControls({
   return (
     <div className={className ?? `${theme.grid} ${colClass}`}>
       {/* 比例 */}
-      <div className={theme.card}>
+      <div className={ratioDisabledHint ? theme.cardDisabled : theme.card}>
         {theme.renderLabel('比例', 'fa-crop-alt')}
-        <select
-          value={ratio}
-          onChange={(e) => onRatioChange(e.target.value)}
-          className={theme.select}
-          aria-label="比例"
-        >
-          {ratioOptions.map((opt) => (
-            <option key={opt.key} value={opt.key}>
-              {formatOption(opt)}
-            </option>
-          ))}
-        </select>
+        {ratioDisabledHint ? (
+          <div className={theme.placeholder} aria-label={ratioDisabledHint} data-testid="ratio-disabled-hint">
+            {ratioDisabledHint}
+          </div>
+        ) : (
+          <select
+            value={ratio}
+            onChange={(e) => onRatioChange(e.target.value)}
+            className={theme.select}
+            aria-label="比例"
+          >
+            {ratioOptions.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {formatOption(opt)}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {/* 分辨率 1K/2K/4K */}
-      <div className={supportsResolution ? theme.card : theme.cardDisabled}>
+      {/* 分辨率 1K/2K/4K/8K */}
+      <div className={supportsResolution && !resolutionDisabledHint ? theme.card : theme.cardDisabled}>
         {theme.renderLabel('分辨率', 'fa-expand-arrows-alt')}
-        {supportsResolution ? (
+        {resolutionDisabledHint ? (
+          <div className={theme.placeholder} aria-label={resolutionDisabledHint} data-testid="resolution-disabled-hint">
+            {resolutionDisabledHint}
+          </div>
+        ) : supportsResolution ? (
           <select
             value={resolution}
             onChange={(e) => onResolutionChange(e.target.value)}
