@@ -216,4 +216,39 @@ describe('Lightbox — image tools (D4)', () => {
     fireEvent.click(document.querySelector('img') as HTMLImageElement)
     expect(useAgentChatStore.getState().preview.index).toBe(1)
   })
+
+  it('拆图层 and 转 SVG send NB3 structured instructions to Codex', async () => {
+    openWith([IMAGE])
+    useAgentChatStore.setState({ selectedImageChannel: 'gemini-nano-banana-3' } as never)
+    render(<Lightbox />)
+    fireEvent.click(screen.getByRole('button', { name: '拆图层' }))
+    await flush()
+    expect(useAgentChatStore.getState().input).toContain('nb3_multi_layer:true')
+    expect(useAgentChatStore.getState().preview.open).toBe(false)
+
+    cleanup()
+    openWith([IMAGE])
+    render(<Lightbox />)
+    fireEvent.click(screen.getByRole('button', { name: '转 SVG' }))
+    await flush()
+    expect(useAgentChatStore.getState().input).toContain('nb3_task:"SVG_LAYERING"')
+  })
+
+  it('shows backdrop switcher for images and SVG badge + copy button + checker default for SVG', () => {
+    const svgImage = {
+      id: 'svg_1',
+      kind: 'image' as const,
+      name: 'badge.svg',
+      mime: 'image/svg+xml',
+      size: 100,
+      uri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    }
+    openWith([svgImage])
+    render(<Lightbox />)
+    expect(screen.getByText('SVG 矢量')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '复制 SVG' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: '棋盘格' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: '白底' }))
+    expect(screen.getByRole('radio', { name: '白底' }).getAttribute('aria-checked')).toBe('true')
+  })
 })

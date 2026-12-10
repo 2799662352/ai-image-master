@@ -262,7 +262,62 @@ describe('buildImageFeedbackInstruction', () => {
     expect(text).toContain(preset.label)
   })
 
-  it('ships resize presets covering square, landscape, portrait and 2K', () => {
-    expect(RESIZE_PRESETS.map((p) => p.id)).toEqual(expect.arrayContaining(['1:1', '16:9', '9:16', '2K']))
+  it('ships resize presets covering square, landscape, portrait, 2K, 4K and 8K', () => {
+    expect(RESIZE_PRESETS.map((p) => p.id)).toEqual(expect.arrayContaining(['1:1', '16:9', '9:16', '2K', '4K', '8K']))
+  })
+
+  it('emits Google NB3 official UPSCALE, remove-bg, decompose-layers and SVG instructions', () => {
+    const preset8k = RESIZE_PRESETS.find((p) => p.id === '8K')!
+    const upscale8k = buildImageFeedbackInstruction({
+      imageName: 'hero.png',
+      comments: [],
+      strokes: [],
+      action: { type: 'resize', preset: preset8k },
+    })
+    expect(upscale8k).toContain('nb3_task:"UPSCALE"')
+    expect(upscale8k).toContain('resolution="8K"')
+    expect(upscale8k).toContain('prompt=""')
+
+    const preset4k = RESIZE_PRESETS.find((p) => p.id === '4K')!
+    const upscale4kNb3 = buildImageFeedbackInstruction({
+      imageName: 'hero.png',
+      comments: [],
+      strokes: [],
+      action: { type: 'resize', preset: preset4k },
+      selectedChannel: 'gemini-nano-banana-3',
+    })
+    expect(upscale4kNb3).toContain('nb3_task:"UPSCALE"')
+    expect(upscale4kNb3).toContain('resolution="4K"')
+
+    const removeBgNb3 = buildImageFeedbackInstruction({
+      imageName: 'hero.png',
+      comments: [],
+      strokes: [],
+      action: { type: 'remove-bg' },
+      selectedChannel: 'gemini-nano-banana-3',
+    })
+    expect(removeBgNb3).toContain('transparentBackground=true')
+    expect(removeBgNb3).toContain('棋盘格')
+
+    const layersNb3 = buildImageFeedbackInstruction({
+      imageName: 'hero.png',
+      comments: [],
+      strokes: [],
+      action: { type: 'decompose-layers' },
+      selectedChannel: 'gemini-nano-banana-3',
+    })
+    expect(layersNb3).toContain('nb3_multi_layer:true')
+    expect(layersNb3).toContain('nb3_thinking_level:"high"')
+    expect(layersNb3).toContain('413')
+
+    const svgAction = buildImageFeedbackInstruction({
+      imageName: 'hero.png',
+      comments: [],
+      strokes: [],
+      action: { type: 'to-svg' },
+    })
+    expect(svgAction).toContain('nb3_task:"SVG_LAYERING"')
+    expect(svgAction).toContain('nb3_thinking_level:"high"')
+    expect(svgAction).toContain('HEX')
   })
 })

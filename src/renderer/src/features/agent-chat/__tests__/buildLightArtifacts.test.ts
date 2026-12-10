@@ -33,4 +33,10 @@ describe('buildLightArtifacts', () => {
   it('returns [] for no sources', () => {
     expect(buildLightArtifacts([], 'image')).toEqual([])
   })
+
+  it('preserves image/svg+xml mime and .svg filename for SVG artifacts', () => {
+    const refs = buildLightArtifacts(['D:\\imgs\\poster.svg', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='], 'image')
+    expect(refs[0]).toMatchObject({ kind: 'image', mime: 'image/svg+xml', name: 'codex-image-1.svg' })
+    expect(refs[1]).toMatchObject({ kind: 'image', mime: 'image/svg+xml', name: 'codex-image-2.svg' })
+  })
 })

@@ -1,90 +1,94 @@
 ---
-name: "nano-banana-3-pe"
+name: nano-banana-3-pe
 description: >-
-  Nano Banana 3 (gemini-nano-banana-3) prompt and mode craft guide covering
-  1K–8K sizing, 14 aspect ratios, multi-reference editing, transparent PNG,
-  UPSCALE, multi-layer RGBA decomposition, layered SVG, and binary mask
-  inpainting. Load when writing or optimizing prompts or picking parameters for
-  Nano Banana 3; for running generation inside CATIMATION, let the top-level
-  image orchestrator call tools and consult this skill for NB3 craft rules.
+  Nano Banana 3 (gemini-nano-banana-3) official agent best practices, prompt
+  craft, and mode contracts: 1K–8K sizing, 14 aspect ratios, 4 core editing
+  habits, 3-tier editing ladder (prompt / soft-mask / hard mask), transparent
+  PNG, UPSCALE, multi-layer RGBA decomposition, layered SVG, HEX color control,
+  and troubleshooting. Consult when writing prompts or parameters for NB3.
 ---
 
-# Nano Banana 3 提示词与高阶模式工艺（`nano-banana-3-pe`）
+# Nano Banana 3 智能体最佳实践与高阶模式工艺（`nano-banana-3-pe`）
 
 <!-- skill-budget: fast -->
 
-本技能聚焦 `gemini-nano-banana-3`（Nano Banana 3）的提示词写法、分辨率/比例选型与 5 大高阶模式的参数契约。它是纯提示词与工艺叶子：**只管把提示词和模式参数写准，不接管工具编排回合**。
+本技能基于 Google 官方《The Ultimate Nano Banana 3 Prompting Guide》（2026-12）与官方 `google-gemini/gemini-skills`（`gemini-api-dev` / `gemini-api-cli`）最佳实践整理，并已对齐 CATIMATION `generate_image` MCP 参数契约。它是纯工艺叶子：**只管把提示词与模式参数写准，不接管工具编排回合**。
 
-## 一、什么时候优先选 Nano Banana 3
+> **工具路由提醒**：Google 官方提供了外部 CLI `gemini-api image -m gemini-nano-banana-3`（见 `google-gemini/gemini-skills`），但在 **CATIMATION 应用内 Codex 中，一律调用内置 `generate_image` MCP 工具**（自动渲染进聊天、落盘到附件面板、写入历史并走平台计费），不要转去跑外部 CLI。
 
-- **高精文生图 / 精准中文与英文图中文字 / 多轮参考图编辑**（最多 14 张参考图）。
-- **超高分辨率交付**：除 `1K / 2K / 4K` 外原生支持 `8K`，并支持 `14` 种宽高比（`1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`、`1:4`、`4:1`、`1:8`、`8:1`）及 `auto`。
-- **一站式 5 大高阶生产模式**（均经原生端点实测可用）：
-  1. 透明底（`TRANSPARENT`）
-  2. 无损放大（`UPSCALE`）
-  3. 多层拆解（`nb3_multi_layer`）
-  4. 分层可编辑 SVG（`SVG_LAYERING`）
-  5. 蒙版局部重绘（`BASE_IMAGE` + `MASK`）
+## 一、核心原则：参数管机制，提示词管画面
 
-## 二、分辨率与耗时 / 成本选型
+**铁律：先选任务，再配对应参数；凡是参数负责的机械行为，不要在提示词里重复或唱反调。**
 
-| 档位 | 适用场景 | 实操建议 |
+| 任务目标 | `generate_image` 参数组合 | 提示词侧必须做的事 |
 |---|---|---|
-| `1K` | 快速验证构图、提示词试稿、常规聊天配图、多层拆解初稿 | 默认试稿档，约 10–30s |
-| `2K` | 商业成图、电商主图、人物精细改图、`1K→2K` 直接放大 | 日常交付主力档 |
-| `4K` | 海报印刷、壁纸、复杂大场景与细小文字 | 耗时更长，先用 1K/2K 定稿再升 4K |
-| `8K` | 巨幅喷绘、超清放大交付 | 耗时最长且单张费用高，**切忌盲目重试**；优先由定稿图走 `UPSCALE` 放大到 `8K` |
+| 常规文生图 / 多图融合 | `model="gemini-nano-banana-3"`, `resolution="1K"\|"2K"\|"4K"\|"8K"`, 14 比例或 `auto` | 主体 → 场景 → 镜头 → 光线材质 → 引号文字；最多 14 张参考图（≤10 物体 + ≤4 人物） |
+| 透明底 RGBA PNG | `transparentBackground: true` | **只写主体本身** + `no cast shadow` 或 `soft, semi-transparent contact shadow`；**严禁写棋盘格/白底** |
+| 无损放大（UPSCALE） | `referenceImages=[原图]`, `resolution="2K"\|"4K"\|"8K"`, `modelParams: { nb3_task: "UPSCALE" }`, `prompt: ""` | **不传 prompt 文本、不传 aspectRatio**；原图 `< 2K` 且目标 `8K` 时先升 `2K` 再升 `8K` |
+| 多层 RGBA 拆解 | `referenceImages=[原图]`, `resolution="1K"\|"2K"`, `modelParams: { nb3_multi_layer: true, nb3_thinking_level: "high" }`, **勿开 `transparentBackground`** | 逐层点名完整干净背景 + 各独立透明前景，显式要求**补全被遮挡区域**并锁死原坐标与尺寸 |
+| 可编辑分层 SVG | `resolution="1K"\|"2K"`, `modelParams: { nb3_task: "SVG_LAYERING", nb3_thinking_level: "high" }` | 用引号逐字列出所有可编辑活文本、角色分工、网页安全字体与精确 HEX 色值（如 `#1626C7`） |
+| 局部硬蒙版重绘 | `referenceImages=[底图, ...额外参考图]`, `maskImage=<遮罩>` | 第一句只写蒙版内唯一改动，第二句写 Keep 保留项；底图须完全不透明且 `≤ 4.19 MP` |
 
-## 三、通用文生图 / 参考图编辑提示词公式
+## 二、Google 官方智能体 4 大核心习惯
 
-按「**主体与姿态 → 场景与空间关系 → 构图景别与镜头 → 光线色彩与材质 → 图中文字（如有） → 保留/变化边界（改图时）**」组织自然语言段落，不要堆叠无意义的通用画质标签：
+1. **每次改图都以「Keep 保留句」收尾**：明确列出必须锁死不变的元素（构图、相机角度、人物五官、光线色温、背景、未改动文字），防止模型顺手漂移。
+2. **每轮只瞄准一个明确目标，一次只改一件事**：通过位置（`左上角红色马克杯`）、参考图序号（`图1`）、手绘圈注颜色（`青色圈注处`）或二值遮罩精确定位，避免单轮塞入 5 项无关修改导致互相干扰。
+3. **参数与提示词同向，绝不互斥**：开 `transparentBackground: true` 就别写“白底/棚拍背景”；开 `nb3_multi_layer: true` 就别同时开 `transparentBackground: true`；走 `UPSCALE` 就别塞新物体或比例。
+4. **先 1K–2K 定稿分支（1–2 跳），最后一步再 `UPSCALE`**：不要在 4K/8K 上反复试稿，也不要把同一张图连续串联改 5 轮（长链会软化细节）；每次基于已定稿的 1K–2K 主图在 1–2 跳内分支出图，定稿后再 `UPSCALE` 到 4K/8K。
 
-- **图中文字**：用引号逐字给出准确文案、字体风格、位置与材质（例：`画面上方居中印着白色粗体无衬线中文标题“霜降茶事”，字迹锐利无错字`）。
-- **多参考图绑定**（2–14 张）：显式说明每张参考图的职责，避免属性串台：
-  - `以图1中的黑发女性角色面容与发型为唯一人物身份锚点；采用图2中的米白色风衣与丝巾穿搭；将她置于图3的雨后东京街角夜景中，保持图3的冷暖霓虹光线与地面倒影一致。`
-- **精准改图（单图编辑）**：先写唯一要改的局部，再明确保留项（`仅将桌面右侧的黄色陶瓷杯替换为透明玻璃冰美式，保留左侧人物动作、相机机位、室内暖光及背景书架完全不变`）。
+## 三、三阶精准编辑阶梯（按复杂度逐级升级）
 
-## 四、5 大高阶模式提示词与参数避坑
+1. **一阶 · 纯文字指令编辑**（换色、换材质、微调光线、替换单一物体）：
+   - 公式：`唯一改动 + 物理受光融合 + Keep 保留句`。
+   - 例：`仅将桌面右侧的黄色陶瓷杯替换为透明玻璃冰美式，玻璃边缘自然反射窗外冷光并在木桌投下柔和焦散；保留左侧人物姿势、机位、书架背景与整体暖色室内光线完全不变。`
+2. **二阶 · 软蒙版手绘标注编辑**（灯箱「标注」画圈/箭头 + 评论，适合快速局部定位）：
+   - 传带标注的副本作为参考图，提示词必须明确：**① 按各颜色圈注与编号评论执行修改；②「移除所有手绘圈注/箭头/编号钉」；③ Keep 保留未标注区域完全不变**。
+3. **三阶 · 硬二值蒙版编辑**（灯箱「擦除」或 `maskImage`，适合像素级锁死未改区域）：
+   - **底图契约**：完全不透明（无 Alpha），像素总数 `231,361–4,194,304 px`（≤4.19 MP）；灯箱导出的透明 PNG 遮罩（`alpha=0` 可重绘）客户端会自动转为 NB3 所需的黑白二值 PNG（白=重绘，黑=保留）。
+   - **遮罩范围**：覆盖目标物体及其投影、倒影并外扩少许余量，否则易残留鬼影。
+   - **组合参考图**：可将额外商品/材质参考图继续附在 `referenceImages[1..]` 中（`referenceImages[0]` 永远是底图），在 prompt 里指定将图2的物体/纹理放入蒙版区。
+   - **高分策略**：先在 `≤ 2K` 完成蒙版编辑，确认无误后再对成图走 `UPSCALE`。
 
-### 1. 透明底 PNG（`transparentBackground: true` / `TRANSPARENT`）
-- **适用**：贴纸、游戏立绘、电商抠图产品、UI 图标、免抠素材。
-- **写法要点**：
-  - 明确要求主体完整居中、轮廓清晰、**无背景场景、无地面大面积投影、无弥散光晕/烟雾**（半透明雾效容易让 Alpha 边缘显脏）。
-  - 示例：`一只戴着复古飞行员护目镜的柴犬半身插画，赛璐璐平涂风格，干净封闭外轮廓，主体完全独立于纯透明背景之上，无背景元素、无外发光、无投影。`
-- **输出**：RGBA 透明底 PNG。
+## 四、5 大高阶模式防踩坑细则
 
-### 2. 直接放大（`nb3Mode: "UPSCALE"` + 目标 `resolution` 如 `2K / 4K / 8K`）
-- **适用**：把已满意的低清图无损提清，不改变构图与人脸。
-- **写法要点**：
-  - **`prompt` 允许留空**（最保真）；若需要轻微补细节，只写材质与清晰度增强（如 `保持原图构图、人物五官、色彩与光影完全不变，仅提升发丝、织物纹理与边缘锐度`），**不要**追加新物体或改风格。
-  - 需要上传 1 张原图作为参考图。
+### 1. 透明底 PNG（`transparentBackground: true`）
+- **严禁词**：绝对不要在 prompt 里出现 `checkerboard`、`transparent grid`、`white background`、`solid background`——写棋盘格会把方块真画进像素，写白底会在半透明边缘留下白边。
+- **正确写法**：只描述主体、姿态、风格与干净轮廓，再补一句 `no cast shadow`（完全无影）或 `soft, semi-transparent contact shadow`（保留柔和接触影）。
 
-### 3. 多层拆解（`nb3Mode: "nb3_multi_layer"`）
-- **适用**：海报排版、电商主图、需要在设计软件里单独移动主体与背景的资产。
-- **写法要点**：
-  - 优先采用**前中后景层级清晰、主体与背景分离度高**的构图（例如前景产品/人物 + 独立装饰元素 + 完整背景）；避免极端景深糊成一片或主体与背景大面积互相穿插缠绕。
-  - 示例：`电商夏日汽水海报场景：完整干净的蓝天海滩背景层，前景居中一瓶挂满水珠的冰镇青柠汽水玻璃瓶，左右散落独立悬浮的青柠片与冰块，各前景元素边缘清晰独立，方便分层排版。`
-- **输出**：多张图片（通常 1 张完整 RGB JPEG 背景层 + 多张 RGBA 透明前景层）。
+### 2. 无损放大（`modelParams: { nb3_task: "UPSCALE" }`）
+- **硬边界**：`UPSCALE` 拒绝非空 `prompt` 文本与 `aspectRatio`（原接口报 400）；CATIMATION 端会自动忽略文本/比例，但智能体仍应传 `prompt: ""`、省略 `ratio`。
+- **档位阶梯**：目标只能是 `2K / 4K / 8K`（不能 `1K`）；若原图低于 `2K`（例如 1K）却想升 `8K`，**必须分两步**：先 `UPSCALE` 到 `2K`，再以 2K 成图 `UPSCALE` 到 `8K`（一步 `1K→8K` 会触发 400）。
 
-### 4. 分层矢量 SVG（`nb3Mode: "SVG_LAYERING"`）
-- **适用**：品牌 Logo、扁平/半扁平插画、UI 徽章、信息图、可二次编辑文字与色块的矢量海报。
-- **写法要点**：
-  - 强调**几何色块清晰、层级归纳合理、有限配色（3–6 色）、清晰描边或纯色填充**；避免写实摄影毛孔、复杂胶片颗粒或油画厚涂笔触（这类纹理会导致 SVG 退化为内嵌位图、丧失矢量可编辑性）。
-  - 示例：`极简扁平矢量咖啡店徽章海报，深绿与奶油白双色主调，分层几何图形构成咖啡杯与热气线条，下方配清晰无衬线文字“MORNING BREW”，造型简洁易于矢量分组编辑。`
-- **输出**：可编辑的分层 `.svg`（含 `<g>` 分组）+ 对应的 PNG 预览图。
+### 3. 像素对齐多层拆解（`modelParams: { nb3_multi_layer: true, nb3_thinking_level: "high" }`）
+- **分辨率硬顶**：锁在 **`1K` 或 `2K`**；多张 8K PNG 会突破 200 MB 响应上限触发 HTTP 413。需要超清时先 2K 拆层，再对单层走 `UPSCALE`。
+- **思考强度**：强烈建议传 `nb3_thinking_level: "high"`——高思考对多层像素坐标对齐最关键。
+- **切勿开透明底**：`transparentBackground` 必须保持关闭，否则模型会把背景层也掏空。
+- **提示词必含三要素**：① 逐层点名完整干净的背景层与每个独立前景层；② 显式要求**补全被前景遮挡的背景与物体隐藏部分**；③ 显式要求**严格保持所有元素的原始位置、大小与光线不变**（像素级注册）。
+- **输出**：1 张不透明 JPEG 完整背景层（`zIndex: 0`）+ 多张带 Alpha 的 RGBA PNG 前景层（通常 3–6 层）。
 
-### 5. 蒙版局部编辑（`maskImage` / `BASE_IMAGE` + `MASK`）
-- **适用**：局部擦除、局部换物、只修局部手部/文字而不动整图。
-- **遮罩契约**：
-  - 原生接口要求 **1 张原图（`BASE_IMAGE`）+ 1 张同尺寸不透明黑白二值 PNG 遮罩（`MASK`：纯白 = 可重绘，纯黑 = 严格保留）**。
-  - 在 CATIMATION 桌面端直接传灯箱导出的 alpha 透明遮罩（`alpha = 0` 可重绘）即可，客户端会自动将其转为 NB3 所需的黑白二值遮罩，无需手动反色或涂黑底。
-- **写法要点**：
-  - 第一句明确「**只修改白色/透明蒙版区域**」并描述替换后的具体物体、尺度与受光方向；
-  - 第二句列出「**蒙版外必须保持完全不变**」的关键锚点（人物、构图、景深、背景、光线色温）。
-  - 示例：`只修改蒙版区域：将台灯位置替换为一只小型陶盆仙人掌，自然承接右侧窗光并在桌面投下相符软阴影；蒙版之外的猫咪、木桌纹理、书架与整体暖色光线保持完全不变。`
+### 4. 可编辑分层 SVG（`modelParams: { nb3_task: "SVG_LAYERING", nb3_thinking_level: "high" }`）
+- **分辨率硬顶**：锁在 **`1K` 或 `2K`**（内嵌位图上限 2K；4K 会被静默降到 2K，8K 直接报 400）。
+- **提示词要点**：
+  - 用英文引号逐字写出每一段需要保留为**可编辑 `<text>`** 的文案及其角色（标题 / 副标题 / 标签 / 按钮）；
+  - 指定清晰网页安全字体风格、有限色板与**精确 HEX 色值**（例：`#1626C7`）；
+  - 偏扁平/几何/信息图/徽章/海报排版，避免写实毛孔与厚涂油画导致退化为位图。
 
-## 五、协议与格式避坑速查
+### 5. 多参考图、品牌色彩与多语种本地化
+- **多图上限与职责声明**（最多 14 张：≤10 高保真物体 + ≤4 人物面部锚点）：给每张图写清**要采用什么**以及**不要抄什么**（例：`使用图1人物面容与发型，不采用图1服装；穿着图2米色风衣；置于图3街景并继承图3冷暖霓虹光`）。
+- **精确品牌色 & 3D 曲面贴合**：直接写 HEX 色值（如 `#1626C7`）；Logo/包装贴图显式说明 `wrapped naturally around the curved matte bottle surface following perspective and specular highlights`。
+- **图中文字本地化**：翻译海报/UI 文案时，逐字给出目标语言新文本，并要求匹配原字体的粗细、透视与受光，其余画面完全不变。
 
-- **参考图 MIME 白名单**：仅支持 `image/png`、`image/jpeg`、`image/webp`、`image/heic`、`image/heif`（遇到 `image/jpg` 需归一化为 `image/jpeg`）。
-- **勿拼 Vertex 专属字段**：原生 Gemini 端点不接受 `imageOutputOptions`，不要在请求说明里要求注入它。
-- **重任务勿高频重试**：`8K`、`nb3_multi_layer`、`SVG_LAYERING` 正常耗时可达 30–120 秒以上，先定稿再跑重模式，一次把提示词写准。
+## 五、官方参数边界与故障速查
+
+- **思考级别枚举**：`nb3_thinking_level` 仅支持 `"minimal"` / `"medium"` / `"high"`（**没有 `"low"`**）；常规出图默认 `medium`，多层拆解与分层 SVG 优先 `high`。
+- **耗时与重试**：高分 / 多层 / SVG 耗时可达 30–180 秒以上，禁止短超时高频重试；服务端不要传 `max_output_tokens`（会截断多图响应）。
+- **参考图 MIME**：仅 `image/png`、`image/jpeg`、`image/webp`、`image/heic`、`image/heif`。
+
+| 画面症状 | 直接修法 |
+|---|---|
+| 改图时无关区域跟着漂移 | 在 prompt 末尾补强 Keep 保留句；单轮只改 1 处；仍漂移则升级到软蒙版标注或硬蒙版 |
+| 擦除物体后残留阴影/倒影 | 扩大遮罩覆盖投影、倒影与边缘余量，并在 prompt 里明写移除对应阴影 |
+| 多层拆解各层坐标错位 | 开启 `nb3_thinking_level: "high"`，逐层命名并加“保持完全相同的原始坐标与大小” |
+| 透明底边缘发白或出现假棋盘格 | 删掉 prompt 中所有背景/白底/棋盘格字眼，仅靠 `transparentBackground: true` 控制 |
+| 人物皮肤发塑或光线失真 | 去掉抽象画质堆砌词，改用具体自然光源方向、胶片质感与真实材质细节 |
+| 多轮连改后画面变糊发软 | 停止继续往后串改，回到已定稿的 1K–2K 主图在 1–2 跳内重新分支，最后走 `UPSCALE` |

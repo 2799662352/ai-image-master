@@ -12,7 +12,7 @@ import {
   resolveImageChannel,
   resolveLayerSplitChannel,
 } from './imageChannels'
-import { gifSvgUnsupportedReason } from '../../../../shared/imageModelParams'
+import { gifSvgUnsupportedReason, nb3UnsupportedReason } from '../../../../shared/imageModelParams'
 import { recordCodexArtifact } from './codexArtifactPersistence'
 import { buildLightArtifacts } from './buildLightArtifacts'
 import {
@@ -1598,6 +1598,9 @@ export class AgentToolExecutor {
     const unsupportedMotion = gifSvgUnsupportedReason(model, params.modelParams)
     if (unsupportedMotion) throw new Error(unsupportedMotion)
 
+    const unsupportedNb3 = nb3UnsupportedReason(model, params.modelParams, params.resolution)
+    if (unsupportedNb3) throw new Error(unsupportedNb3)
+
     // Resolve reference images BEFORE showing the in-progress bubble. Codex
     // passes uploads-dir file PATHS (e.g. `C:\...\agent\uploads\<hash>.jpg`),
     // which ApiService cannot `fetch()` — a raw path becomes
@@ -1649,12 +1652,16 @@ export class AgentToolExecutor {
     // feedback during the (potentially long) request, then settle it in place.
     const bubble = openGenerationBubble(
       // 拆分的「自动全拆」模式 prompt 就是空的（见 LAYER_DECOMPOSITION_BUBBLE_LABEL）；
-      // 其余渠道空 prompt 进不来（MCP schema 拦掉），行为保持原样。
+      // NB3 的放大 / 多层 / SVG 在 prompt 为空时也给出可读标签；其余渠道保持原样。
       request.layerDecomposition && !request.prompt?.trim()
         ? LAYER_DECOMPOSITION_BUBBLE_LABEL
         : request.modelParams?.nb3_task === 'UPSCALE' && !request.prompt?.trim()
           ? '图片放大'
-          : request.prompt,
+          : request.modelParams?.nb3_multi_layer === true && !request.prompt?.trim()
+            ? '多层拆解'
+            : request.modelParams?.nb3_task === 'SVG_LAYERING' && !request.prompt?.trim()
+              ? '分层 SVG'
+              : request.prompt,
       requestThreadId,
     )
 
@@ -1890,14 +1897,17 @@ export class AgentToolExecutor {
   }
 
   private toArtifacts(images: string[]): AttachmentRef[] {
-    return images.map((uri, i) => ({
-      id: `codex-img-${Date.now()}-${i}`,
-      kind: 'image' as const,
-      name: `codex-image-${i + 1}.png`,
-      mime: 'image/png',
-      size: uri.startsWith('data:') ? uri.length : 0,
-      uri,
-    }))
+    return images.map((uri, i) => {
+      const isSvg = /^data:image\/svg\+xml/i.test(uri) || /\.svg(?:[?#]|$)/i.test(uri)
+      return {
+        id: `codex-img-${Date.now()}-${i}`,
+        kind: 'image' as const,
+        name: `codex-image-${i + 1}.${isSvg ? 'svg' : 'png'}`,
+        mime: isSvg ? 'image/svg+xml' : 'image/png',
+        size: uri.startsWith('data:') ? uri.length : 0,
+        uri,
+      }
+    })
   }
 
   /**
@@ -2058,7 +2068,12 @@ export class AgentToolExecutor {
         }
         const decoded = await this.toBase64(uri)
         if (!decoded) continue
-        const ext = decoded.mime === 'image/jpeg' ? 'jpg' : decoded.mime.split('/')[1] || 'png'
+        const ext =
+          decoded.mime === 'image/jpeg'
+            ? 'jpg'
+            : decoded.mime === 'image/svg+xml'
+              ? 'svg'
+              : decoded.mime.split('/')[1] || 'png'
         const res = await api.save({
           threadId,
           name: `${base}-${stamp}${suffix}.${ext}`,

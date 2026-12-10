@@ -39,7 +39,11 @@ export interface ResizePreset {
   instruction: string
 }
 
-export type ImageToolAction = { type: 'remove-bg' } | { type: 'resize'; preset: ResizePreset }
+export type ImageToolAction =
+  | { type: 'remove-bg' }
+  | { type: 'resize'; preset: ResizePreset }
+  | { type: 'decompose-layers' }
+  | { type: 'to-svg' }
 
 export const RESIZE_PRESETS: ResizePreset[] = [
   { id: '1:1', label: '1:1 方形 · 1024×1024', instruction: '改成 1:1 方形(1024×1024)' },
@@ -47,6 +51,8 @@ export const RESIZE_PRESETS: ResizePreset[] = [
   { id: '9:16', label: '9:16 竖版 · 1080×1920', instruction: '改成 9:16 竖版(1080×1920)' },
   { id: '4:3', label: '4:3 · 1600×1200', instruction: '改成 4:3(1600×1200)' },
   { id: '2K', label: '放大到 2K(保持比例)', instruction: '保持比例放大到 2K 分辨率' },
+  { id: '4K', label: '放大到 4K(保持比例)', instruction: '保持比例放大到 4K 分辨率' },
+  { id: '8K', label: '放大到 8K(NB3 无损放大)', instruction: '用 Nano Banana 3 无损放大到 8K 分辨率' },
 ]
 
 /** 默认青色 = 标注,红色 = 擦除;与抽屉方言一致(青是抽屉唯一强调色,红只给危险/删除语义)。 */
@@ -194,6 +200,8 @@ export function buildImageFeedbackInstruction(input: {
   maskName?: string
   /** 擦除指令里点名的渠道,由 resolveEraseModel 按用户当前渠道算出;缺省 = 官转 sunburst。 */
   eraseModel?: string
+  /** 用户当前在 composer 里选中的图像渠道(用于给移除背景/放大/拆图层拼接 NB3 最佳实践指令)。 */
+  selectedChannel?: string
 }): string {
   const byColor = annotationCountsByColor(input.strokes)
   const annotateCount = byColor.reduce((sum, [, n]) => sum + n, 0)
@@ -214,7 +222,9 @@ export function buildImageFeedbackInstruction(input: {
   )
   if (annotateCount) {
     const breakdown = byColor.length > 1 ? `(${byColor.map(([name, n]) => `${name} ${n} 处`).join('、')})` : ''
-    lines.push(`标注:已在图上用${colorNames}圈出 ${annotateCount} 处需要修改的区域${breakdown},请按评论逐处处理。`)
+    lines.push(
+      `标注:已在图上用${colorNames}圈出 ${annotateCount} 处需要修改的区域${breakdown},请按评论逐处处理,处理后移除所有手绘圈注线条并保留未标注区域构图与光线完全不变。`,
+    )
   }
   if (eraseCount && input.maskName) {
     // 与 OpenAI /v1/images/edits `mask` 契约一致:带 alpha 的 PNG,alpha=0 = 可重绘;尺寸同原图;
@@ -226,7 +236,7 @@ export function buildImageFeedbackInstruction(input: {
       eraseModel === DEFAULT_ERASE_MODEL
         ? '画质优先;赶时间可用 gpt-image-2.5-flare'
         : eraseModel === 'gemini-nano-banana-3'
-          ? '用户当前选中的 Nano Banana 3 渠道,支持原生蒙版编辑(自动将 alpha 遮罩转为黑白二值遮罩);别换成别的渠道'
+          ? '用户当前选中的 Nano Banana 3 渠道,支持原生蒙版编辑(自动将 alpha 遮罩转为黑白二值遮罩,底图须完全不透明且 ≤4.19MP,如需额外参考图可继续附在 referenceImages[1..]);别换成别的渠道'
           : /^(custom-model-og-v2\.6-|gpt-image-2\.6-)/.test(eraseModel)
             ? '用户当前选中的 2.6 渠道,同样支持 mask;一次做对、别无谓重试;别换成别的渠道'
             : '用户当前选中的 2.5 渠道,同样支持 mask;别换成别的渠道'
@@ -243,10 +253,39 @@ export function buildImageFeedbackInstruction(input: {
     lines.push('评论:')
     for (const c of input.comments) lines.push(`${c.n}. ${c.text}`)
   }
+  const isNb3 = input.selectedChannel === 'gemini-nano-banana-3'
   if (input.action?.type === 'remove-bg') {
-    lines.push('移除背景:请去掉背景、只保留主体,输出透明底 PNG(generate_image 用 transparentBackground=true,以此图为参考图,主体轮廓不要变)。')
+    if (isNb3) {
+      lines.push(
+        '移除背景:请用 Nano Banana 3 输出透明底 PNG(generate_image:model="gemini-nano-banana-3",transparentBackground=true,以此图为参考图,主体轮廓不要变;prompt 只描述主体本身,切勿写"棋盘格/白底/纯色背景"以免出现背景伪影或白边)。',
+      )
+    } else {
+      lines.push('移除背景:请去掉背景、只保留主体,输出透明底 PNG(generate_image 用 transparentBackground=true,以此图为参考图,主体轮廓不要变)。')
+    }
   } else if (input.action?.type === 'resize') {
-    lines.push(`调整尺寸:请把这张图${input.action.preset.instruction},保留主体与构图,不要裁掉关键内容。(${input.action.preset.label})`)
+    const preset = input.action.preset
+    const isNb3Upscale = preset.id === '8K' || (isNb3 && (preset.id === '2K' || preset.id === '4K'))
+    if (isNb3Upscale) {
+      lines.push(
+        `调整尺寸:请把这张图${preset.instruction}(${preset.label})。请调用 generate_image:model="gemini-nano-banana-3",referenceImages=[原图 ${input.imageName}],resolution="${preset.id}",modelParams={nb3_task:"UPSCALE"},prompt=""(UPSCALE 模式勿传 prompt 文本与 aspectRatio;若原图低于 2K 且目标为 8K,请先升到 2K 再升 8K)。`,
+      )
+    } else {
+      lines.push(`调整尺寸:请把这张图${preset.instruction},保留主体与构图,不要裁掉关键内容。(${preset.label})`)
+    }
+  } else if (input.action?.type === 'decompose-layers') {
+    if (isNb3) {
+      lines.push(
+        `拆图层:请用 Nano Banana 3 多层拆解(generate_image:model="gemini-nano-banana-3",referenceImages=[原图 ${input.imageName}],resolution="2K",modelParams={nb3_multi_layer:true,nb3_thinking_level:"high"},切勿开启 transparentBackground)。prompt 中请逐层命名完整干净的背景层与各个独立透明前景层,要求补全被遮挡区域并保持所有元素原始坐标、大小与光线完全不变(不要用 8K 以免超 200MB 触发 413)。`,
+      )
+    } else {
+      lines.push(
+        `拆图层:请把这张图拆分为独立背景与前景透明图层(generate_image 用 layerDecomposition=true,referenceImages=[原图 ${input.imageName}];若需 Nano Banana 3 像素级对齐多层拆解,可指定 model="gemini-nano-banana-3",resolution="2K",modelParams={nb3_multi_layer:true,nb3_thinking_level:"high"})。`,
+      )
+    }
+  } else if (input.action?.type === 'to-svg') {
+    lines.push(
+      `转分层 SVG:请用 Nano Banana 3 分层矢量模式(generate_image:model="gemini-nano-banana-3",referenceImages=[原图 ${input.imageName}],resolution="2K",modelParams={nb3_task:"SVG_LAYERING",nb3_thinking_level:"high"})输出可编辑分层 SVG;用引号逐字保留图中可编辑文字并声明字体风格与准确 HEX 色值(仅限 1K/2K,勿用 4K/8K)。`,
+    )
   }
   return lines.join('\n')
 }

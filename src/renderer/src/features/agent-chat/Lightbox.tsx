@@ -47,8 +47,9 @@ export function Lightbox(): JSX.Element | null {
   const closePreview = useAgentChatStore((s) => s.closePreview)
   const nextPreview = useAgentChatStore((s) => s.nextPreview)
   const prevPreview = useAgentChatStore((s) => s.prevPreview)
-  // 擦除指令点名的 2.5 渠道跟随用户 composer 里选的渠道(选了腾讯 2.5 就走腾讯线)。
-  const eraseModel = useAgentChatStore((s) => resolveEraseModel(s.selectedImageChannel))
+  const selectedImageChannel = useAgentChatStore((s) => s.selectedImageChannel)
+  // 擦除指令点名的渠道跟随用户 composer 里选的渠道(选了腾讯 2.5 / NB3 就走对应线)。
+  const eraseModel = resolveEraseModel(selectedImageChannel)
 
   // ---- tool state (reset whenever the shown image changes) ----
   const [mode, setMode] = useState<ImageToolMode | null>(null)
@@ -60,12 +61,21 @@ export function Lightbox(): JSX.Element | null {
   const [resizeOpen, setResizeOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [backdrop, setBackdrop] = useState<'dark' | 'checker' | 'light'>('dark')
+  const [svgCopied, setSvgCopied] = useState(false)
   const drawingRef = useRef<AnnotationStroke | null>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const draftRef = useRef<HTMLTextAreaElement>(null)
 
   const currentMaybe = preview.images[preview.index]
   const currentUri = currentMaybe?.uri ?? ''
+  const isCurrentSvg = Boolean(
+    currentMaybe &&
+      (currentMaybe.mime === 'image/svg+xml' ||
+        /^data:image\/svg\+xml/i.test(currentUri) ||
+        /\.svg(?:[?#]|$)/i.test(currentMaybe.name) ||
+        /\.svg(?:[?#]|$)/i.test(currentUri)),
+  )
 
   useEffect(() => {
     setMode(null)
@@ -74,8 +84,10 @@ export function Lightbox(): JSX.Element | null {
     setDraft(null)
     setResizeOpen(false)
     setSendError(null)
+    setSvgCopied(false)
+    setBackdrop(isCurrentSvg ? 'checker' : 'dark')
     drawingRef.current = null
-  }, [currentUri, preview.open])
+  }, [currentUri, preview.open, isCurrentSvg])
 
   useEffect(() => {
     if (draft) draftRef.current?.focus()
@@ -192,14 +204,46 @@ export function Lightbox(): JSX.Element | null {
           }
         }
       }
-      const instruction = buildImageFeedbackInstruction({ imageName: currentMaybe.name, comments, strokes, action, maskName, eraseModel })
+      const instruction = buildImageFeedbackInstruction({
+        imageName: currentMaybe.name,
+        comments,
+        strokes,
+        action,
+        maskName,
+        eraseModel,
+        selectedChannel: selectedImageChannel,
+      })
       store.appendInputText(instruction)
       useAgentChatStore.setState({ isOpen: true })
       setSending(false)
       closePreview()
     },
-    [currentMaybe, comments, strokes, closePreview, eraseModel],
+    [currentMaybe, comments, strokes, closePreview, eraseModel, selectedImageChannel],
   )
+
+  const copySvgSource = useCallback(async () => {
+    if (!currentMaybe || !isCurrentSvg) return
+    try {
+      let svgText = ''
+      if (currentUri.startsWith('data:image/svg+xml')) {
+        const comma = currentUri.indexOf(',')
+        if (comma >= 0) {
+          const header = currentUri.slice(0, comma)
+          const body = currentUri.slice(comma + 1)
+          svgText = /;base64/i.test(header) ? atob(body) : decodeURIComponent(body)
+        }
+      } else if (resolvedSrc) {
+        const res = await fetch(resolvedSrc)
+        if (res.ok) svgText = await res.text()
+      }
+      if (!svgText) return
+      await navigator.clipboard?.writeText(svgText)
+      setSvgCopied(true)
+      setTimeout(() => setSvgCopied(false), 1500)
+    } catch {
+      // clipboard unavailable in non-secure / headless contexts
+    }
+  }, [currentMaybe, currentUri, isCurrentSvg, resolvedSrc])
 
   if (!preview.open || preview.images.length === 0) return null
 
@@ -315,10 +359,56 @@ export function Lightbox(): JSX.Element | null {
       onClick={closePreview}
     >
       <div className="absolute left-4 right-4 top-4 flex items-center justify-between text-sm text-zinc-300">
-        <span>
-          {preview.index + 1} / {totalCount} · {current.name}
+        <span className="flex items-center gap-2">
+          <span>
+            {preview.index + 1} / {totalCount} · {current.name}
+          </span>
+          {isCurrentSvg ? (
+            <span className="rounded bg-cyan-400/15 px-1.5 py-0.5 text-[11px] font-medium text-cyan-200 ring-1 ring-cyan-400/30">
+              SVG 矢量
+            </span>
+          ) : null}
         </span>
         <span className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          {isImage ? (
+            <span
+              role="radiogroup"
+              aria-label="预览底色"
+              className="inline-flex items-center rounded-full border border-zinc-700/80 bg-zinc-900/80 p-0.5 text-[11px]"
+            >
+              {(
+                [
+                  { id: 'dark', label: '暗底' },
+                  { id: 'checker', label: '棋盘格' },
+                  { id: 'light', label: '白底' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={backdrop === opt.id}
+                  onClick={() => setBackdrop(opt.id)}
+                  className={[
+                    'cursor-pointer rounded-full px-2 py-0.5 transition-colors',
+                    backdrop === opt.id ? 'bg-cyan-400/20 text-cyan-100' : 'text-zinc-400 hover:text-zinc-100',
+                  ].join(' ')}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </span>
+          ) : null}
+          {isCurrentSvg ? (
+            <button
+              type="button"
+              aria-label="复制 SVG"
+              onClick={() => void copySvgSource()}
+              className="cursor-pointer rounded-full px-3 py-1 text-[12px] text-cyan-200 transition-colors hover:bg-zinc-800/80 hover:text-white"
+            >
+              {svgCopied ? '已复制 SVG' : '复制 SVG'}
+            </button>
+          ) : null}
           <LightboxImageActions uri={current.uri} name={current.name} isImage={isImage} />
           <button
             type="button"
@@ -382,6 +472,8 @@ export function Lightbox(): JSX.Element | null {
             {toolButton('移除背景', false, () => void sendToCodex({ type: 'remove-bg' }), svg('M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12'))}
             {toolButton('擦除', mode === 'erase', () => setMode((m) => (m === 'erase' ? null : 'erase')), svg('m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21M22 21H7M5 11l9 9'))}
             {toolButton('调整尺寸', resizeOpen, () => setResizeOpen((v) => !v), svg('M21 3 9 15M21 3h-6M21 3v6M3 21l6-6M3 21h6M3 21v-6'))}
+            {toolButton('拆图层', false, () => void sendToCodex({ type: 'decompose-layers' }), svg('M12 2 2 7l10 5 10-5-10-5ZM2 17l10 5 10-5M2 12l10 5 10-5'))}
+            {toolButton('转 SVG', false, () => void sendToCodex({ type: 'to-svg' }), svg('M4 7h16M4 17h16M7 4v16M17 4v16'))}
             <span className="mx-1 h-4 w-px bg-zinc-700" />
             {strokes.length > 0 ? (
               <button
@@ -441,7 +533,24 @@ export function Lightbox(): JSX.Element | null {
           onClick={(e) => e.stopPropagation()}
         />
       ) : (
-        <div className="relative" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="relative"
+          data-backdrop={backdrop}
+          style={
+            backdrop === 'checker'
+              ? {
+                  backgroundColor: '#1f2937',
+                  backgroundImage:
+                    'linear-gradient(45deg, #374151 25%, transparent 25%), linear-gradient(-45deg, #374151 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #374151 75%), linear-gradient(-45deg, transparent 75%, #374151 75%)',
+                  backgroundSize: '16px 16px',
+                  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                }
+              : backdrop === 'light'
+                ? { backgroundColor: '#f8fafc' }
+                : undefined
+          }
+          onClick={(e) => e.stopPropagation()}
+        >
           <img
             ref={imgRef}
             src={resolvedSrc}
