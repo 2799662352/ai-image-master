@@ -25,6 +25,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 /** 安装顺序即数组顺序(与旧 FIRST_PARTY_SKILLS 保持一致)。 */
 export const FIRST_PARTY_SKILL_SOURCES = [
   { name: 'catimation-image', source: 'resources/plugins/catimation-core/skills/catimation-image/SKILL.md' },
+  { name: 'nano-banana-3-pe', source: 'resources/plugins/catimation-core/skills/nano-banana-3-pe/SKILL.md' },
   { name: 'catimation-video', source: 'resources/plugins/catimation-video/skills/catimation-video/SKILL.md' },
   { name: 'catimation-audio', source: 'resources/first-party-skills/catimation-audio/SKILL.md' },
   {

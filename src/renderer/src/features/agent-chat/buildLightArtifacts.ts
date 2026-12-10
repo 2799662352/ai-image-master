@@ -30,11 +30,12 @@ export function buildLightArtifacts(
     const uri = raw.trim()
     if (uri.length === 0) continue
     const i = refs.length
+    const isSvg = !isVideo && (/^data:image\/svg\+xml/i.test(uri) || /\.svg(?:[?#]|$)/i.test(uri))
     refs.push({
       id: `${idBase}-${i}`,
       kind: isVideo ? 'video' : 'image',
-      name: isVideo ? `codex-video-${i + 1}.mp4` : `codex-image-${i + 1}.png`,
-      mime: isVideo ? 'video/mp4' : 'image/png',
+      name: isVideo ? `codex-video-${i + 1}.mp4` : `codex-image-${i + 1}.${isSvg ? 'svg' : 'png'}`,
+      mime: isVideo ? 'video/mp4' : isSvg ? 'image/svg+xml' : 'image/png',
       size: 0,
       uri,
     })

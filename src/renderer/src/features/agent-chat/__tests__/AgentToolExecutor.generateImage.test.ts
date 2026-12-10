@@ -336,6 +336,95 @@ describe('AgentToolExecutor.generateImage', () => {
       expect(api.generateImage).toHaveBeenCalledTimes(3)
     })
   })
+
+  describe('Nano Banana 3 专属参数与 SVG 落盘保护', () => {
+    it('非 NB3 渠道传 nb3_task / nb3_multi_layer / 8K → 入口直接拒绝，不发请求不留气泡', async () => {
+      const api: ApiFake = { generateImage: vi.fn(async () => ({ success: true, images: ['data:image/png;base64,AAA'] })) }
+      registerFakes(api, makeHistory())
+      setChannel('gpt-image-2-vip')
+
+      await expect(
+        callGenerate({ prompt: '', modelParams: { nb3_task: 'UPSCALE' }, resolution: '4K' }),
+      ).rejects.toThrow(/gemini-nano-banana-3/)
+      await expect(
+        callGenerate({ prompt: 'layers', modelParams: { nb3_multi_layer: true }, resolution: '2K' }),
+      ).rejects.toThrow(/gemini-nano-banana-3/)
+      await expect(
+        callGenerate({ prompt: 'poster', resolution: '8K' }),
+      ).rejects.toThrow(/gemini-nano-banana-3/)
+
+      expect(api.generateImage).not.toHaveBeenCalled()
+      expect(useAgentChatStore.getState().messages).toHaveLength(0)
+    })
+
+    it('NB3 硬冲突参数组合（多层+8K / UPSCALE+1K / SVG+8K）入口直接拒绝', async () => {
+      const api: ApiFake = { generateImage: vi.fn(async () => ({ success: true, images: [] })) }
+      registerFakes(api, makeHistory())
+
+      await expect(
+        callGenerate({
+          prompt: 'split',
+          model: 'gemini-nano-banana-3',
+          resolution: '8K',
+          modelParams: { nb3_multi_layer: true },
+        }),
+      ).rejects.toThrow(/413/)
+      await expect(
+        callGenerate({
+          prompt: '',
+          model: 'gemini-nano-banana-3',
+          resolution: '1K',
+          modelParams: { nb3_task: 'UPSCALE' },
+        }),
+      ).rejects.toThrow(/2K \/ 4K \/ 8K/)
+      await expect(
+        callGenerate({
+          prompt: 'svg poster',
+          model: 'gemini-nano-banana-3',
+          resolution: '8K',
+          modelParams: { nb3_task: 'SVG_LAYERING' },
+        }),
+      ).rejects.toThrow(/400/)
+      expect(api.generateImage).not.toHaveBeenCalled()
+    })
+
+    it('SVG 输出按 .svg 扩展名与 image/svg+xml 落盘（不写成 .svg+xml）', async () => {
+      useAgentChatStore.setState({ messages: [], threadId: 'thread-svg' })
+      const savedPath = 'C:\\Users\\me\\AppData\\Roaming\\app\\agent\\uploads\\poster.svg'
+      const save = vi.fn(async () => ({ ok: true as const, path: savedPath }))
+      ;(window as unknown as { electronAPI?: unknown }).electronAPI = { attachments: { save } }
+
+      const api: ApiFake = {
+        generateImage: vi.fn(async () => ({
+          success: true,
+          images: ['data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='],
+        })),
+      }
+      registerFakes(api, makeHistory())
+
+      await callGenerate(
+        {
+          prompt: 'brand badge',
+          model: 'gemini-nano-banana-3',
+          resolution: '2K',
+          modelParams: { nb3_task: 'SVG_LAYERING', nb3_thinking_level: 'high' },
+        },
+        'thread-svg',
+      )
+
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save.mock.calls[0][0].name).toMatch(/\.svg$/)
+      expect(save.mock.calls[0][0].name).not.toContain('svg+xml')
+      expect(save.mock.calls[0][0].mime).toBe('image/svg+xml')
+
+      const item = useAgentChatStore.getState().messages[0].items[0] as ArtifactItem
+      expect(item.artifacts[0].mime).toBe('image/svg+xml')
+      expect(item.artifacts[0].name).toMatch(/\.svg$/)
+
+      useAgentChatStore.setState({ threadId: undefined })
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    })
+  })
   it('honors the user channel when the agent omits model (picker is the default)', async () => {
     const api: ApiFake = { generateImage: vi.fn(async () => ({ success: true, images: ['data:image/png;base64,AAA'] })) }
     registerFakes(api, makeHistory())

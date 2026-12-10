@@ -653,6 +653,54 @@ export function gifSvgUnsupportedReason(model: unknown, modelParams: unknown): s
   return `GIF / SVG 输出目前只有 GPT Image 2.6(apiyi 官转与腾讯渠道)支持：请把 model 设为 ${ids}（当前模型 ${String(model ?? '默认渠道')} 不支持，不改的话只会得到普通 PNG）。`
 }
 
+/**
+ * agent / MCP 显式使用了 Nano Banana 3 专属参数（nb3_task / nb3_multi_layer /
+ * nb3_thinking_level）或 8K 档位，但落在非 `gemini-nano-banana-3` 渠道上，
+ * 或传了 Google 官方硬拒绝的参数组合（例如多图层 + 8K 撞 200 MB HTTP 413、
+ * UPSCALE 目标 1K、SVG_LAYERING 目标 4K/8K、或互斥模式叠加）。
+ *
+ * 与 `gifSvgUnsupportedReason` 同理：只在 agent 入口调用，趁还没建「生成中」气泡、
+ * 没发请求就直接拒绝并给出修正方向，避免静默丢参数让 agent 以为成功。
+ */
+export function nb3UnsupportedReason(
+  model: unknown,
+  modelParams: unknown,
+  resolution?: unknown,
+): string | null {
+  const isSet = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false
+  const raw =
+    modelParams && typeof modelParams === 'object' ? (modelParams as Record<string, unknown>) : {}
+  const nb3Task = typeof raw.nb3_task === 'string' && raw.nb3_task.trim() ? raw.nb3_task.trim() : ''
+  const multiLayer = raw.nb3_multi_layer === true
+  const hasThinking = isSet(raw.nb3_thinking_level)
+  const hasNb3Key = Boolean(nb3Task || multiLayer || hasThinking)
+  const res = typeof resolution === 'string' ? resolution.trim().toUpperCase() : ''
+
+  if (model !== 'gemini-nano-banana-3') {
+    if (hasNb3Key) {
+      return `Nano Banana 3 专属参数（nb3_task / nb3_multi_layer / nb3_thinking_level）仅 gemini-nano-banana-3 支持：请把 model 设为 gemini-nano-banana-3（当前模型 ${String(model ?? '默认渠道')} 不支持，不改会被静默忽略）。`
+    }
+    if (res === '8K') {
+      return `8K 分辨率目前仅 gemini-nano-banana-3 支持：请把 model 设为 gemini-nano-banana-3，或将 resolution 降为 1K / 2K / 4K（当前模型 ${String(model ?? '默认渠道')} 不支持 8K）。`
+    }
+    return null
+  }
+
+  if (nb3Task && multiLayer) {
+    return `Nano Banana 3 的 nb3_task="${nb3Task}" 与 nb3_multi_layer=true 互斥，不能同时开启；请分两步调用（例如先多层拆解，再对单层走 UPSCALE）。`
+  }
+  if (multiLayer && res === '8K') {
+    return 'Nano Banana 3 多层拆解（nb3_multi_layer=true）不支持 8K（响应体超 200 MB 会触发 HTTP 413）：请改用 resolution="1K" 或 "2K"，并建议搭配 nb3_thinking_level="high"，需要超清时再对单层走 UPSCALE。'
+  }
+  if (nb3Task === 'UPSCALE' && res === '1K') {
+    return 'Nano Banana 3 放大模式（nb3_task="UPSCALE"）的目标分辨率必须是 2K / 4K / 8K（不能是 1K；若原图低于 2K 且目标是 8K，请先放大到 2K 再放大到 8K）。'
+  }
+  if (nb3Task === 'SVG_LAYERING' && (res === '4K' || res === '8K')) {
+    return 'Nano Banana 3 分层 SVG（nb3_task="SVG_LAYERING"）仅支持 resolution="1K" 或 "2K"（内嵌位图上限 2K，8K 会触发 HTTP 400）；请改用 1K 或 2K 并搭配 nb3_thinking_level="high"。'
+  }
+  return null
+}
+
 export type GptImage26Output = 'png' | 'gif' | 'svg'
 
 /** 已通过 `resolveModelParams` 的值里,这次请求要的输出格式。没设 = png。 */
