@@ -863,6 +863,7 @@ describe('ApiService mask 门:腾讯 og-v2 / image2 仍早失败', () => {
         'custom-model-og-v2.5-s',
         'custom-model-og-v2.6-f',
         'custom-model-og-v2.6-s',
+        'gemini-nano-banana-3',
       ].sort(),
     )
   })

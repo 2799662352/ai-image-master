@@ -110,6 +110,7 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   'gpt-image-2': more(GPT_SERIES, '上一代官转，已被 2.5 同价取代'),
   'gpt-image-2-vip': more(GPT_SERIES, '官逆稳定，仅点名 VIP 时用'),
   'gemini-3.1-flash-image': more(GEMINI_SERIES, 'Nano Banana 2，快，多比例 4K'),
+  'gemini-nano-banana-3': more(GEMINI_SERIES, 'Nano Banana 3，1K–8K、透明底、放大、分层拆解、分层 SVG 与蒙版编辑'),
   // 5.5 先放「更多」:新渠道不自己挤进常用(见文件头);不写 priceHint —— 分档计费(1K ¥0.13 / 2K ¥0.23)
   // 生产服还没确认上线,「只给确认过口径的渠道填」。
   'doubao-seedream-5-5-261028': more(DOUBAO_SERIES, '火山豆包 Seedream 5.5，1K/2K 单图，支持参考图'),

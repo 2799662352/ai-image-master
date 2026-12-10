@@ -55,7 +55,7 @@ describe('ImageChannelPanel · 分区与停靠', () => {
     ])
 
     fireEvent.click(tab(/^Gemini 系列/))
-    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1'])
+    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'])
 
     fireEvent.click(tab(/^火山豆包/))
     expect(visibleIds()).toEqual(['doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-5-261028'])

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   GPT_IMAGE_26_PARAM_SPECS,
+  NANO_BANANA_3_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   YOUCHUAN_V8_PARAM_SPECS,
@@ -158,20 +159,25 @@ export const GPT_IMAGE_26_MODEL_PARAMS_INTRO =
   'GIF / SVG ONLY on gpt-image-2.6-flare|-sunburst (svg_model) and custom-model-og-v2.6-f|-s ' +
   '(svg_effort); other models REJECT these keys. Text-to-image only, count 1 (no references / mask).'
 
-/** 全部「渠道专属参数」键的并集:悠船 + NovelAI(V5 表,角色上限取较大的 22,V4.5 的 6 由 ApiService 校验)+ 2.6 的 GIF / SVG(两个家族,共用的三项同一份对象,按键去重)。 */
+export const NANO_BANANA_3_MODEL_PARAMS_INTRO =
+  'Nano Banana 3 (gemini-nano-banana-3) ONLY: nb3_task ("UPSCALE" 2K–8K no text/ratio; "SVG_LAYERING" 1K–2K), ' +
+  'nb3_thinking_level, nb3_multi_layer.'
+
+/** 全部「渠道专属参数」键的并集:悠船 + NovelAI(V5 表,角色上限取较大的 22,V4.5 的 6 由 ApiService 校验)+ 2.6 的 GIF / SVG + Nano Banana 3。 */
 export const ALL_CHANNEL_PARAM_SPECS: readonly ModelParamSpec[] = mergeParamSpecs(
   YOUCHUAN_V8_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   GPT_IMAGE_26_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
+  NANO_BANANA_3_PARAM_SPECS,
 )
 
 export const ALL_CHANNEL_MODEL_PARAMS_INTRO =
-  'Options for THREE channel families — pass only the keys of the channel you are rendering on; each part ' +
-  'below is IGNORED by every other channel. ' +
+  'Channel-specific options — pass only keys for your model; each part below is IGNORED by every other channel. ' +
   `\n\n[悠船 / Midjourney] ${YOUCHUAN_MODEL_PARAMS_INTRO}` +
   `\n\n[NovelAI] ${NOVELAI_MODEL_PARAMS_INTRO}` +
-  `\n\n[GPT Image 2.6] ${GPT_IMAGE_26_MODEL_PARAMS_INTRO}`
+  `\n\n[GPT Image 2.6] ${GPT_IMAGE_26_MODEL_PARAMS_INTRO}` +
+  `\n\n[Nano Banana 3] ${NANO_BANANA_3_MODEL_PARAMS_INTRO}`
 
 /** generate_image / generate_images 共用的 `modelParams` schema(悠船 + NovelAI)。 */
 export function buildChannelModelParamsSchema() {

@@ -576,6 +576,53 @@ export const TENCENT_IMAGE_26_PARAM_SPECS: readonly ModelParamSpec[] = [
   },
 ]
 
+// ───────────────────────── Nano Banana 3 (gemini-nano-banana-3) ─────────────────────────
+
+export const NANO_BANANA_3_MODEL_ID = 'gemini-nano-banana-3'
+
+/**
+ * Nano Banana 3（gemini-nano-banana-3）的高级模式专属参数。
+ *
+ * - `nb3_task`: `UPSCALE` 直接放大（2K/4K/8K，不传 aspectRatio 与 text）或 `SVG_LAYERING` 分层 SVG（1K/2K）；
+ * - `nb3_thinking_level`: `thinkingConfig.thinkingLevel`（不设默认 medium；复杂分层/SVG 推荐 high）；
+ * - `nb3_multi_layer`: 分层拆解时开启，保留 `candidates[0].content.parts[]` 中全部非思考图层而非只取最后一张。
+ */
+export const NANO_BANANA_3_PARAM_SPECS: readonly ModelParamSpec[] = [
+  {
+    key: 'nb3_task',
+    label: 'NB3 高级任务',
+    type: 'select',
+    valueType: 'string',
+    advanced: true,
+    description: 'UPSCALE 直接放大(2K/4K/8K，不传比例与提示词)；SVG_LAYERING 分层 SVG(1K/2K)',
+    options: [
+      { key: 'UPSCALE', label: 'UPSCALE 直接放大' },
+      { key: 'SVG_LAYERING', label: 'SVG_LAYERING 分层 SVG' },
+    ],
+  },
+  {
+    key: 'nb3_thinking_level',
+    label: 'NB3 思考深度',
+    type: 'select',
+    valueType: 'string',
+    advanced: true,
+    description: 'thinkingLevel：不设默认 medium；复杂分层拆解/SVG 可选 high',
+    options: [
+      { key: 'minimal', label: 'minimal' },
+      { key: 'low', label: 'low' },
+      { key: 'medium', label: 'medium' },
+      { key: 'high', label: 'high' },
+    ],
+  },
+  {
+    key: 'nb3_multi_layer',
+    label: 'NB3 保留全部图层',
+    type: 'switch',
+    advanced: true,
+    description: '分层拆解时开启：保留响应全部非思考图层（背景+透明前景）而非只取最后一张',
+  },
+]
+
 /**
  * agent / MCP 显式要 GIF / SVG(或只给了 GIF / SVG 专属参数),但落在了不支持的模型上。
  *

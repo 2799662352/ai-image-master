@@ -38,6 +38,7 @@ describe('imageChannels registry', () => {
       'custom-model-og-v2.6-s',
       'gemini-3.1-flash-image',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'wan2.7-image-pro',
       'qwen-image-3.0-pro',
       'youchuan-v8.2',

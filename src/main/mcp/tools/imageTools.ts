@@ -442,28 +442,16 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'custom-model-og-v2.5-s = its 画质/改图优先 twin (Sunburst), ' +
       'custom-model-og-v2.6-f / -s = 腾讯 2.6 Flare / Sunburst (~4x 2.5 tokens; same abilities; GIF / SVG), ' +
       'gemini-3.1-flash-image = Nano Banana 2, ' +
-      'gemini-nano-banana-2.1 = Nano Banana 2.1 — better quality / in-image text / ' +
-      'multi-turn edit consistency, 1K/2K/4K only, ' +
+      'gemini-nano-banana-2.1 = Nano Banana 2.1 (1K/2K/4K), ' +
+      'gemini-nano-banana-3 = Nano Banana 3 (1K–8K, transparentBackground, maskImage, upscale/multi-layer/SVG), ' +
       'doubao-seedream-5-0-pro-260628 / doubao-seedream-5-5-261028 = 火山豆包 Seedream 5.0 Pro / 5.5 — ' +
-      '即梦/seedream/豆包, strong multi-reference fusion (Pro: up to 10 refs), ' +
-      '1K/2K only, single image per call, ' +
+      '即梦/seedream/豆包, multi-ref fusion (Pro ≤10 refs), 1K/2K, single image, ' +
       // apihk 线路的 5.5。「审核较宽松」是选它的理由,但换线路是用户的决定:先问、别自己换。
-      // 这一段的字节是从本描述别处省出来的(generate_image 的 schema 预算只剩十几字节)。
-      'dola-seedream-5-5-261028 = Seedream 5.5 via apihk (≤10 refs, 1K/2K, 1 image, no layer ' +
-      'split); laxer review: ask before switching after refusals, ' +
-      'qwen-image-3.0-pro = 阿里通义千问 Image 3.0 Pro — 千问/qwen image; takes at most 3 reference ' +
-      'images (passing more is REJECTED, not trimmed — pick Seedream 5.0 Pro if you need up to 10); ' +
-      'upstream may REWRITE the ' +
-      'requested size, so do not promise the user an exact pixel size, and negative prompts are ' +
-      'dropped by the gateway — put quality requirements in the positive prompt, ' +
-      'youchuan-v8.2 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 快速 / 极速 — ' +
-      'pick it when the user asks for Midjourney / MJ / 悠船 / 悠船 v8; the two are the SAME model at ' +
-      'two speeds (极速 is faster and costs more), takes up to 20 http(s) reference images, extra ' +
-      'knobs go in `modelParams`), ' +
+      'dola-seedream-5-5-261028 = Seedream 5.5 via apihk (≤10 refs, 1K/2K, no layer split); ask before switching, ' +
+      'qwen-image-3.0-pro = 千问 Image 3.0 Pro (≤3 refs, >3 rejected; upstream may rewrite size; no negative prompt), ' +
+      'youchuan-v8.2 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 快速/极速 (≤20 http refs, knobs in modelParams), ' +
       'nai-diffusion-5-full / nai-diffusion-5-curated / nai-diffusion-4-5-full / nai-diffusion-4-5-curated = ' +
-      'NovelAI V5 / V4.5 (Full = 完整数据集, Curated = 精选集) — ONLY when the user asks for NovelAI / NAI / ' +
-      // 「结果的 model 字段报实际渠道」这句只留在工具描述里(那边不占 schema 预算),这里不再重复。
-      '动漫插画; billed PER IMAGE (`count` 1–4), at most ONE reference image.',
+      'NovelAI V5/V4.5 (Full/Curated) — ONLY when user asks for NovelAI/NAI/动漫插画; billed per image (`count` 1–4, ≤1 ref).',
     )
 
   server.registerTool('generate_image', {
@@ -510,15 +498,12 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       model: modelSchema,
       ratio: ratioSchema,
       resolution: z
-        .enum(['auto', '1K', '1.5K', '2K', '4K'])
+        .enum(['auto', '1K', '1.5K', '2K', '4K', '8K'])
         .optional()
         .describe(
-          'Resolution tier. For ordinary generation: 2K is the default/recommended choice; use 1K ' +
-          'only when the user asks for fast/cheap/draft, 4K only for explicit print/ultra-detail. ' +
-          'For `layerDecomposition` the tiers are DIFFERENT — only `auto` / `1K` / `1.5K` / `2K` ' +
-          'are meaningful there, and `auto` is both the default and the right answer almost always ' +
-          '(the output follows the input image\'s size and aspect ratio). ' +
-          '`auto` / `1.5K` are split-only — on ordinary generation they fall back to the model default.',
+          'Resolution tier. Ordinary gen: 2K default; 1K for fast/cheap; 4K print; 8K only on gemini-nano-banana-3 (~$0.20). ' +
+          'For `layerDecomposition`, only `auto` / `1K` / `1.5K` / `2K` apply (`auto` default). ' +
+          '`auto` / `1.5K` are split-only.',
         ),
       quality: z
         .enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
@@ -534,11 +519,9 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .optional()
         .describe(
           'Render on a TRANSPARENT background (alpha PNG) — for 透明底 / 抠图 / 贴纸 / logo / 素材 / ' +
-          '"no background" requests. Only honored by the GPT Image 2.5/2.6 channels: ' +
-          'model="gpt-image-{2.5,2.6}-{flare,sunburst}" (OpenAI 官转) or ' +
-          '"custom-model-og-v{2.5,2.6}-{f,s}" (腾讯) or NovelAI "nai-diffusion-5-full" / "-5-curated" — pass one explicitly; ' +
-          'NovelAI V4.5 channels REJECT it; every other channel ignores it ' +
-          'and renders an opaque background.',
+          '"no background". Honored by gpt-image-{2.5,2.6}-{flare,sunburst} (官转), ' +
+          'custom-model-og-v{2.5,2.6}-{f,s} (腾讯), gemini-nano-banana-3, and NovelAI nai-diffusion-5-full / -5-curated ' +
+          '(NovelAI V4.5 channels REJECT it; other channels ignore it).',
         ),
       count: z
         .number()
@@ -586,18 +569,12 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .string()
         .optional()
         .describe(
-          'Inpainting mask for a LOCAL edit (擦除 / 局部重绘 / 只改这一块), as a local file path or ' +
-          'data/http URL. Must be a PNG WITH an alpha channel: fully transparent pixels (alpha = 0) mark ' +
-          'the region the model may repaint, opaque pixels are preserved as much as possible. It must ' +
-          'have EXACTLY the same pixel dimensions as the first `referenceImages` entry (the mask applies ' +
-          'to image[0] only), under 4MB. REQUIRES `referenceImages` with the original image first. Only ' +
-          'honored by model="gpt-image-2", "gpt-image-{2.5,2.6}-{flare,sunburst}" (OpenAI 官转) or ' +
-          '"custom-model-og-v{2.5,2.6}-{f,s}" (腾讯) — pass one explicitly; ' +
-          '-all / 腾讯 image2 & image2 fast / 万相 / nano reject it up front rather than repainting the whole ' +
-          'image. Masking is prompt-guided, not pixel-exact: the prompt must name the ONE change inside ' +
-          'the transparent region first, then list everything that must stay unchanged (composition, ' +
-          'lighting, subjects outside the mask). When the user attached a `*.mask.png` next to an image, ' +
-          'that file is this parameter.',
+          'Inpainting mask for a LOCAL edit (擦除 / 局部重绘 / 只改这一块), local path or data/http URL. ' +
+          'Must be a PNG with alpha (GPT Image) or PNG mask (NB3) of EXACTLY the same pixel dimensions as ' +
+          'referenceImages[0]. REQUIRES referenceImages[0]. Honored by gpt-image-2, ' +
+          'gpt-image-{2.5,2.6}-{flare,sunburst} (官转), custom-model-og-v{2.5,2.6}-{f,s} (腾讯), and ' +
+          'gemini-nano-banana-3; other channels reject it. Name the ONE change inside the mask first, then what ' +
+          'stays unchanged. When a `*.mask.png` is attached next to an image, pass it here.',
         ),
       layerDecomposition: z
         .boolean()
@@ -616,11 +593,13 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         ),
       modelParams: buildChannelModelParamsSchema(),
     }).refine(
-      // 空 prompt 只在图层拆分下合法 —— 上游把「缺席的 prompt」当作「自动全拆」，这是
-      // 一句「图层分离」最想要的行为。普通生图的空 prompt 仍然拒绝(否则就是烧一张图的
-      // 钱换一张随机图)，所以规则挂在对象层而不是把 prompt 整个放宽成可空。
-      (v) => v.layerDecomposition === true || v.prompt.trim().length > 0,
-      { message: 'prompt must not be empty (an empty prompt is only allowed with layerDecomposition)', path: ['prompt'] },
+      // 空 prompt 在图层拆分（自动全拆）或 Nano Banana 3 直接放大（UPSCALE，不发 text part）下合法；
+      // 普通生图仍拒空 prompt。
+      (v) =>
+        v.layerDecomposition === true ||
+        v.modelParams?.nb3_task === 'UPSCALE' ||
+        v.prompt.trim().length > 0,
+      { message: 'prompt must not be empty (an empty prompt is only allowed with layerDecomposition or nb3_task=UPSCALE)', path: ['prompt'] },
     ),
   }, async (params, ctx?: unknown) => {
     // Codex stamps every MCP tool call with the requesting thread id in
@@ -732,9 +711,9 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       model: modelSchema,
       ratio: ratioSchema,
       resolution: z
-        .enum(['1K', '2K', '4K'])
+        .enum(['1K', '2K', '4K', '8K'])
         .optional()
-        .describe('Resolution tier shared by all images. Prefer 2K by default. Use 1K only for fast/cheap/draft, and 4K only for explicit print/ultra-detail requests.'),
+        .describe('Resolution tier shared by all images. Prefer 2K by default; 1K fast/draft; 4K print; 8K only on gemini-nano-banana-3.'),
       quality: z
         .enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
         .optional()
@@ -744,8 +723,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .optional()
         .describe(
           'Transparent (alpha PNG) background shared by all images — 透明底 / 贴纸 / 素材 sets. Only ' +
-          'honored on the GPT Image 2.5/2.6 channels (model="gpt-image-{2.5,2.6}-{flare,sunburst}" or 腾讯 ' +
-          '"custom-model-og-v{2.5,2.6}-{f,s}"); other channels ignore it.',
+          'honored on GPT Image 2.5/2.6 (gpt-image-{2.5,2.6}-{flare,sunburst}, 腾讯 og-v{2.5,2.6}-{f,s}) and ' +
+          'gemini-nano-banana-3; other channels ignore it.',
         ),
       referenceImages: z
         .array(z.string())
@@ -768,7 +747,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       // 手抄一份就意味着每加一个渠道都要记得同步两处,而漏掉的那处不会报错。
       model?: z.infer<typeof modelSchema>
       ratio?: string
-      resolution?: '1K' | '2K' | '4K'
+      resolution?: '1K' | '2K' | '4K' | '8K'
       quality?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
       transparentBackground?: boolean
       referenceImages?: string[]

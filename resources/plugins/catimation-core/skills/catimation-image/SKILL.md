@@ -279,19 +279,11 @@ ratio × resolution × quality(例外见各条). Omit `model` for ordinary reque
   (do NOT use `generate_images`, which makes unrelated images). Wan excels at
   超清文生图、图像编辑、组图; it also supports 4K (text-to-image only —
   editing/组图 cap at 2K).
-- **`gemini-3.1-flash-image` (Nano Banana 2)** — pick when the user says nano /
-  nano2 / nano banana / gemini / 谷歌. 谷歌 Gemini 原生端点，出图快(~15s)、支持
-  超多宽高比与 4K，中文/文字与一致性也不错。
-- **`gemini-nano-banana-2.1` (Nano Banana 2.1)** — user says nano 2.1 / 新版 nano.
-  Nano2 升级版:画质、图中文字、多轮改图更稳;仅 1K/2K/4K(无 0.5K)。只说 nano 时仍用 Nano2。
-- **`doubao-seedream-5-0-pro-260628` (火山豆包 Seedream 5.0 Pro)** — pick when the
-  user says seedream / 即梦 / 豆包 / seedream 5 / sd5, OR when the request is a
-  **multi-reference fusion**(把多张参考图的角色+场景+风格融进一张图,最多 10 张
-  参考图,这是它的强项), OR when the user wants **图层分离**(缺省用它,
-  见「图层分离」一节). 注意:普通出图仅单图(`count` 无效)、分辨率只有 1K/2K
-  (无 4K)、无 quality 轴;要 4K 或组图时换别的渠道。**`doubao-seedream-5-5-261028`
-  (Seedream 5.5)** 只在用户点名 5.5(没点名 apihk 就用这条)时用,限制同上,也能图层分离,参考图上限没验证过。
-- **`dola-seedream-5-5-261028` (apihk 线路的 Seedream 5.5)** — 用户点名 apihk / dola;别的线路反复被审核拒时**先问**再换。审核相对宽松。单图、1K/2K、参考图 ≤10 张(超了被拒)、**无图层分离**。
+- **`gemini-3.1-flash-image` (Nano Banana 2)** — nano / nano2 / gemini / 谷歌; 原生端点,~15s,多宽高比与 4K。
+- **`gemini-nano-banana-2.1` (Nano Banana 2.1)** — nano 2.1; 1K/2K/4K(无 0.5K)。只说 nano 仍用 Nano2。
+- **`gemini-nano-banana-3` (Nano Banana 3)** — nano 3 / nb3 / 新版 nano; 1K–8K,`transparentBackground`、`maskImage`、`modelParams`(放大/分层/SVG/思考)。
+- **`doubao-seedream-5-0-pro-260628` (Seedream 5.0 Pro)** — seedream / 即梦 / 豆包 / sd5,或 **多图融合**(≤10 张),或 **图层分离**(缺省用它). 单图(`count` 无效)、1K/2K、无 quality。**`doubao-seedream-5-5-261028`** 仅用户点名 5.5(未点名 apihk)时用,同样支持图层分离。
+- **`dola-seedream-5-5-261028` (apihk Seedream 5.5)** — 用户点名 apihk / dola;审核相对宽松(拒审换线须**先问**);单图、1K/2K、≤10 参考图、**无图层分离**。
 - **`custom-imagemodel-gt` (腾讯 image2)** — pick when the user says 腾讯 / tencent /
   image2 腾讯. 快(~30s),网关已关水印。
 - **`custom-model-og-v2` (腾讯 image2 fast)** — pick when the user says 便宜 / 快 /
@@ -327,7 +319,7 @@ ratio × resolution × quality(例外见各条). Omit `model` for ordinary reque
 
 - 唯一前提:Miau API 站点已配置 API Key。没配时工具会报「未配置『Miau API』站点的 API Key …」,
   这时再提醒用户到「API 设置」填入即可。
-- 其余渠道(官转 2.5/2.6 / -all / vip / gpt-image-2 / Nano2 / Nano2.1)跟随当前站点(不钉 Miau):
+- 其余渠道(官转 2.5/2.6 / -all / vip / gpt-image-2 / Nano2 / Nano2.1 / Nano3)跟随当前站点(不钉 Miau):
   选 Miau 可走平台额度,选 apiyi 走 Key。
 
 只为具体理由设 `model`(组图 → 万相、多参考图融合 → Seedream、2.5 文生图 → flare、改图 → sunburst、

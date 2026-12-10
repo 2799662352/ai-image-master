@@ -99,7 +99,7 @@ describe('ImageChannelPicker', () => {
     render(<ImageChannelPicker />)
     fireEvent.click(trigger())
     fireEvent.click(tab(/Gemini 系列/))
-    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1'])
+    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'])
     fireEvent.click(option('gemini-nano-banana-2.1')!)
     expect(useAgentChatStore.getState().selectedImageChannel).toBe('gemini-nano-banana-2.1')
     expect(screen.queryByTestId('image-channel-trigger-badge')).toBeNull()
