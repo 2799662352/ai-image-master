@@ -846,4 +846,24 @@ describe('check_image_task (fallback poller over the image task table)', () => {
     expect(text).toContain('content policy')
     expect(text).toContain('"ok":false')
   })
+
+  it('accepts Nano Banana 3 14 aspect ratios (including 1:4 / 4:1 / 1:8 / 8:1) and empty prompt for UPSCALE', () => {
+    const { tools, server, router } = capture()
+    registerImageTools(server, router)
+    const singleSchema = tools.find((t) => t.name === 'generate_image')!.config.inputSchema
+    const batchSchema = tools.find((t) => t.name === 'generate_images')!.config.inputSchema
+    for (const ratio of ['1:4', '4:1', '1:8', '8:1']) {
+      expect(singleSchema.safeParse({ prompt: 'banner', model: 'gemini-nano-banana-3', ratio }).success).toBe(true)
+      expect(batchSchema.safeParse({ prompts: ['banner 1', 'banner 2'], model: 'gemini-nano-banana-3', ratio }).success).toBe(true)
+    }
+    expect(
+      singleSchema.safeParse({
+        prompt: '',
+        model: 'gemini-nano-banana-3',
+        resolution: '4K',
+        modelParams: { nb3_task: 'UPSCALE' },
+      }).success,
+    ).toBe(true)
+    expect(singleSchema.safeParse({ prompt: '', model: 'gemini-nano-banana-3' }).success).toBe(false)
+  })
 })
