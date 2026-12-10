@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import type { AgentAttachmentInput } from '../../../../types/agent'
 import { useResolvedMediaSrc } from '../../components/shared/media/useResolvedMediaSrc'
+import { buildChatMediaDragItem, serializeChatMediaDrag } from '../file-explorer/dragHelpers'
 import { toRenderableUri } from '../file-explorer/uri'
 import { FileIcon } from './icons'
 
@@ -80,8 +81,27 @@ export function ComposerAttachmentTile({ attachment, previewUri, thumbnail = tru
   const kb = attachment.size >= 1024 ? `${Math.round(attachment.size / 1024)} KB` : `${attachment.size} B`
 
   if (image && src && !broken) {
+    const canDragOriginal = Boolean(attachment.path)
     return (
-      <span className="group relative inline-flex h-14 w-14 shrink-0 overflow-hidden rounded border border-cyan-400/30 bg-zinc-900/40 transition-colors hover:border-cyan-300/70">
+      <span
+        draggable={canDragOriginal ? true : undefined}
+        onDragStart={
+          canDragOriginal && attachment.path
+            ? (event) => {
+                serializeChatMediaDrag(
+                  event.dataTransfer,
+                  buildChatMediaDragItem({
+                    uri: localFileUri(attachment.path!),
+                    kind: 'image',
+                    name: attachment.name,
+                    mime: attachment.mime,
+                  }),
+                )
+              }
+            : undefined
+        }
+        className="group relative inline-flex h-14 w-14 shrink-0 overflow-hidden rounded border border-cyan-400/30 bg-zinc-900/40 transition-colors hover:border-cyan-300/70"
+      >
         <button
           type="button"
           aria-label={`预览 ${attachment.name}`}
@@ -90,7 +110,17 @@ export function ComposerAttachmentTile({ attachment, previewUri, thumbnail = tru
           onClick={onOpen}
           className="block h-full w-full cursor-zoom-in"
         >
-          <img src={src} alt={attachment.name} loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+          <img
+            src={src}
+            alt={attachment.name}
+            data-original-src={attachment.path ? localFileUri(attachment.path) : undefined}
+            data-original-name={attachment.name}
+            draggable={canDragOriginal ? false : undefined}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+            onError={() => setBroken(true)}
+          />
         </button>
         <button
           type="button"

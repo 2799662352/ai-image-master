@@ -5,6 +5,7 @@ import { WorkbenchCard } from '../WorkbenchCard'
 import { useVideoWorkbenchStore } from '../../../features/video-workbench/store'
 import {
   buildChatMediaDragItem,
+  parseWorkbenchMaterialDrop,
   serializeChatMediaDrag,
 } from '../../../features/file-explorer/dragHelpers'
 import type { VideoWorkbenchCard } from '../../../../../types/videoWorkbench'
@@ -100,6 +101,108 @@ describe('WorkbenchCard chat media drop & indexed video download naming', () => 
     expect(updated.referenceImages[0]).toMatchObject({
       name: 'scene.png',
       src: originalUrl,
+    })
+  })
+
+  it('prefers chatMedia original over synthetic Chromium thumbnail File in dataTransfer.files', () => {
+    const originalUrl = 'https://assets.catimation.com/image-history/2026/12/10/full-res.png'
+    const card = useVideoWorkbenchStore.getState().cards[0]
+    render(<WorkbenchCard card={card} index={0} onDragStateChange={() => {}} />)
+
+    const cardEl = screen.getByTestId('vw-card-card-1')
+    const dt = makeDataTransfer()
+    // 模拟真实 Chromium 拖 <img> 时在 dataTransfer.files 里顺手塞入的 512px 缩略图合成 File
+    const syntheticThumbFile = new File([new Uint8Array([1, 2, 3])], 'full-res.thumb512.webp', {
+      type: 'image/webp',
+    })
+    Object.defineProperty(dt, 'files', { value: [syntheticThumbFile] })
+    serializeChatMediaDrag(
+      dt,
+      buildChatMediaDragItem({
+        uri: originalUrl,
+        fallbackUris: ['file:///D:/work/full-res.png'],
+        kind: 'image',
+        name: 'full-res.png',
+        mime: 'image/png',
+      }),
+    )
+
+    fireEvent.drop(cardEl, { dataTransfer: dt })
+
+    const updated = useVideoWorkbenchStore.getState().cards[0]
+    expect(updated.referenceImages).toHaveLength(1)
+    expect(updated.referenceImages[0]).toMatchObject({
+      name: 'full-res.png',
+      src: originalUrl,
+    })
+  })
+
+  it('drags an individual reference image out of MaterialStack with origin metadata and copyMove effectAllowed', () => {
+    const card = makeCard({
+      referenceImages: [
+        {
+          name: 'role-a.png',
+          src: 'D:\\refs\\role-a.png',
+          uploadedUrl: 'https://assets.catimation.com/image-history/2026/12/10/role-a.png',
+        },
+        {
+          name: 'role-b.png',
+          src: 'D:\\refs\\role-b.png',
+        },
+      ],
+    })
+    useVideoWorkbenchStore.setState({ cards: [card] } as never)
+
+    render(<WorkbenchCard card={card} index={2} onDragStateChange={() => {}} />)
+
+    const refTile = screen.getByTestId('vw-stack-item-image-0')
+    expect(refTile.getAttribute('draggable')).toBe('true')
+
+    const dt = makeDataTransfer()
+    fireEvent.dragStart(refTile, { dataTransfer: dt })
+
+    expect(dt.effectAllowed).toBe('copyMove')
+    const payload = parseWorkbenchMaterialDrop(dt)
+    expect(payload).toMatchObject({
+      cardId: 'card-1',
+      cardNumber: 3,
+      projectId: 'proj-1',
+      projectName: '雨夜走廊',
+      boardId: 'board-1',
+      boardName: '分段 1',
+      kind: 'image',
+      slotLabel: '参考图',
+      index1: 1,
+      totalCount: 2,
+      name: 'role-a.png',
+      localPath: 'D:\\refs\\role-a.png',
+      uploadedUrl: 'https://assets.catimation.com/image-history/2026/12/10/role-a.png',
+      cardPromptHead: '雨夜走廊',
+    })
+  })
+
+  it('still allows dragging reference image out to Codex (effectAllowed=copy) while card is running', () => {
+    const card = makeCard({
+      status: 'running',
+      referenceImages: [{ name: 'busy-ref.png', src: 'D:\\refs\\busy-ref.png' }],
+    })
+    useVideoWorkbenchStore.setState({ cards: [card] } as never)
+
+    render(<WorkbenchCard card={card} index={0} onDragStateChange={() => {}} />)
+
+    const refTile = screen.getByTestId('vw-stack-item-image-0')
+    expect(refTile.getAttribute('draggable')).toBe('true')
+
+    const dt = makeDataTransfer()
+    fireEvent.dragStart(refTile, { dataTransfer: dt })
+
+    expect(dt.effectAllowed).toBe('copy')
+    // 运行中不允许卡内换位，所以不写换位 MIME
+    expect(dt.getData('application/x-vw-material-image')).toBe('')
+    expect(parseWorkbenchMaterialDrop(dt)).toMatchObject({
+      cardId: 'card-1',
+      name: 'busy-ref.png',
+      localPath: 'D:\\refs\\busy-ref.png',
     })
   })
 

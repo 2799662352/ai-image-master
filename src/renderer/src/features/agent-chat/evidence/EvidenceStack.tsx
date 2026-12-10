@@ -3,7 +3,9 @@ import type { KeyboardEvent } from 'react'
 import type { AgentReference } from '../../../../../types/agent-reference'
 import type { AttachmentRef, TimelineItem } from '../../../../../types/agent-timeline'
 import { classifyMediaKind } from '../../../components/shared/media/MediaThumbnail'
+import { buildChatMediaDragItem } from '../../file-explorer/dragHelpers'
 import { toRenderableUri } from '../../file-explorer/uri'
+import { stripCosThumb } from '../../../utils/cosThumb'
 import { MediaThumbWithPoster } from '../MediaThumbWithPoster'
 import { useFileExplorerStore } from '../../file-explorer/store'
 import { referencesFromTimelineItem } from '../references/referenceUtils'
@@ -150,10 +152,18 @@ export function EvidenceStack({ items }: EvidenceStackProps) {
                       <MediaThumbWithPoster
                         key={ref.id}
                         src={toRenderableUri(ref.thumbnailUri ?? ref.uri)}
+                        fallbackSrcs={ref.fallbackUris?.map(toRenderableUri)}
                         videoUri={ref.uri}
                         thumbnailUri={ref.thumbnailUri}
                         kind={kind}
                         name={ref.name}
+                        dragMedia={buildChatMediaDragItem({
+                          uri: stripCosThumb(ref.uri),
+                          fallbackUris: ref.fallbackUris,
+                          kind,
+                          name: ref.name,
+                          mime: ref.mime,
+                        })}
                         onClick={() => handleMediaClick(item, ref)}
                         className="h-14 w-14"
                       />

@@ -68,6 +68,13 @@ function ImagePreviewBody({ material: raw }: { material: VideoWorkbenchMaterial 
     <img
       src={resolved}
       alt={material.name}
+      data-original-src={material.uploadedUrl ?? (target || undefined)}
+      data-original-fallbacks={
+        material.uploadedUrl && target && target !== material.uploadedUrl
+          ? JSON.stringify([target])
+          : undefined
+      }
+      data-original-name={material.name}
       className="block max-w-[88vw] max-h-[76vh] object-contain mx-auto"
     />
   )

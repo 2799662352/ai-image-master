@@ -64,7 +64,7 @@ import {
   pasteTargetAcceptsMaterial,
 } from '../../features/video-workbench/externalImageUrl'
 import { KlingMultiShotEditor } from './KlingMultiShotEditor'
-import { MaterialStack } from './MaterialStack'
+import { MaterialStack, type MaterialStackDragContext } from './MaterialStack'
 import { useMaterialThumbSrcs, type MaterialThumbEntry } from './MaterialThumb'
 import { AdvancedVideoEditModal, type AdvancedEditFrame } from './AdvancedVideoEditModal'
 import { PortraitPickerModal } from './PortraitPickerModal'
@@ -421,6 +421,10 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
     const bid = card.boardId ?? s.activeBoardId
     return s.boards.find((b) => b.id === bid)?.name
   })
+  const projectId = useVideoWorkbenchStore((s) => {
+    const bid = card.boardId ?? s.activeBoardId
+    return s.boards.find((b) => b.id === bid)?.projectId ?? s.activeProjectId
+  })
   const projectName = useVideoWorkbenchStore((s) => {
     const bid = card.boardId ?? s.activeBoardId
     const pid = s.boards.find((b) => b.id === bid)?.projectId ?? s.activeProjectId
@@ -512,11 +516,38 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
       }
       return
     }
-    const files = [...(e.dataTransfer.files ?? [])]
-    if (files.length > 0) {
+    // Codex 聊天气泡拖过来的媒体优先于 dataTransfer.files:
+    // 在真实 Chromium 里拖拽带图片的元素时，浏览器往往会往 dataTransfer.files 塞入
+    // 一份当前渲染的 512px 缩略图合成 File；若先检查 files 就会吃进缩略图而丢掉原图。
+    const chatMedia = parseChatMediaDrop(e.dataTransfer)
+    if (chatMedia) {
       if (busy) return
       e.preventDefault()
-      void addFiles(files)
+      if (chatMedia.kind === 'image') {
+        const cleanUri = stripCosThumb(chatMedia.uri)
+        if (/^https?:\/\//i.test(cleanUri)) {
+          addExternalImage({ name: chatMedia.name, src: cleanUri })
+        } else if (chatMedia.localPath) {
+          const grouped = materialsFromPaths([chatMedia.localPath])
+          if (grouped.image.length > 0) {
+            addPathMaterials([chatMedia.localPath])
+          } else {
+            // 某些内容寻址或无标准扩展名的本地原图文件也应直接作为参考图收下
+            addExternalImage({ name: chatMedia.name, src: chatMedia.localPath })
+          }
+        } else if (/^data:image\//i.test(chatMedia.uri)) {
+          addExternalImage({ name: chatMedia.name, src: chatMedia.uri })
+        }
+      } else if (chatMedia.localPath) {
+        addPathMaterials([chatMedia.localPath])
+      } else if (/^https?:\/\//i.test(chatMedia.uri)) {
+        const field = KIND_TO_FIELD[chatMedia.kind]
+        const current = useVideoWorkbenchStore.getState().cards.find((c) => c.id === card.id)
+        const remaining = modeLimit(card.mode, chatMedia.kind, card.model) - (current?.[field].length ?? 0)
+        if (remaining > 0) {
+          addMaterials(card.id, field, [{ name: chatMedia.name, src: chatMedia.uri }])
+        }
+      }
       return
     }
     // 文件栏(FileExplorerPanel)拖过来的:只有路径,没有 File。它与工作台同屏
@@ -529,21 +560,11 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
       addPathMaterials(droppedPaths)
       return
     }
-    // Codex 聊天气泡拖过来的媒体:携带的是原图地址 / 本地原图路径,而非 512px 缩略图。
-    const chatMedia = parseChatMediaDrop(e.dataTransfer)
-    if (chatMedia) {
+    const files = [...(e.dataTransfer.files ?? [])]
+    if (files.length > 0) {
       if (busy) return
       e.preventDefault()
-      if (chatMedia.kind === 'image') {
-        const cleanUri = stripCosThumb(chatMedia.uri)
-        if (/^https?:\/\//i.test(cleanUri)) {
-          addExternalImage({ name: chatMedia.name, src: cleanUri })
-        } else if (chatMedia.localPath) {
-          addPathMaterials([chatMedia.localPath])
-        }
-      } else if (chatMedia.localPath) {
-        addPathMaterials([chatMedia.localPath])
-      }
+      void addFiles(files)
       return
     }
     // 从浏览器直接拖一张图过来:没有 File,只有一条地址(text/uri-list)。
@@ -1096,6 +1117,16 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               onRemove={handleRemoveMaterial}
               onReorder={handleReorderMaterial}
               thumbSrcs={thumbSrcs}
+              dragContext={{
+                cardId: card.id,
+                cardNumber: index + 1,
+                projectId,
+                projectName,
+                boardId: card.boardId,
+                boardName,
+                cardStatus: card.status,
+                cardPrompt: card.prompt,
+              }}
             />
             <div className="flex items-center gap-3">
               <p className="text-white/25 text-[10px] flex-1">
@@ -1697,6 +1728,7 @@ function MaterialStackRow({
   onRemove,
   onReorder,
   thumbSrcs,
+  dragContext,
 }: {
   card: VideoWorkbenchCard
   busy: boolean
@@ -1705,6 +1737,7 @@ function MaterialStackRow({
   onReorder: (kind: MediaTokenKind, fromIndex: number, toIndex: number) => void
   /** 卡片层已解析的缩略图地址,顺序为 图片→视频→音频(见 thumbEntries)。 */
   thumbSrcs: Array<string | undefined>
+  dragContext: MaterialStackDragContext
 }) {
   // MaterialStack 的 onAdd 直接复用整卡 addFiles(自动按 MIME 分流),
   // 这样点「+」和拖放走同一条入库路径。素材上限跟随生成模式。
@@ -1731,6 +1764,7 @@ function MaterialStackRow({
           thumbSrcs={imageThumbs}
           limit={imageLimit}
           disabled={busy}
+          dragContext={dragContext}
           onAdd={onAdd}
           onRemove={(i) => onRemove('image', i)}
           onReorder={(f, t) => onReorder('image', f, t)}
@@ -1745,6 +1779,7 @@ function MaterialStackRow({
           thumbSrcs={videoThumbs}
           limit={videoLimit}
           disabled={busy}
+          dragContext={dragContext}
           onAdd={onAdd}
           onRemove={(i) => onRemove('video', i)}
           onReorder={(f, t) => onReorder('video', f, t)}
@@ -1759,6 +1794,7 @@ function MaterialStackRow({
           thumbSrcs={audioThumbs}
           limit={audioLimit}
           disabled={busy}
+          dragContext={dragContext}
           onAdd={onAdd}
           onRemove={(i) => onRemove('audio', i)}
           onReorder={(f, t) => onReorder('audio', f, t)}

@@ -13,10 +13,12 @@ import {
   dragCarriesChatMedia,
   dragCarriesDroppablePayload,
   dragCarriesWorkbenchCards,
+  dragCarriesWorkbenchMaterial,
   parseChatMediaDrop,
   parseFileDrop,
   parseQuoteDrop,
   parseWorkbenchCardDrop,
+  parseWorkbenchMaterialDrop,
 } from '../file-explorer/dragHelpers'
 import { externalImageUrlFromText } from '../video-workbench/externalImageUrl'
 import { isImageHref } from '../file-explorer/revealInExplorer'
@@ -27,6 +29,10 @@ import {
   workbenchCardDocName,
   workbenchCardsDocName,
 } from './workbenchCardDoc'
+import {
+  buildWorkbenchMaterialDoc,
+  workbenchMaterialDocName,
+} from './workbenchMaterialDoc'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileNode } from '../file-explorer/types'
 import { rankFuzzyTargets, scoreFuzzyMatch } from './paletteFuzzy'
@@ -525,6 +531,17 @@ export function MentionInput() {
   const openPreview = useAgentChatStore((state) => state.openPreview)
   // 待发送区的图片缩略图:一份 blob:/local-file uri 同时喂 tile 与灯箱序列(点 tile 看大图,‹ › 可翻)。
   const imageAttachments = useMemo(() => attachments.filter(isImageAttachment), [attachments])
+  // 未对应任何 pendingReference 的非图附件(如工作台卡片/参考素材索引 .md、外部拖入的普通文件),
+  // 同样在待发送区显示为可移除的 chip,避免用户拖进来后看不见 .md 索引。
+  const standaloneFileAttachments = useMemo(
+    () =>
+      attachments.filter(
+        (attachment) =>
+          !isImageAttachment(attachment)
+          && !pendingReferences.some((reference) => referenceMatchesAttachment(reference, attachment)),
+      ),
+    [attachments, pendingReferences],
+  )
   const previewUris = useAttachmentPreviewUris(attachments)
   const openStagedImagePreview = (index: number): void => {
     const refs = imageAttachments.map((att, i) => ({
@@ -1157,6 +1174,138 @@ export function MentionInput() {
       return
     }
 
+    // 视频工作台单条参考素材(参考图 / 首尾帧 / 视频素材 / 音频素材):
+    // 同步附带「索引 .md + 原始素材」—— 索引 .md 先挂，告诉 AI 这张素材来自哪部项目、
+    // 哪个分段、哪张卡片(#NN / cardId)、哪个槽位与第几个序号(【@图片N】)；
+    // 再挂原始素材本身：优先工作区内本地路径 → 永久 https 原图 URL(零 base64) →
+    // 工作区外本地原图路径(同外部 OS 拖入，不挂越界 reference) → 内联 data:image 解码。
+    const droppedMaterial = parseWorkbenchMaterialDrop(event.dataTransfer)
+    if (droppedMaterial) {
+      const skipped: string[] = []
+      const docName = workbenchMaterialDocName(droppedMaterial)
+      const docReason = attachWorkbenchCardDoc(docName, buildWorkbenchMaterialDoc(droppedMaterial))
+      if (docReason) skipped.push(`${docName}(${docReason})`)
+
+      const inferMime = (kind: 'image' | 'video' | 'audio', fileName: string): string => {
+        const ext = fileName.split(/[?#]/)[0].split('.').pop()?.toLowerCase() ?? ''
+        const map: Record<string, string> = {
+          png: 'image/png',
+          jpg: 'image/jpeg',
+          jpeg: 'image/jpeg',
+          webp: 'image/webp',
+          gif: 'image/gif',
+          avif: 'image/avif',
+          bmp: 'image/bmp',
+          mp4: 'video/mp4',
+          mov: 'video/quicktime',
+          webm: 'video/webm',
+          mkv: 'video/x-matroska',
+          mp3: 'audio/mpeg',
+          wav: 'audio/wav',
+          m4a: 'audio/mp4',
+          ogg: 'audio/ogg',
+          flac: 'audio/flac',
+        }
+        if (map[ext]) return map[ext]
+        return kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : 'audio/mpeg'
+      }
+
+      const pickDurableHttpsUrl = (): string | null => {
+        for (const raw of [
+          droppedMaterial.uploadedUrl,
+          droppedMaterial.resolvedSourceUrl,
+          droppedMaterial.src,
+          droppedMaterial.previewUrl,
+        ]) {
+          if (typeof raw === 'string' && /^https:\/\//i.test(raw.trim())) {
+            return stripCosThumb(raw.trim())
+          }
+        }
+        return null
+      }
+
+      let mediaAttached = false
+      let localFailure: string | null = null
+      if (droppedMaterial.localPath) {
+        const reason = await attachFileByPath(droppedMaterial.localPath, droppedMaterial.name)
+        if (!reason) mediaAttached = true
+        else localFailure = reason
+      }
+
+      const durableUrl = pickDurableHttpsUrl()
+      if (!mediaAttached && durableUrl && droppedMaterial.kind !== 'video') {
+        addPendingReference({
+          id: `url:${durableUrl}`,
+          type: droppedMaterial.kind,
+          label: droppedMaterial.name || droppedMaterial.kind,
+          source: { kind: 'url', url: durableUrl },
+          status: 'ready',
+          openBehavior: droppedMaterial.kind,
+          preview: { mime: inferMime(droppedMaterial.kind, droppedMaterial.name) },
+        })
+        mediaAttached = true
+      }
+
+      if (!mediaAttached && droppedMaterial.localPath) {
+        const currentCount = useAgentChatStore.getState().attachments.length
+        if (currentCount >= MAX_ATTACHMENTS) {
+          skipped.push(`${droppedMaterial.name}(已达 ${MAX_ATTACHMENTS} 个上限)`)
+        } else {
+          // 工作区外的本地原图/视频/音频：只挂 attachment.path（由主进程 AttachmentService 流式
+          // 摄入 uploads），绝不 push 越界 pendingReference，避免发送时撞 allowedRoots。
+          addAttachment({
+            name: droppedMaterial.name,
+            mime: inferMime(droppedMaterial.kind, droppedMaterial.name),
+            size: 0,
+            path: droppedMaterial.localPath,
+          })
+          mediaAttached = true
+        }
+      }
+
+      if (!mediaAttached && durableUrl && droppedMaterial.kind === 'video') {
+        // 视频 URL 走不了 pendingReference（mapReferencesToInputItems 会忽略），同卡片兜底写进输入框。
+        appendInput(durableUrl)
+        mediaAttached = true
+      }
+
+      if (!mediaAttached && droppedMaterial.kind === 'image' && /^data:image\//i.test(droppedMaterial.src)) {
+        const match = /^data:(image\/[a-z0-9.+-]+)(?:;[a-z0-9=._-]+)*;base64,([\s\S]+)$/i.exec(droppedMaterial.src)
+        if (match) {
+          try {
+            const binary = atob(match[2])
+            const bytes = new Uint8Array(binary.length)
+            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+            const current = useAgentChatStore.getState().attachments
+            const totalBytes = current.reduce((sum, a) => sum + a.size, 0)
+            if (current.length >= MAX_ATTACHMENTS) {
+              skipped.push(`${droppedMaterial.name}(已达 ${MAX_ATTACHMENTS} 个上限)`)
+            } else if (bytes.byteLength > MAX_BUFFER_ATTACHMENT_BYTES) {
+              skipped.push(`${droppedMaterial.name}(超过单文件 100MB)`)
+            } else if (totalBytes + bytes.byteLength > MAX_TOTAL_ATTACHMENT_BYTES) {
+              skipped.push(`${droppedMaterial.name}(超过总量 4GB)`)
+            } else {
+              addAttachment({
+                name: droppedMaterial.name,
+                mime: match[1].toLowerCase(),
+                size: bytes.byteLength,
+                buffer: bytes.buffer,
+              })
+              mediaAttached = true
+            }
+          } catch {
+            skipped.push(`${droppedMaterial.name}(内联图片解码失败)`)
+          }
+        }
+      }
+
+      if (!mediaAttached && localFailure && skipped.length === 0) {
+        skipped.push(`${droppedMaterial.name}(${localFailure})`)
+      }
+      setError(skipped.length > 0 ? `已跳过 ${skipped.length} 个:${skipped.join('、')}` : undefined)
+      return
+    }
+
     // 聊天气泡拖进来的图片 / 视频 / 音频(生成图、附件卡、正文内嵌图):
     // 优先挂本地原图(能出 56px 缩略图 tile + localImage 协议项);若无本地副本或不在
     // allowedRoots,回落为 https 原图 URL 引用(主进程 mapReferencesToInputItems 直接
@@ -1423,6 +1572,7 @@ export function MentionInput() {
         if (
           !dragCarriesDroppablePayload(event.dataTransfer) &&
           !dragCarriesWorkbenchCards(event.dataTransfer) &&
+          !dragCarriesWorkbenchMaterial(event.dataTransfer) &&
           !dragCarriesChatMedia(event.dataTransfer) &&
           !event.dataTransfer.types.includes('text/uri-list')
         ) {
@@ -1445,7 +1595,7 @@ export function MentionInput() {
         runSubmit()
       }}
     >
-      {attachments.some(isImageAttachment) || pendingReferences.length > 0 ? (
+      {attachments.some(isImageAttachment) || standaloneFileAttachments.length > 0 || pendingReferences.length > 0 ? (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {/* Staged IMAGES are 56px thumbnail tiles (design D2/D5) — buffer-backed ones
               (paste / 草图 / 遮罩) included, which the reference-chip-only strip used to
@@ -1470,6 +1620,15 @@ export function MentionInput() {
               />
             )
           })}
+          {standaloneFileAttachments.map((attachment, index) => (
+            <ComposerAttachmentTile
+              key={`file:${attachmentKey(attachment, index)}`}
+              attachment={attachment}
+              thumbnail={false}
+              onOpen={() => {}}
+              onRemove={() => removeAttachment(attachment)}
+            />
+          ))}
           {pendingReferences
             // Image references already shown as a tile above are not repeated as a chip;
             // non-image files / videos / urls keep the labelled reference chip as before.
