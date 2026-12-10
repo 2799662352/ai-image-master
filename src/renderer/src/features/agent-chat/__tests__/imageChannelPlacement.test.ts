@@ -104,6 +104,7 @@ describe('摆放表守卫', () => {
       'custom-model-og-v2.5-f',
       'custom-model-og-v2.5-s',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'wan2.7-image-pro',
     ])
   })

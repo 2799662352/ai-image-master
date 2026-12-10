@@ -73,6 +73,9 @@ const ADD_LIST = new Set([
   // 短剧剧本可视化改写叶子(screenwriter 之后、拆镜头之前)。纯知识型,不依赖 app 工具,
   // 引的三个下游(research-grounded / kinematic-reverse / character-acting)都已策展。
   'script-visual-optimizer',
+  // Nano Banana 3(gemini-nano-banana-3)纯提示词与 5 大高阶模式工艺叶子(1K–8K、透明底、
+  // UPSCALE 放大、多层拆解、分层 SVG、蒙版编辑),不依赖 app 工具,可独立上架 Skill 商城。
+  'nano-banana-3-pe',
 ])
 
 async function listDirs(dir) {

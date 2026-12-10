@@ -92,7 +92,8 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   'custom-model-og-v2.5-f': featured(4, GPT_SERIES, '速度优先，文生图主力，一次 1–4 张'),
   'custom-model-og-v2.5-s': featured(5, GPT_SERIES, '画质 / 改图精度优先，一次 1–4 张'),
   'gemini-nano-banana-2.1': featured(6, GEMINI_SERIES, '图中文字、多轮改图一致性更好'),
-  'wan2.7-image-pro': featured(7, ALIBABA_SERIES, '阿里万相，超清 / 组图'),
+  'gemini-nano-banana-3': featured(7, GEMINI_SERIES, 'Nano Banana 3，1K–8K、透明底、放大、分层拆解、分层 SVG 与蒙版编辑'),
+  'wan2.7-image-pro': featured(8, ALIBABA_SERIES, '阿里万相，超清 / 组图'),
 
   // 2.6 官转:Sunburst 是常用里默认渠道(腾讯 2.6 Sunburst)的官转同款,进备用;Flare 的腾讯同款
   // (og-v2.6-f)不在常用里,没有可指的 backupOf,只在「按系列」里。
@@ -110,7 +111,6 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   'gpt-image-2': more(GPT_SERIES, '上一代官转，已被 2.5 同价取代'),
   'gpt-image-2-vip': more(GPT_SERIES, '官逆稳定，仅点名 VIP 时用'),
   'gemini-3.1-flash-image': more(GEMINI_SERIES, 'Nano Banana 2，快，多比例 4K'),
-  'gemini-nano-banana-3': more(GEMINI_SERIES, 'Nano Banana 3，1K–8K、透明底、放大、分层拆解、分层 SVG 与蒙版编辑'),
   // 5.5 先放「更多」:新渠道不自己挤进常用(见文件头);不写 priceHint —— 分档计费(1K ¥0.13 / 2K ¥0.23)
   // 生产服还没确认上线,「只给确认过口径的渠道填」。
   'doubao-seedream-5-5-261028': more(DOUBAO_SERIES, '火山豆包 Seedream 5.5，1K/2K 单图，支持参考图'),

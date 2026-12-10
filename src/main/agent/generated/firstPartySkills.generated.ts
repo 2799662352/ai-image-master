@@ -282,7 +282,7 @@ catimation-brainstorm 用 \`ask_user\` 弹一张选项卡定向,别自己猜。
 
 The \`model\` param is an **optional override**. By default (omit it) generation runs
 on the channel the **user picked in the chat composer** (Flare / Sunburst / All 2.5 /
-VIP / Image2 / 腾讯 / Nano2 / Nano2.1 / 万相 / 千问 / 悠船 / NovelAI / Seedream; default 腾讯 2.6-s) — 各渠道共用
+VIP / Image2 / 腾讯 / Nano2 / Nano2.1 / Nano3 / 万相 / 千问 / 悠船 / NovelAI / Seedream; default 腾讯 2.6-s) — 各渠道共用
 ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary requests. Set it only with a concrete reason:
 
 - **\`gpt-image-2.5-flare\`** — flare / 速度优先 / 2.5 文生图 / 透明底. ~20s,同价取代 gpt-image-2; quality 默认 high,另有 xhigh/max; 支持 \`transparentBackground\`(2.5 家族独有,含下面腾讯两条).

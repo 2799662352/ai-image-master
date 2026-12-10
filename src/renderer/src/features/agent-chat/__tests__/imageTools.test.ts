@@ -122,6 +122,7 @@ describe('resolveEraseModel', () => {
       'custom-model-og-v2.5-f',
       'custom-model-og-v2.6-s',
       'custom-model-og-v2.6-f',
+      'gemini-nano-banana-3',
     ]) {
       expect(resolveEraseModel(id)).toBe(id)
     }
@@ -224,6 +225,21 @@ describe('buildImageFeedbackInstruction', () => {
     expect(text).not.toContain('2.5 渠道')
     expect(text).not.toMatch(/贵/)
     expect(text).toMatch(/一次做对/)
+    expect(text).toMatch(/别换成别的渠道/)
+  })
+
+  it('names gemini-nano-banana-3 when eraseModel is Nano Banana 3 without calling it a 2.5 line', () => {
+    const text = buildImageFeedbackInstruction({
+      imageName: 'a.png',
+      comments: [],
+      strokes: strokes(['erase']),
+      maskName: 'a.mask.png',
+      eraseModel: 'gemini-nano-banana-3',
+    })
+    expect(text).toContain('model=gemini-nano-banana-3')
+    expect(text).not.toContain('gpt-image-2.5-sunburst')
+    expect(text).not.toContain('2.5 渠道')
+    expect(text).toMatch(/Nano Banana 3/)
     expect(text).toMatch(/别换成别的渠道/)
   })
 

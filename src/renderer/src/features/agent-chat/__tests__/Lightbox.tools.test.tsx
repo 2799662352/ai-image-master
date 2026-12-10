@@ -168,6 +168,7 @@ describe('Lightbox — image tools (D4)', () => {
     }
 
     expect(await eraseOnce('custom-model-og-v2.5-s')).toContain('model=custom-model-og-v2.5-s')
+    expect(await eraseOnce('gemini-nano-banana-3')).toContain('model=gemini-nano-banana-3')
     expect(await eraseOnce('custom-imagemodel-gt')).toContain('model=gpt-image-2.5-sunburst')
   })
 

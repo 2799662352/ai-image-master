@@ -166,6 +166,7 @@ export const ERASE_MODELS: ReadonlySet<string> = new Set([
   'custom-model-og-v2.5-f',
   'custom-model-og-v2.6-s',
   'custom-model-og-v2.6-f',
+  'gemini-nano-banana-3',
 ])
 
 export const DEFAULT_ERASE_MODEL = 'gpt-image-2.5-sunburst'
@@ -224,9 +225,11 @@ export function buildImageFeedbackInstruction(input: {
     const modelHint =
       eraseModel === DEFAULT_ERASE_MODEL
         ? '画质优先;赶时间可用 gpt-image-2.5-flare'
-        : /^(custom-model-og-v2\.6-|gpt-image-2\.6-)/.test(eraseModel)
-          ? '用户当前选中的 2.6 渠道,同样支持 mask;一次做对、别无谓重试;别换成别的渠道'
-          : '用户当前选中的 2.5 渠道,同样支持 mask;别换成别的渠道'
+        : eraseModel === 'gemini-nano-banana-3'
+          ? '用户当前选中的 Nano Banana 3 渠道,支持原生蒙版编辑(自动将 alpha 遮罩转为黑白二值遮罩);别换成别的渠道'
+          : /^(custom-model-og-v2\.6-|gpt-image-2\.6-)/.test(eraseModel)
+            ? '用户当前选中的 2.6 渠道,同样支持 mask;一次做对、别无谓重试;别换成别的渠道'
+            : '用户当前选中的 2.5 渠道,同样支持 mask;别换成别的渠道'
     lines.push(
       `擦除(局部重绘):附件 ${input.maskName} 是 alpha 遮罩(透明区域 = 要重绘,尺寸与原图一致)。` +
         `请调用 generate_image:referenceImages=[原图 ${input.imageName}],maskImage=${input.maskName},` +

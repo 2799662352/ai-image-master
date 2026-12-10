@@ -9,6 +9,7 @@
 | catimation-image | **首选出图器** | 任何"生成图片 / 出图 / 画一张"的需求 —— 用应用内 `generate_image` / `generate_images`,**优先于内置 imagegen**(后者在 Windows 不可用且不持久化结果) |
 | catimation-portrait-library | 人像库 / 素材库 | 管理可去重持久化的 图片/视频/音频 资产;"记住这个角色/场景"、复用同一角色保一致性、整理/检索素材时 |
 | catimation-brainstorm | 卡片式头脑风暴 | 需求模糊或高价值(「做个宣传片」)时,用 `ask_user` 可点选卡片**一次一问**帮用户定方向,而不是让他打字 |
+| nano-banana-3-pe | Nano Banana 3 提示词与高阶模式工艺 | 使用 `gemini-nano-banana-3` 写提示词、选 `1K–8K`/14 比例或规划透明底 / UPSCALE 放大 / 多层拆解 / 分层 SVG / 蒙版编辑时按需加载 |
 
 ## 跨插件协作关系(背景知识,不构成强制加载)
 
