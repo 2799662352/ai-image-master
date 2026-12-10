@@ -1,6 +1,11 @@
 import { useRef, useState, type DragEvent } from 'react'
 import type { BatchRefImage } from '../../stores/useBatchStore'
 import { compressImage } from '../../utils/image-compress'
+import {
+  extractDroppedImageTarget,
+  fetchRemoteImageAsFile,
+  localImagePathsToFiles,
+} from '../../utils/droppedImageFiles'
 import { useToastStore } from '../../stores/useToastStore'
 
 interface PendingItem {
@@ -163,7 +168,37 @@ export default function PunkRefDrop({
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragOver(false)
-    if (e.dataTransfer.files.length > 0) handleFiles(e.dataTransfer.files)
+    const target = extractDroppedImageTarget(e.dataTransfer)
+    if (!target) return
+    if (target.kind === 'files') {
+      void handleFiles(target.files)
+      return
+    }
+    if (target.kind === 'localPaths') {
+      void localImagePathsToFiles(target.paths).then((files) => {
+        if (files.length > 0) void handleFiles(files)
+      })
+      return
+    }
+    if (target.kind === 'chatMedia') {
+      void (async () => {
+        if (target.localPath) {
+          const files = await localImagePathsToFiles([target.localPath])
+          if (files.length > 0) {
+            await handleFiles(files)
+            return
+          }
+        }
+        if (target.url) {
+          const fetched = await fetchRemoteImageAsFile(target.url, target.name)
+          if (fetched) await handleFiles([fetched])
+        }
+      })()
+      return
+    }
+    void fetchRemoteImageAsFile(target.url).then((fetched) => {
+      if (fetched) void handleFiles([fetched])
+    })
   }
 
   return (

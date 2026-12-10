@@ -2,7 +2,8 @@ import type { ArtifactItem, AttachmentRef } from '../../../../../types/agent-tim
 import type { AgentReference } from '../../../../../types/agent-reference'
 import { classifyMediaKind } from '../../../components/shared/media/MediaThumbnail'
 import { toRenderableUri } from '../../file-explorer/uri'
-import { appendCosThumb, persistedCosThumbUrl } from '../../../utils/cosThumb'
+import { buildChatMediaDragItem } from '../../file-explorer/dragHelpers'
+import { appendCosThumb, persistedCosThumbUrl, stripCosThumb } from '../../../utils/cosThumb'
 import { MediaThumbWithPoster } from '../MediaThumbWithPoster'
 import { useFileExplorerStore } from '../../file-explorer/store'
 import { FileIcon, OpenInPanelIcon } from '../icons'
@@ -250,6 +251,13 @@ export function ArtifactCard({ item }: { item: ArtifactItem }) {
               kind={kind}
               name={ref.name}
               onClick={() => handleClick(ref)}
+              dragMedia={buildChatMediaDragItem({
+                uri: stripCosThumb(ref.uri),
+                fallbackUris: ref.fallbackUris,
+                kind,
+                name: ref.name,
+                mime: ref.mime,
+              })}
               className="h-20 w-20 border-cyan-400/25 hover:border-cyan-300/50"
             />
           )

@@ -2,6 +2,11 @@ import { useRef, useState, type DragEvent } from 'react'
 import { Image as ImageIcon, Minus, Plus } from 'lucide-react'
 import type { BatchRefImage } from '../../stores/useBatchStore'
 import { uploadRefImageOriginalFirst, type RefUploadStage } from '../../utils/refImageUpload'
+import {
+  extractDroppedImageTarget,
+  fetchRemoteImageAsFile,
+  localImagePathsToFiles,
+} from '../../utils/droppedImageFiles'
 import { useToastStore } from '../../stores/useToastStore'
 
 interface PendingItem {
@@ -210,7 +215,58 @@ export default function BatchRefDrop({
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setDragOver(false)
-    if (e.dataTransfer.files.length > 0) handleFiles(e.dataTransfer.files)
+    const target = extractDroppedImageTarget(e.dataTransfer)
+    if (!target) return
+    if (target.kind === 'files') {
+      void handleFiles(target.files)
+      return
+    }
+    if (target.kind === 'localPaths') {
+      void localImagePathsToFiles(target.paths).then((files) => {
+        if (files.length > 0) void handleFiles(files)
+      })
+      return
+    }
+    if (target.kind === 'chatMedia') {
+      if (preferBase64) {
+        void (async () => {
+          if (target.localPath) {
+            const files = await localImagePathsToFiles([target.localPath])
+            if (files.length > 0) {
+              await handleFiles(files)
+              return
+            }
+          }
+          if (target.url) {
+            const fetched = await fetchRemoteImageAsFile(target.url, target.name)
+            if (fetched) {
+              await handleFiles([fetched])
+              return
+            }
+            await addUrls(target.url)
+          }
+        })()
+        return
+      }
+      // URL 模型(默认):优先直接挂原图 URL,免重复上传与 base64;仅无远程 URL 时读本地原图。
+      if (target.url) {
+        void addUrls(target.url)
+      } else if (target.localPath) {
+        void localImagePathsToFiles([target.localPath]).then((files) => {
+          if (files.length > 0) void handleFiles(files)
+        })
+      }
+      return
+    }
+    // target.kind === 'url'(从浏览器等处拖来的外链原图)
+    if (preferBase64) {
+      void fetchRemoteImageAsFile(target.url).then((fetched) => {
+        if (fetched) void handleFiles([fetched])
+        else void addUrls(target.url)
+      })
+      return
+    }
+    void addUrls(target.url)
   }
 
   /**

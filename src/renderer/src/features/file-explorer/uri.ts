@@ -62,9 +62,15 @@ function normalizeLocalFileUri(uri: string): string {
  *
  * 图片继续用 `toRenderableUri`(`local-file:///C:/…`,盘符冒号原样,见上方注释)。
  */
-export function toStreamableUri(osPath: string): string {
+export function toStreamableUri(osPath: string, downloadName?: string): string {
   if (!osPath) return ''
-  return `local-file://media/?p=${encodeURIComponent(osPath)}`
+  // `#` 是合法文件名字符(如 `#01`),encodeURIComponent 会将其编成 `%23` 不触发 URL fragment;
+  // 只剥除路径分隔符与控制字符,避免拼出多段路径。
+  const cleanName = typeof downloadName === 'string'
+    ? downloadName.replace(/[\\/\r\n\0]+/g, '').trim()
+    : ''
+  const pathSeg = cleanName ? encodeURIComponent(cleanName) : ''
+  return `local-file://media/${pathSeg}?p=${encodeURIComponent(osPath)}`
 }
 
 export function toRenderableUri(uri: string): string {

@@ -8,7 +8,13 @@ import {
   parseWorkbenchCardDrop,
   dragCarriesDroppablePayload,
   dragCarriesWorkbenchCards,
+  buildChatMediaDragItem,
+  serializeChatMediaDrag,
+  parseChatMediaDrop,
+  dragCarriesChatMedia,
 } from '../dragHelpers'
+import { toStreamableUri } from '../uri'
+import { stripCosThumb } from '../../../utils/cosThumb'
 
 const WORKBENCH_CARD_MIME = 'application/x-catimation-workbench-cards'
 
@@ -160,5 +166,45 @@ describe('谁该为哪种载荷亮起来', () => {
     const quote = makeDataTransfer()
     serializeQuoteDrag(quote, '```ts\nx\n```')
     expect(dragCarriesDroppablePayload(quote)).toBe(true)
+  })
+})
+
+describe('聊天栏原图媒体拖拽载荷 + COS 缩略图剥离 + 流式下载文件名', () => {
+  it('往返完整保留原图 URI 与本地副本路径,并覆写 text/uri-list 为原图', () => {
+    const dt = makeDataTransfer()
+    const item = buildChatMediaDragItem({
+      uri: 'https://assets.catimation.com/image-history/2026/12/09/orig.png',
+      fallbackUris: ['file:///D:/work/orig.png'],
+      kind: 'image',
+      name: 'orig.png',
+      mime: 'image/png',
+    })
+    serializeChatMediaDrag(dt, item)
+
+    expect(dragCarriesChatMedia(dt)).toBe(true)
+    // 不混进通用文件树载荷,避免拖过文件树触发 fs.move
+    expect(dragCarriesDroppablePayload(dt)).toBe(false)
+    expect(parseChatMediaDrop(dt)).toEqual(item)
+    expect(dt.getData('text/uri-list')).toBe(item.uri)
+    expect(dt.getData('text/plain')).toBe(item.uri)
+  })
+
+  it('stripCosThumb 只剥离腾讯 COS 的 imageMogr2 查询串,不动预签名与其它域名', () => {
+    const cos = 'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/cn/2026/12/09/a.png'
+    expect(stripCosThumb(`${cos}?imageMogr2/thumbnail/512x512%3E/format/webp/quality/85/ignore-error/1`)).toBe(cos)
+    const signed = `${cos}?q-sign-algorithm=sha1&q-signature=abc`
+    expect(stripCosThumb(signed)).toBe(signed)
+    const other = 'https://example.com/a.png?imageMogr2/thumbnail/512x512'
+    expect(stripCosThumb(other)).toBe(other)
+  })
+
+  it('toStreamableUri 缺省保持旧形态,传入 downloadName 时写入路径段并清洗非法字符', () => {
+    expect(toStreamableUri('D:\\v\\a.mp4')).toBe('local-file://media/?p=D%3A%5Cv%5Ca.mp4')
+    expect(toStreamableUri('D:\\v\\a.mp4', '雨夜_分段 1_#01.mp4')).toBe(
+      `local-file://media/${encodeURIComponent('雨夜_分段 1_#01.mp4')}?p=D%3A%5Cv%5Ca.mp4`,
+    )
+    expect(toStreamableUri('D:\\v\\a.mp4', 'a/b\\c\nd.mp4')).toBe(
+      `local-file://media/${encodeURIComponent('abcd.mp4')}?p=D%3A%5Cv%5Ca.mp4`,
+    )
   })
 })

@@ -14,7 +14,7 @@
  *  - 自行决定 `kind`(从 mime / 扩展名推断,见 `classifyMediaKind`)
  *  - 在 `onClick` 里串接 Lightbox / 文件预览 / 下载等具体行为
  */
-import type { KeyboardEvent as ReactKeyboardEvent, Ref } from 'react'
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, Ref } from 'react'
 import { useMemo, useState } from 'react'
 import { buildMediaCandidates, guardThumbCandidates } from './mediaFallback'
 import { useMediaCandidates } from './useMediaCandidates'
@@ -58,6 +58,11 @@ export interface MediaThumbnailProps {
   active?: boolean
   /** 挂到外层容器 div 上,给调用方做可视区观察用。 */
   containerRef?: Ref<HTMLDivElement>
+  /**
+   * 拖拽开始回调:让调用方写入原始媒体地址(而非 512px 缩略图或 `blob:`)。
+   * 传入时容器与内部 `<img>` 自动开启 `draggable`。
+   */
+  onDragStart?: (event: ReactDragEvent<HTMLElement>) => void
 }
 
 const NO_CANDIDATES: readonly string[] = []
@@ -123,6 +128,7 @@ export function MediaThumbnail({
   className,
   active = true,
   containerRef,
+  onDragStart,
 }: MediaThumbnailProps) {
   // 候选链按内容记忆:调用方通常每次 render 都传一个新数组。
   const fallbackKey = (fallbackSrcs ?? []).join('\n')
@@ -181,6 +187,8 @@ export function MediaThumbnail({
         aria-label={name ?? 'video'}
         data-media-kind="video"
         ref={containerRef}
+        draggable={onDragStart ? true : undefined}
+        onDragStart={onDragStart}
         onClick={activate}
         onKeyDown={keyHandler}
         className={containerClass}
@@ -224,6 +232,8 @@ export function MediaThumbnail({
       aria-label={name}
       data-media-kind="image"
       ref={containerRef}
+      draggable={onDragStart ? true : undefined}
+      onDragStart={onDragStart}
       onClick={activate}
       onKeyDown={keyHandler}
       className={containerClass}

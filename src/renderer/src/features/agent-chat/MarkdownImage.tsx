@@ -6,6 +6,8 @@ import { parseFileCitation } from '../../../../shared/fileCitation'
 import type { AttachmentRef } from '../../../../types/agent-timeline'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { toRenderableUri } from '../file-explorer/uri'
+import { buildChatMediaDragItem, serializeChatMediaDrag } from '../file-explorer/dragHelpers'
+import { stripCosThumb } from '../../utils/cosThumb'
 import { ImageHoverActions } from './ImageHoverActions'
 import { useAgentChatStore } from './store'
 
@@ -134,6 +136,18 @@ export function MarkdownImage({ src, alt }: { src?: string; alt?: string }): JSX
             alt={alt ?? name}
             loading="lazy"
             decoding="async"
+            draggable
+            onDragStart={(event) => {
+              serializeChatMediaDrag(
+                event.dataTransfer,
+                buildChatMediaDragItem({
+                  uri: stripCosThumb(uri),
+                  kind: 'image',
+                  name,
+                  mime: mimeFromHref(uri),
+                }),
+              )
+            }}
             onError={() => setErrored(true)}
             className="block h-auto max-h-[70vh] max-w-full rounded object-contain"
           />

@@ -3,6 +3,8 @@ import type { JSX } from 'react'
 import type { MediaThumbnailKind } from '../../../components/shared/media/MediaThumbnail'
 import { MediaThumbWithPoster } from '../MediaThumbWithPoster'
 import { ImageHoverActions } from '../ImageHoverActions'
+import { buildChatMediaDragItem } from '../../file-explorer/dragHelpers'
+import { stripCosThumb } from '../../../utils/cosThumb'
 import { probeImageAlpha } from './alphaProbe'
 
 interface MediaTileProps {
@@ -13,6 +15,8 @@ interface MediaTileProps {
   fallbackSrcs?: ReadonlyArray<string | undefined>
   /** Original media uri — what 下载 saves and what the alpha probe reads. */
   uri: string
+  /** Raw fallback URIs (e.g. local copies) used when dragging original media. */
+  fallbackUris?: readonly string[]
   thumbnailUri?: string
   kind: MediaThumbnailKind
   name: string
@@ -61,6 +65,13 @@ export function MediaTile(props: MediaTileProps): JSX.Element {
         kind={props.kind}
         name={props.name}
         onClick={props.onOpen}
+        dragMedia={buildChatMediaDragItem({
+          uri: stripCosThumb(props.uri),
+          fallbackUris: props.fallbackUris,
+          kind: props.kind,
+          name: props.name,
+          mime: props.mime,
+        })}
         className={alpha ? 'bg-transparent' : undefined}
       />
       {alpha ? (

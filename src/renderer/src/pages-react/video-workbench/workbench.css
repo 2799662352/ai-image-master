@@ -570,7 +570,7 @@
 .vw-mp-trigger.is-gray-test { border-style: dashed; border-color: #71717a; background: rgba(113, 113, 122, 0.14); }
 .vw-mp-trigger.is-gray-test:hover:not(:disabled), .vw-mp-trigger.is-gray-test:focus-visible, .vw-mp-trigger.is-gray-test.is-open { border-color: #fce300; }
 
-.vw-mp { position: fixed; z-index: 90; display: flex; width: 468px; max-width: calc(100vw - 16px); max-height: min(420px, calc(100vh - 16px)); background: #111113; border: 1px solid #3f3f46; box-shadow: 0 0 14px rgba(252, 227, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.5); font-size: 12px; color: #e4e4e7; }
+.vw-mp { position: fixed; z-index: 90; display: flex; width: 468px; max-width: calc(100vw - 16px); height: min(380px, calc(100vh - 16px)); max-height: min(380px, calc(100vh - 16px)); background: #111113; border: 1px solid #3f3f46; box-shadow: 0 0 14px rgba(252, 227, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.5); font-size: 12px; color: #e4e4e7; }
 .vw-mp-rail { flex: none; width: 132px; padding: 4px 0; border-right: 1px solid #27272a; overflow-y: auto; }
 .vw-mp-tab { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 10px; color: #a1a1aa; text-align: left; background: transparent; }
 .vw-mp-tab:hover, .vw-mp-tab:focus-visible { color: #fff; background: #18181b; outline: none; }

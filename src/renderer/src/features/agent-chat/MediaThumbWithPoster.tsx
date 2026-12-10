@@ -17,6 +17,7 @@ import {
 } from '../../components/shared/media/MediaThumbnail'
 import { useNearViewport } from '../../components/shared/media/useNearViewport'
 import { toRenderableUri } from '../file-explorer/uri'
+import { serializeChatMediaDrag, type ChatMediaDragItem } from '../file-explorer/dragHelpers'
 import { isCosUrl } from '../../utils/cosThumb'
 import { getCachedPoster, setCachedPoster } from './videoPosterCache'
 
@@ -97,6 +98,8 @@ export interface MediaThumbWithPosterProps {
   name?: string
   onClick?: () => void
   className?: string
+  /** 拖出时写入的原始媒体载荷(避免 Chromium 把 512px 缩略图 `src` 当原图拖出去)。 */
+  dragMedia?: ChatMediaDragItem
 }
 
 /**
@@ -113,6 +116,7 @@ export function MediaThumbWithPoster({
   name,
   onClick,
   className,
+  dragMedia,
 }: MediaThumbWithPosterProps) {
   // 聊天里图 / 视频缩略图可能有几百个:只有「滚到附近」的才去读盘 / 发请求 / 解码 /
   // 生成视频封面,其余先画空底框(量测与出处见 `useNearViewport`)。
@@ -130,6 +134,13 @@ export function MediaThumbWithPoster({
       className={className}
       active={near}
       containerRef={holderRef}
+      onDragStart={
+        dragMedia
+          ? (event) => {
+              serializeChatMediaDrag(event.dataTransfer, dragMedia)
+            }
+          : undefined
+      }
     />
   )
 }

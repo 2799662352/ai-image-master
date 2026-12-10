@@ -53,6 +53,49 @@ export function parseByteRange(
 }
 
 /**
+ * 构造纯 ASCII 的 RFC 5987 `Content-Disposition: inline` 响应头。
+ *
+ * `inline` 保证 `<video>` 正常播放与 206 拖进度条,同时让 Chromium 原生「下载」
+ * 菜单使用真实文件名(如工作台索引名),不再全部落成 `download.mp4`。
+ */
+export function buildInlineContentDisposition(filename: string): string {
+  const cleaned = filename.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'media'
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 ? cleaned.slice(dot).replace(/[^\x20-\x7e]/g, '') : ''
+  const stem = (dot > 0 ? cleaned.slice(0, dot) : cleaned)
+    .replace(/[^\x20-\x7e]|["\\;]/g, '_')
+    .replace(/^_+|_+$/g, '')
+  const ascii = `${stem || 'media'}${ext}`
+  const rfc5987 = encodeURIComponent(cleaned).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `inline; filename="${ascii}"; filename*=UTF-8''${rfc5987}`
+}
+
+/**
+ * 从 `local-file://media/<可选文件名>?p=<绝对路径>` 取出下载建议名;
+ * 路径段为空或不合法时退回磁盘文件本身的 basename。
+ */
+export function extractMediaDownloadName(url: string, osPath: string): string {
+  try {
+    const parsed = new URL(url)
+    if (parsed.hostname === 'media') {
+      const seg = parsed.pathname.replace(/^\/+/, '')
+      if (seg && !seg.includes('/')) {
+        const decoded = decodeURIComponent(seg)
+        if (decoded && decoded !== '.' && decoded !== '..' && !/[\\/\u0000-\u001f]/.test(decoded)) {
+          return decoded
+        }
+      }
+    }
+  } catch {
+    // 退回文件原名
+  }
+  return path.posix.basename(osPath.replace(/\\/g, '/'))
+}
+
+/**
  * 媒体文件按 Range 分段发。
  *
  * 为什么不能继续用 `net.fetch(pathToFileURL(...))`:它对 `file://` 不返回
@@ -64,7 +107,11 @@ export function parseByteRange(
  * 实现照 Electron 内部的 `makeStreamFromFileInfo`:`createReadStream` 带 start/end,
  * 经 `Readable.toWeb` 变成 WHATWG 流 —— 按需读盘,整份文件不进内存。
  */
-async function serveMedia(osPath: string, rangeHeader: string | null): Promise<Response> {
+async function serveMedia(
+  osPath: string,
+  rangeHeader: string | null,
+  downloadName?: string,
+): Promise<Response> {
   const info = await stat(osPath)
   if (!info.isFile()) return new Response('Not a file', { status: 404 })
   const size = info.size
@@ -89,6 +136,7 @@ async function serveMedia(osPath: string, rangeHeader: string | null): Promise<R
       'Content-Length': String(end - start + 1),
       // 即便本次是整份发,也要声明可分段 —— 播放器据此才敢在拖进度条时发 Range。
       'Accept-Ranges': 'bytes',
+      'Content-Disposition': buildInlineContentDisposition(downloadName || path.basename(osPath)),
       ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
     },
   })
@@ -312,7 +360,8 @@ export function installLocalFileHandler(): void {
       // 媒体走自己的分段实现(见 serveMedia)。只对 `media` 主机生效 —— 图片与聊天
       // 附件那条 net.fetch 一直好用,没有理由跟着一起动。
       if (new URL(request.url).hostname === 'media') {
-        const response = await serveMedia(r.path, request.headers.get('Range'))
+        const downloadName = extractMediaDownloadName(request.url, r.path)
+        const response = await serveMedia(r.path, request.headers.get('Range'), downloadName)
         if (dev) {
           // eslint-disable-next-line no-console
           console.log('[local-file] MEDIA', {

@@ -46,8 +46,25 @@ import {
   modelNameInChannel,
 } from '../../features/video-workbench/modelChannels'
 
-/** 悬停切渠道的延迟:斜着从左栏划向右栏时,路过别的渠道不该把右栏换掉。与出图渠道面板同值。 */
-export const MODEL_PICKER_HOVER_DELAY_MS = 90
+/** 悬停切渠道的基础防抖延迟(ms):鼠标划过左栏时不误切。 */
+export const MODEL_PICKER_HOVER_DELAY_MS = 180
+/** 检测到鼠标正斜向移往右栏时的宽限防抖延迟(ms):去点右侧模型途中擦过邻栏不把右栏换掉。 */
+export const MODEL_PICKER_DIAGONAL_DELAY_MS = 320
+
+/**
+ * 判断指针是否正从左栏斜向移往右侧模型列表:
+ * 只要水平向右分量明显(dx >= 2 且 dx >= |dy| * 0.4),就视为「正在去点右栏」,
+ * 此时路过其它渠道 tab 应防抖推迟切换,避免阿里万相 / apihk 等相邻渠道来回乱切。
+ */
+export function isMovingTowardPanel(
+  prev: { x: number; y: number } | null,
+  next: { x: number; y: number },
+): boolean {
+  if (!prev) return false
+  const dx = next.x - prev.x
+  const dy = Math.abs(next.y - prev.y)
+  return dx >= 2 && dx >= dy * 0.4
+}
 /** 弹层离视口边缘的最小距离 / 离按钮的间距。 */
 const EDGE = 8
 const GAP = 4
@@ -138,6 +155,7 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
   const uid = useId()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const hoverTimerRef = useRef<number | null>(null)
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
   // 打开 / 键盘切渠道之后要把焦点放进右栏哪一行;悬停与点击切渠道不抢焦点。
   const pendingFocusRef = useRef<'first' | 'selected' | null>('selected')
 
@@ -155,7 +173,25 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
   }, [])
   useEffect(() => cancelHover, [cancelHover])
 
+  const scheduleHover = useCallback((id: VideoModelChannel, delayMs: number) => {
+    cancelHover()
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null
+      setActiveId(id)
+    }, delayMs)
+  }, [cancelHover])
+
+  const recordPointer = useCallback((clientX: number, clientY: number): boolean => {
+    if (clientX === 0 && clientY === 0) return false
+    const next = { x: clientX, y: clientY }
+    const toward = isMovingTowardPanel(lastPointerRef.current, next)
+    lastPointerRef.current = next
+    return toward
+  }, [])
+
   // 先按按钮左下角渲染一帧,再量面板尺寸:下方放不下就翻到按钮上方,左右贴边就往回挪。
+  // 面板已固定高度,只在打开/anchor 变化时量一次:绝不随切渠道重算 top,
+  // 否则向上展开时 4 行(阿里万相)↔ 5 行(apihk)会让面板整体上下跳位,把鼠标底下的 tab 换掉造成乒乓乱切。
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
     const el = rootRef.current
@@ -168,8 +204,7 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
     const top = fitsBelow || above < EDGE ? below : above
     const left = Math.max(EDGE, Math.min(a.left, window.innerWidth - p.width - EDGE))
     setPos((cur) => (cur && cur.left === left && cur.top === top ? cur : { left, top }))
-    // 换渠道后右栏行数变了,面板高度跟着变,要重新判一次「下方放不放得下」。
-  }, [anchor, active?.id])
+  }, [anchor])
 
   useEffect(() => {
     const inside = (target: EventTarget | null): boolean =>
@@ -290,7 +325,16 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
       style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onKeyDown={onKeyDown}
     >
-      <div className="vw-mp-rail" role="tablist" aria-label="视频渠道" aria-orientation="vertical">
+      <div
+        className="vw-mp-rail"
+        role="tablist"
+        aria-label="视频渠道"
+        aria-orientation="vertical"
+        onPointerLeave={() => {
+          cancelHover()
+          lastPointerRef.current = null
+        }}
+      >
         {groups.map((group) => {
           const on = group.id === active.id
           const hasSelected = group.models.includes(value)
@@ -310,13 +354,21 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
               onFocus={() => {
                 if (!on) activate(group.id)
               }}
-              onPointerEnter={() => {
+              onPointerEnter={(event) => {
+                const toward = recordPointer(event.clientX, event.clientY)
                 cancelHover()
                 if (on) return
-                hoverTimerRef.current = window.setTimeout(() => {
-                  hoverTimerRef.current = null
-                  setActiveId(group.id)
-                }, MODEL_PICKER_HOVER_DELAY_MS)
+                scheduleHover(
+                  group.id,
+                  toward ? MODEL_PICKER_DIAGONAL_DELAY_MS : MODEL_PICKER_HOVER_DELAY_MS,
+                )
+              }}
+              onPointerMove={(event) => {
+                const toward = recordPointer(event.clientX, event.clientY)
+                if (on) return
+                if (toward) {
+                  scheduleHover(group.id, MODEL_PICKER_DIAGONAL_DELAY_MS)
+                }
               }}
               onPointerLeave={cancelHover}
             >
@@ -335,7 +387,10 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
         role="tabpanel"
         id={panelId}
         aria-labelledby={tabId(active.id)}
-        onPointerEnter={cancelHover}
+        onPointerEnter={() => {
+          cancelHover()
+          lastPointerRef.current = null
+        }}
       >
         <div className="vw-mp-head">
           <span className="vw-mp-head__title">{active.label}</span>

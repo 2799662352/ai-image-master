@@ -116,6 +116,9 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/gif': '.gif',
   'image/avif': '.avif',
   'image/bmp': '.bmp',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
 }
 
 /**
@@ -167,6 +170,8 @@ export async function copyImageUri(uri: unknown, deps: CopyImageDeps): Promise<O
 export interface SaveImageDeps {
   fetch: FetchLike
   platform?: NodeJS.Platform
+  /** 远程另存为字节上限(缺省 MAX_REMOTE_IMAGE_BYTES = 64MB;视频下载可传更高上限)。 */
+  maxBytes?: number
   /** 弹「另存为」框;取消返回 null。 */
   pickSavePath(defaultName: string): Promise<string | null>
   copyFile(from: string, to: string): Promise<void>
@@ -188,7 +193,7 @@ export async function saveImageUri(uri: unknown, suggestedName: string | undefin
   }
 
   // 先取字节、再弹框:下载失败时直接报错,不要让用户先选了位置才发现存不了。
-  const bytes = await readRemoteOrInlineBytes(parsed.source, { fetch: deps.fetch })
+  const bytes = await readRemoteOrInlineBytes(parsed.source, { fetch: deps.fetch, maxBytes: deps.maxBytes })
   if (!bytes.ok) return { success: false, error: bytes.error }
   const target = await deps.pickSavePath(suggestImageFileName(suggestedName || 'image', bytes.mime))
   if (!target) return { success: true, canceled: true }

@@ -75,11 +75,19 @@ import { VersionSwitcher } from './VersionSwitcher'
 import { isActiveStatus } from '../../features/video-workbench/cardSpec'
 import { cardHasVideoInput, canStart, useVideoWorkbenchStore } from '../../features/video-workbench/store'
 import {
+  dragCarriesChatMedia,
+  parseChatMediaDrop,
   parseFileDrop,
   serializeWorkbenchCardDrag,
   type WorkbenchCardDragItem,
   type WorkbenchCardDragVersion,
 } from '../../features/file-explorer/dragHelpers'
+import { stripCosThumb } from '../../utils/cosThumb'
+import { saveImageAs } from '../../features/agent-chat/ImageHoverActions'
+import {
+  buildWorkbenchVideoFileName,
+  inferVideoExt,
+} from '../../features/video-workbench/videoFileName'
 import { materialsFromPaths } from '../../features/video-workbench/pathMaterials'
 import { useSeedanceModels } from '../../features/video-workbench/useSeedanceModels'
 import { MODEL_LABELS } from '../../features/video-workbench/modelChannels'
@@ -408,6 +416,16 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const billingSource = useEffectiveBillingSource()
   const selected = useVideoWorkbenchStore((s) => s.selectedCardIds.includes(card.id))
   const selectCard = useVideoWorkbenchStore((s) => s.selectCard)
+  // 索引命名用的剧名 / 分段名:只订阅对应字符串,避免其它卡片变更触发本卡重渲染。
+  const boardName = useVideoWorkbenchStore((s) => {
+    const bid = card.boardId ?? s.activeBoardId
+    return s.boards.find((b) => b.id === bid)?.name
+  })
+  const projectName = useVideoWorkbenchStore((s) => {
+    const bid = card.boardId ?? s.activeBoardId
+    const pid = s.boards.find((b) => b.id === bid)?.projectId ?? s.activeProjectId
+    return s.projects.find((p) => p.id === pid)?.name
+  })
 
   const busy = card.status === 'preparing' || card.status === 'queued' || card.status === 'running'
 
@@ -454,17 +472,20 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const dragCounter = useRef(0)
   const cardRef = useRef<HTMLDivElement>(null)
 
+  const carriesDropMedia = (dt: DataTransfer): boolean =>
+    dt.types.includes('Files')
+    || dt.types.includes(FILE_PATHS_MIME)
+    || dragCarriesChatMedia(dt)
+    || dt.types.includes('text/uri-list')
+
   const handleDragOver = (e: DragEvent) => {
     if (e.dataTransfer.types.includes(CARD_DRAG_MIME)) {
       e.preventDefault()
       const rect = cardRef.current?.getBoundingClientRect()
       if (rect) setDropEdge(e.clientY < rect.top + rect.height / 2 ? 'above' : 'below')
-    } else if (
-      e.dataTransfer.types.includes('Files') ||
-      // 文件栏里拖过来的文件只有自定义 MIME(路径),没有 dataTransfer.files ——
+    } else if (carriesDropMedia(e.dataTransfer)) {
+      // 文件栏 / 聊天媒体 / 浏览器外链图片没有 dataTransfer.files ——
       // 不在这里 preventDefault,浏览器压根不会派发 drop,表现为「拖过去没反应」。
-      e.dataTransfer.types.includes(FILE_PATHS_MIME)
-    ) {
       e.preventDefault()
     }
   }
@@ -506,6 +527,23 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
       if (busy) return
       e.preventDefault()
       addPathMaterials(droppedPaths)
+      return
+    }
+    // Codex 聊天气泡拖过来的媒体:携带的是原图地址 / 本地原图路径,而非 512px 缩略图。
+    const chatMedia = parseChatMediaDrop(e.dataTransfer)
+    if (chatMedia) {
+      if (busy) return
+      e.preventDefault()
+      if (chatMedia.kind === 'image') {
+        const cleanUri = stripCosThumb(chatMedia.uri)
+        if (/^https?:\/\//i.test(cleanUri)) {
+          addExternalImage({ name: chatMedia.name, src: cleanUri })
+        } else if (chatMedia.localPath) {
+          addPathMaterials([chatMedia.localPath])
+        }
+      } else if (chatMedia.localPath) {
+        addPathMaterials([chatMedia.localPath])
+      }
       return
     }
     // 从浏览器直接拖一张图过来:没有 File,只有一条地址(text/uri-list)。
@@ -821,6 +859,38 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   // 重新保存成功会换 localPath,key 变化让这个标记自然归零。
   const [localGone, setLocalGone] = useState(false)
   useEffect(() => { setLocalGone(false) }, [card.localPath])
+  const [savingVideo, setSavingVideo] = useState(false)
+
+  const shownDraft = showingLatest
+    ? Boolean(card.draftRun || shownVersion?.spec.draft)
+    : Boolean(shownVersion?.spec.draft)
+  const downloadName = buildWorkbenchVideoFileName({
+    projectName,
+    boardName,
+    cardNumber: index + 1,
+    versionSeq: shownVersion?.seq,
+    versionCount: versions.length,
+    isDraft: shownDraft,
+    ext: inferVideoExt(playbackSource.localPath, card.outputFormat),
+  })
+  const downloadSourceUri = (!localGone && playbackSource.localPath)
+    ? playbackSource.localPath
+    : (playbackSource.remoteUrl ?? playbackSource.videoUrl)
+
+  const handleDownloadVideo = async (): Promise<void> => {
+    if (!downloadSourceUri || savingVideo) return
+    setSavingVideo(true)
+    try {
+      const outcome = await saveImageAs(downloadSourceUri, downloadName)
+      if (outcome === 'ok') {
+        useToastStore.getState().addToast({ type: 'success', message: `已保存: ${downloadName}`, duration: 2200 })
+      } else if (outcome !== 'canceled') {
+        useToastStore.getState().addToast({ type: 'error', message: `保存失败: ${outcome.error}` })
+      }
+    } finally {
+      setSavingVideo(false)
+    }
+  }
 
   return (
     <div
@@ -837,17 +907,13 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
       onDragOver={handleDragOver}
       onDragLeave={(e) => {
         if (e.dataTransfer.types.includes(CARD_DRAG_MIME)) setDropEdge(null)
-        if (e.dataTransfer.types.includes('Files')) {
+        if (carriesDropMedia(e.dataTransfer)) {
           dragCounter.current -= 1
           if (dragCounter.current <= 0) setFileOver(false)
         }
       }}
       onDragEnter={(e) => {
-        // 浏览器拖来的图只有 text/uri-list,没有 Files —— 也要给出可放置反馈,
-        // 否则用户看不到卡片接得住它。
-        const carriesMedia =
-          e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('text/uri-list')
-        if (carriesMedia && !busy) {
+        if (carriesDropMedia(e.dataTransfer) && !busy) {
           dragCounter.current += 1
           setFileOver(true)
         }
@@ -1336,6 +1402,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                 见 ResultVideoPlayer 注释);失败自动降级远程源/错误兜底 */}
             <ResultVideoPlayer
               source={playbackSource}
+              downloadName={downloadName}
               onLocalUnavailable={showingLatest ? () => setLocalGone(true) : undefined}
             />
             {isActiveStatus(card.status) && versions.length > 0 && (
@@ -1343,6 +1410,18 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-white/40">
               <VersionSwitcher versions={versions} index={versionIdx} onChange={setVersionIdx} />
+              {downloadSourceUri && (
+                <button
+                  type="button"
+                  data-testid="vw-download-video"
+                  disabled={savingVideo}
+                  title={`另存为 ${downloadName}`}
+                  className="shrink-0 border border-white/20 px-1.5 py-0.5 text-[10px] text-white/70 hover:border-[#FCE300] hover:text-[#FCE300] transition-colors disabled:opacity-40"
+                  onClick={() => { void handleDownloadVideo() }}
+                >
+                  {savingVideo ? '保存中…' : '⬇ 下载'}
+                </button>
+              )}
               {showingLatest && card.draftRun && (
                 <span
                   data-testid="vw-draft-badge"

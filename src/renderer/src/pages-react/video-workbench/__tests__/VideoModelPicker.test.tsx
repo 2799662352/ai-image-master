@@ -7,7 +7,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WORKBENCH_VIDEO_MODEL_ALIASES, type SeedanceModelAlias } from '../../../../../types/seedance'
-import { MODEL_PICKER_HOVER_DELAY_MS, VideoModelPicker } from '../VideoModelPicker'
+import {
+  isMovingTowardPanel,
+  MODEL_PICKER_DIAGONAL_DELAY_MS,
+  MODEL_PICKER_HOVER_DELAY_MS,
+  VideoModelPicker,
+} from '../VideoModelPicker'
 
 afterEach(() => {
   cleanup()
@@ -266,6 +271,85 @@ describe('切换渠道', () => {
     })
     expect(onSelect).not.toHaveBeenCalled()
     expect(trigger().getAttribute('aria-label')).toBe('模型：Seedance 2.0 满血')
+  })
+
+  it('斜向从 apihk 划往右栏擦过阿里万相时持续防抖不误切,停住超宽限期或点击才切', () => {
+    vi.useFakeTimers()
+    setup({ value: 'dreamina-seedance-2-5' })
+    const panel = openPanel()
+    expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
+
+    // 鼠标在 apihk 上准备斜着往右下方走
+    fireEvent.pointerMove(tab(panel, 'apihk'), { clientX: 40, clientY: 160 })
+    // 斜着擦进下方的阿里万相
+    fireEvent.pointerEnter(tab(panel, 'wan'), { clientX: 56, clientY: 178 })
+    act(() => {
+      vi.advanceTimersByTime(MODEL_PICKER_HOVER_DELAY_MS + 40)
+    })
+    // 超过基础延迟仍停留在 apihk(命中斜向宽限)
+    expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
+
+    // 继续向右侧面板移动:防抖定时器持续重置,累计超宽限期也不误切
+    fireEvent.pointerMove(tab(panel, 'wan'), { clientX: 74, clientY: 192 })
+    act(() => {
+      vi.advanceTimersByTime(MODEL_PICKER_DIAGONAL_DELAY_MS - 40)
+    })
+    fireEvent.pointerMove(tab(panel, 'wan'), { clientX: 96, clientY: 204 })
+    act(() => {
+      vi.advanceTimersByTime(MODEL_PICKER_DIAGONAL_DELAY_MS - 40)
+    })
+    expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
+
+    // 进入右侧模型列表立即取消挂起定时器
+    fireEvent.pointerEnter(panel.querySelector('[role="tabpanel"]') as HTMLElement)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
+
+    // 若用户真停在阿里万相上不动,宽限期结束后自然切换
+    fireEvent.pointerMove(tab(panel, 'apihk'), { clientX: 40, clientY: 160 })
+    fireEvent.pointerEnter(tab(panel, 'wan'), { clientX: 56, clientY: 178 })
+    act(() => {
+      vi.advanceTimersByTime(MODEL_PICKER_DIAGONAL_DELAY_MS + 10)
+    })
+    expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('wan')
+  })
+
+  it('向上展开时在阿里万相与 apihk 之间切换,面板 top 锁定不跳位(防乒乓乱切)', () => {
+    const origRect = HTMLElement.prototype.getBoundingClientRect
+    let panelHeight = 320
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset?.testid === 'vw-model-picker') {
+        return { left: 100, top: 600, bottom: 630, right: 260, width: 160, height: 30, x: 100, y: 600, toJSON: () => {} } as DOMRect
+      }
+      if (this.dataset?.testid === 'vw-model-panel') {
+        return { left: 100, top: 200, bottom: 200 + panelHeight, right: 568, width: 468, height: panelHeight, x: 100, y: 200, toJSON: () => {} } as DOMRect
+      }
+      return origRect.call(this)
+    })
+    try {
+      setup({ value: 'happywan-prime' })
+      const panel = openPanel()
+      const initialTop = panel.style.top
+      expect(initialTop).toBe('276px') // 600 - 4 - 320
+
+      // 即使切到模型数不同的 apihk,也不重算 top 导致面板上下跳动
+      panelHeight = 380
+      fireEvent.click(tab(panel, 'apihk'))
+      expect(within(panel).getByRole('tab', { selected: true }).dataset.channel).toBe('apihk')
+      expect(panel.style.top).toBe(initialTop)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('isMovingTowardPanel 准确区分向右斜移与纯垂直/向左/微抖', () => {
+    expect(isMovingTowardPanel(null, { x: 50, y: 50 })).toBe(false)
+    expect(isMovingTowardPanel({ x: 40, y: 100 }, { x: 56, y: 118 })).toBe(true)
+    expect(isMovingTowardPanel({ x: 40, y: 100 }, { x: 40, y: 130 })).toBe(false)
+    expect(isMovingTowardPanel({ x: 56, y: 100 }, { x: 40, y: 110 })).toBe(false)
+    expect(isMovingTowardPanel({ x: 40, y: 100 }, { x: 41, y: 100 })).toBe(false)
   })
 })
 

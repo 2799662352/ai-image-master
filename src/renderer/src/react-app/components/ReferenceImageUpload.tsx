@@ -3,6 +3,11 @@ import { useDirectorStore } from '../stores/useDirectorStore'
 import { ExampleGallery } from './ExampleGallery'
 import { VisionModelSelector } from './VisionModelSelector'
 import { compressAndConvert } from '../../utils/image-compress'
+import {
+  extractDroppedImageTarget,
+  fetchRemoteImageAsFile,
+  localImagePathsToFiles,
+} from '../../utils/droppedImageFiles'
 
 const MAX_IMAGES = 12
 
@@ -63,7 +68,37 @@ export function ReferenceImageUpload() {
     (e: DragEvent<HTMLDivElement>) => {
       e.preventDefault()
       e.stopPropagation()
-      if (e.dataTransfer.files.length) processFiles(e.dataTransfer.files)
+      const target = extractDroppedImageTarget(e.dataTransfer)
+      if (!target) return
+      if (target.kind === 'files') {
+        void processFiles(target.files)
+        return
+      }
+      if (target.kind === 'localPaths') {
+        void localImagePathsToFiles(target.paths).then((files) => {
+          if (files.length > 0) void processFiles(files)
+        })
+        return
+      }
+      if (target.kind === 'chatMedia') {
+        void (async () => {
+          if (target.localPath) {
+            const files = await localImagePathsToFiles([target.localPath])
+            if (files.length > 0) {
+              await processFiles(files)
+              return
+            }
+          }
+          if (target.url) {
+            const fetched = await fetchRemoteImageAsFile(target.url, target.name)
+            if (fetched) await processFiles([fetched])
+          }
+        })()
+        return
+      }
+      void fetchRemoteImageAsFile(target.url).then((fetched) => {
+        if (fetched) void processFiles([fetched])
+      })
     },
     [processFiles]
   )
