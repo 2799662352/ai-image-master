@@ -134,6 +134,8 @@ export function MarkdownImage({ src, alt }: { src?: string; alt?: string }): JSX
           <img
             src={resolved}
             alt={alt ?? name}
+            data-original-src={stripCosThumb(uri)}
+            data-original-name={name}
             loading="lazy"
             decoding="async"
             draggable

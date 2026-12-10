@@ -22,6 +22,16 @@ const WORKBENCH_CARD_TYPE = 'application/x-catimation-workbench-cards'
  * 也能拿到原图。
  */
 const CHAT_MEDIA_TYPE = 'application/x-catimation-chat-media'
+/**
+ * 视频工作台单条参考素材(参考图 / 首尾帧 / 视频素材 / 音频素材)→ 聊天栏。
+ *
+ * 同样**刻意不复用 {@link FILE_TYPE} / {@link CHAT_MEDIA_TYPE}**,也不写 `text/uri-list`:
+ *  - 不写 `FILE_TYPE`:拖过文件树时绝不触发 `fs.move` 把用户的本地参考图移走;
+ *  - 不写 `CHAT_MEDIA_TYPE` / `text/uri-list`:卡内拖拽换位时不会把同一张卡片的外部拖入高亮
+ *    (`WorkbenchCard.carriesDropMedia`)误激活,也不会被当成外部拖入重复加图;
+ *  - 随单条素材一并携带项目/分段/卡片/槽位/序号等来源元数据,供聊天栏同步附带索引 `.md`。
+ */
+const WORKBENCH_MATERIAL_TYPE = 'application/x-catimation-workbench-material'
 
 /**
  * Serialize one or more file paths into the drag DataTransfer.
@@ -223,7 +233,7 @@ export interface ChatMediaDragItem {
   mime?: string
 }
 
-function extractLocalPathCandidate(uri: string | undefined): string | undefined {
+export function extractLocalPathCandidate(uri: string | undefined): string | undefined {
   if (typeof uri !== 'string' || uri.length === 0) return undefined
   if (/^local-file:\/\//i.test(uri)) {
     const prefix = 'local-file:///'
@@ -282,16 +292,28 @@ export function buildChatMediaDragItem(input: {
 
 export function serializeChatMediaDrag(dt: DataTransfer, item: ChatMediaDragItem): void {
   if (!item.uri && !item.localPath) return
+  try {
+    dt.effectAllowed = 'copy'
+  } catch {
+    // 某些测试桩 DataTransfer 的 effectAllowed 是只读的
+  }
   dt.setData(CHAT_MEDIA_TYPE, JSON.stringify(item))
   // 显式覆写 text/uri-list 与 text/plain:避免 Chromium 把 <img> 上的 512px 缩略图
   // 或 blob: 写进标准 MIME。外链原图优先;纯本地图写本地路径,不往外露 blob:。
   if (/^https?:\/\//i.test(item.uri)) {
     dt.setData('text/uri-list', item.uri)
     dt.setData('text/plain', item.uri)
-  } else if (item.localPath) {
-    dt.setData('text/plain', item.localPath)
-  } else if (item.uri) {
-    dt.setData('text/plain', item.uri)
+  } else {
+    try {
+      dt.clearData?.('text/uri-list')
+    } catch {
+      // 忽略不支持 clearData 的测试桩
+    }
+    if (item.localPath) {
+      dt.setData('text/plain', item.localPath)
+    } else if (item.uri) {
+      dt.setData('text/plain', item.uri)
+    }
   }
 }
 
@@ -319,6 +341,93 @@ export function parseChatMediaDrop(dt: DataTransfer): ChatMediaDragItem | null {
 
 export function dragCarriesChatMedia(dt: DataTransfer): boolean {
   return dt.types.includes(CHAT_MEDIA_TYPE)
+}
+
+/** 视频工作台单条参考素材拖入聊天栏的载荷。 */
+export interface WorkbenchMaterialDragItem {
+  cardId: string
+  /** 1-based 卡片序号(在所属分段内的编号,如 #01 → 1)。 */
+  cardNumber?: number
+  projectId?: string
+  projectName?: string
+  boardId?: string
+  boardName?: string
+  kind: 'image' | 'video' | 'audio'
+  /** 槽位展示名(如「参考图」「首帧图」「首/尾帧」「视频素材」「音频素材」)。 */
+  slotLabel?: string
+  /** 1-based 素材在该槽位中的序号(对应卡片提示词里的 【@图片N】/【@视频N】/【@音频N】)。 */
+  index1: number
+  /** 该槽位当前素材总数。 */
+  totalCount?: number
+  name: string
+  /** 素材原 `src`(本地路径 / https / asset:// / 仅在无其他原图来源时才保留的 data:)。 */
+  src: string
+  /** 若源是本地文件,规整后的绝对路径。 */
+  localPath?: string
+  /** 已上传到公网存储桶的永久 URL。 */
+  uploadedUrl?: string
+  /** 人像库或预览解析到的原图公网 URL(优先于缩略图 previewUrl)。 */
+  resolvedSourceUrl?: string
+  /** 预览 URL(兜底)。 */
+  previewUrl?: string
+  /** 卡片当前状态(idle / submitting / queued / running / succeeded / failed)。 */
+  cardStatus?: string
+  /** 卡片提示词首行摘要(已截断)。 */
+  cardPromptHead?: string
+}
+
+export function serializeWorkbenchMaterialDrag(dt: DataTransfer, item: WorkbenchMaterialDragItem): void {
+  if (!item.cardId || !item.name) return
+  // 若已有本地路径或公网 URL,就不把可能数 MB 的 data: base64 塞进 DataTransfer。
+  const hasDurableSource =
+    Boolean(item.localPath)
+    || Boolean(item.uploadedUrl)
+    || Boolean(item.resolvedSourceUrl)
+    || /^https?:\/\//i.test(item.src)
+  const payload: WorkbenchMaterialDragItem =
+    hasDurableSource && /^data:/i.test(item.src)
+      ? { ...item, src: item.uploadedUrl ?? item.resolvedSourceUrl ?? item.localPath ?? '' }
+      : item
+  dt.setData(WORKBENCH_MATERIAL_TYPE, JSON.stringify(payload))
+  // text/plain 只放可读路径 / URL / 名称,绝不放 data: base64。
+  const plain =
+    payload.localPath
+    ?? payload.uploadedUrl
+    ?? payload.resolvedSourceUrl
+    ?? (/^https?:\/\//i.test(payload.src) ? payload.src : undefined)
+    ?? payload.name
+  if (plain) dt.setData('text/plain', plain)
+}
+
+export function parseWorkbenchMaterialDrop(dt: DataTransfer): WorkbenchMaterialDragItem | null {
+  const raw = dt.getData(WORKBENCH_MATERIAL_TYPE)
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      parsed
+      && typeof parsed === 'object'
+      && typeof (parsed as WorkbenchMaterialDragItem).cardId === 'string'
+      && (parsed as WorkbenchMaterialDragItem).cardId.length > 0
+      && ((parsed as WorkbenchMaterialDragItem).kind === 'image'
+        || (parsed as WorkbenchMaterialDragItem).kind === 'video'
+        || (parsed as WorkbenchMaterialDragItem).kind === 'audio')
+      && typeof (parsed as WorkbenchMaterialDragItem).index1 === 'number'
+      && Number.isFinite((parsed as WorkbenchMaterialDragItem).index1)
+      && (parsed as WorkbenchMaterialDragItem).index1 >= 1
+      && typeof (parsed as WorkbenchMaterialDragItem).name === 'string'
+      && typeof (parsed as WorkbenchMaterialDragItem).src === 'string'
+    ) {
+      return parsed as WorkbenchMaterialDragItem
+    }
+  } catch {
+    // 损坏载荷直接忽略
+  }
+  return null
+}
+
+export function dragCarriesWorkbenchMaterial(dt: DataTransfer): boolean {
+  return dt.types.includes(WORKBENCH_MATERIAL_TYPE)
 }
 
 /**

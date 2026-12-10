@@ -10,6 +10,12 @@ import { fixMacProcessPath } from './agent/macPath'
 import { registerManualUpdateIpc, usesManualUpdates } from './macManualUpdate'
 import { classifyContextMenuLink } from './contextMenuLink'
 import {
+  copyContextMenuImage,
+  resolveContextMenuImagePlan,
+  saveContextMenuImage,
+  type DomContextMenuImageInfo,
+} from './contextMenuImage'
+import {
   submitSplit,
   cancelTask,
   cancelAllActiveTasks,
@@ -720,74 +726,98 @@ function createWindow(): void {
     const hasContent = params.hasImageContents
 
     if (isImage && (hasSrc || hasContent)) {
-      const resolveImageUrl = async (): Promise<string | null> => {
-        if (params.srcURL) return params.srcURL
-        try {
-          return await mainWindow!.webContents.executeJavaScript(
-            `(function(){var e=document.elementFromPoint(${params.x},${params.y});` +
-            `if(e&&e.tagName==='IMG'&&e.src)return e.src;return null})()`
-          )
-        } catch { return null }
+      let domImageInfo: DomContextMenuImageInfo | null = null
+      try {
+        domImageInfo = await mainWindow!.webContents.executeJavaScript(
+          `(() => {` +
+          `const el = document.elementFromPoint(${params.x}, ${params.y});` +
+          `if (!el) return null;` +
+          `const img = el.tagName === 'IMG' ? el : (el.closest ? el.closest('img') : null);` +
+          `const host = (img && img.closest && img.closest('[data-original-src]')) || (el.closest && el.closest('[data-original-src]')) || img || el;` +
+          `const originalSrc = host && host.getAttribute ? host.getAttribute('data-original-src') : null;` +
+          `const fallbacksRaw = host && host.getAttribute ? host.getAttribute('data-original-fallbacks') : null;` +
+          `const originalName = host && host.getAttribute ? host.getAttribute('data-original-name') : null;` +
+          `const domImgSrc = img && img.src ? img.src : null;` +
+          `return { originalSrc, fallbacksRaw, originalName, domImgSrc };` +
+          `})()`,
+          true,
+        )
+      } catch {
+        domImageInfo = null
       }
+
+      const imagePlan = resolveContextMenuImagePlan(params.srcURL, domImageInfo)
 
       menuTemplate.push({
         label: '图片另存为…',
         click: async () => {
           try {
-            const url = await resolveImageUrl()
-            if (!url) throw new Error('Could not retrieve image URL')
-
-            const isDataUri = url.startsWith('data:')
-            let ext = '.png'
-            if (url.includes('.jpg') || url.includes('.jpeg') || url.startsWith('data:image/jpeg')) ext = '.jpg'
-            else if (url.includes('.webp') || url.startsWith('data:image/webp')) ext = '.webp'
-            else if (url.includes('.gif') || url.startsWith('data:image/gif')) ext = '.gif'
-
-            const defaultName = params.suggestedFilename || `image_${Date.now()}${ext}`
-            const result = await dialog.showSaveDialog(mainWindow!, {
-              title: '图片另存为',
-              defaultPath: path.join(app.getPath('downloads'), defaultName),
-              filters: [
-                { name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
-                { name: '所有文件', extensions: ['*'] }
-              ]
-            })
-            if (result.canceled || !result.filePath) return
-
-            if (isDataUri) {
-              const base64Data = url.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '')
-              await fs.promises.writeFile(result.filePath, Buffer.from(base64Data, 'base64'))
-            } else if (url.startsWith('blob:')) {
-              // blob: URL 只存在于渲染进程上下文 —— net.fetch（主进程）读不到它。
-              // 批量/预览页把模型直出的 dataURL 经 useDisplaySrc 换成了 blob:，
-              // 所以这里必须回渲染进程 fetch 出字节、转成 dataURL 再落盘，
-              // 否则「图片另存为」会静默失败（用户感知为「另存为没反应」）。
-              const dataUrl = await mainWindow!.webContents.executeJavaScript(
-                `(async () => {` +
-                `try {` +
-                `const r = await fetch(${JSON.stringify(url)});` +
-                `const b = await r.blob();` +
-                `return await new Promise((res, rej) => {` +
-                `const fr = new FileReader();` +
-                `fr.onload = () => res(fr.result);` +
-                `fr.onerror = () => rej(fr.error);` +
-                `fr.readAsDataURL(b);` +
-                `});` +
-                `} catch (e) { return null; }` +
-                `})()`,
-                true,
-              )
-              if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
-                throw new Error('无法从渲染进程读取 blob 图片字节')
-              }
-              const base64Data = dataUrl.replace(/^data:[^;]+;base64,/, '')
-              await fs.promises.writeFile(result.filePath, Buffer.from(base64Data, 'base64'))
-            } else {
-              const res = await net.fetch(url)
-              if (!res.ok) throw new Error(`HTTP ${res.status}`)
-              const arrayBuf = await res.arrayBuffer()
-              await fs.promises.writeFile(result.filePath, Buffer.from(arrayBuf))
+            const pickSavePath = async (defaultName: string): Promise<string | null> => {
+              const result = await dialog.showSaveDialog(mainWindow!, {
+                title: '图片另存为',
+                defaultPath: path.join(app.getPath('downloads'), defaultName),
+                filters: [
+                  { name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+                  { name: '所有文件', extensions: ['*'] },
+                ],
+              })
+              return result.canceled || !result.filePath ? null : result.filePath
             }
+
+            const preferredName = imagePlan.suggestedName || params.suggestedFilename || null
+            if (imagePlan.candidates.length > 0) {
+              const saved = await saveContextMenuImage(imagePlan.candidates, preferredName, {
+                fetch: (url) => net.fetch(url),
+                fileExists: async (p) => {
+                  try {
+                    await fs.promises.access(p, fs.constants.R_OK)
+                    return true
+                  } catch {
+                    return false
+                  }
+                },
+                pickSavePath,
+                copyFile: (from, to) => fs.promises.copyFile(from, to),
+                writeFile: (to, bytes) => fs.promises.writeFile(to, bytes),
+                basename: (p) => path.basename(p),
+              })
+              if (saved.success) return
+              if (!imagePlan.blobFallbackUrl) {
+                throw new Error(saved.error)
+              }
+            }
+
+            const blobUrl = imagePlan.blobFallbackUrl
+            if (!blobUrl) throw new Error('Could not retrieve image URL')
+
+            // blob: URL 只存在于渲染进程上下文 —— 只有在没有原图候选或全部原图候选都失败时，
+            // 才退回渲染进程读取当前显示的 blob 字节。
+            const dataUrl = await mainWindow!.webContents.executeJavaScript(
+              `(async () => {` +
+              `try {` +
+              `const r = await fetch(${JSON.stringify(blobUrl)});` +
+              `const b = await r.blob();` +
+              `return await new Promise((res, rej) => {` +
+              `const fr = new FileReader();` +
+              `fr.onload = () => res(fr.result);` +
+              `fr.onerror = () => rej(fr.error);` +
+              `fr.readAsDataURL(b);` +
+              `});` +
+              `} catch (e) { return null; }` +
+              `})()`,
+              true,
+            )
+            if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+              throw new Error('无法从渲染进程读取 blob 图片字节')
+            }
+            let ext = '.png'
+            if (dataUrl.startsWith('data:image/jpeg')) ext = '.jpg'
+            else if (dataUrl.startsWith('data:image/webp')) ext = '.webp'
+            else if (dataUrl.startsWith('data:image/gif')) ext = '.gif'
+            const target = await pickSavePath(preferredName || `image_${Date.now()}${ext}`)
+            if (!target) return
+            const base64Data = dataUrl.replace(/^data:[^;]+;base64,/, '')
+            await fs.promises.writeFile(target, Buffer.from(base64Data, 'base64'))
           } catch (error) {
             console.error('[context-menu] 保存图片失败:', error)
             // 不再静默：弹个错误框，避免「另存为点了没反应」的体验。
@@ -800,29 +830,42 @@ function createWindow(): void {
               // showErrorBox 本身失败就只能吞掉了
             }
           }
-        }
+        },
       })
 
       menuTemplate.push({
         label: '复制图片',
         click: () => {
-          mainWindow?.webContents.copyImageAt(params.x, params.y)
-        }
+          // 优先读取渲染层标注的原图（本地副本 / 远端原图）写入剪贴板，
+          // 避免 copyImageAt 只复制 <img> 当前渲染出的 512px 缩略图像素；
+          // 全部不可用时仍兜底回 Chromium 原生 copyImageAt。
+          void copyContextMenuImage(imagePlan.candidates, {
+            fetch: (url) => net.fetch(url),
+            createFromPath: (p) => nativeImage.createFromPath(p),
+            createFromBuffer: (b) => nativeImage.createFromBuffer(b),
+            writeImage: (img) => writeImageToClipboard(img, { clipboard, ClipboardItem }),
+            fallbackCopyAt: () => {
+              mainWindow?.webContents.copyImageAt(params.x, params.y)
+            },
+          }).catch((error) => {
+            console.error('[context-menu] 复制原图失败，回落 copyImageAt:', error)
+            mainWindow?.webContents.copyImageAt(params.x, params.y)
+          })
+        },
       })
 
-      const directUrl = params.srcURL
-      const isHttpUri = directUrl && /^https?:\/\//i.test(directUrl)
-      if (isHttpUri) {
+      if (imagePlan.httpUrl) {
+        const originalHttpUrl = imagePlan.httpUrl
         menuTemplate.push({
           label: '复制图片地址',
           click: () => {
-            writeTextToClipboard(directUrl, { clipboard })
-          }
+            writeTextToClipboard(originalHttpUrl, { clipboard })
+          },
         })
         menuTemplate.push({ type: 'separator' })
         menuTemplate.push({
           label: '在浏览器中打开',
-          click: () => shell.openExternal(directUrl)
+          click: () => shell.openExternal(originalHttpUrl),
         })
       }
 

@@ -8,10 +8,15 @@
 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { VideoWorkbenchMaterial } from '../../../../types/videoWorkbench'
+import {
+  extractLocalPathCandidate,
+  serializeWorkbenchMaterialDrag,
+} from '../../features/file-explorer/dragHelpers'
 import { copyToClipboard } from '../../utils/clipboard'
 import { useToastStore } from '../../stores/useToastStore'
 import { MaterialPreviewModal } from './MaterialPreviewModal'
 import { MaterialThumb } from './MaterialThumb'
+import { cachedAssetSourceUrl } from '../../features/video-workbench/assetPreview'
 
 const STEP_PX = 64
 const MAX_VISIBLE = 12
@@ -65,6 +70,17 @@ export function materialDragMime(kind: 'image' | 'video' | 'audio'): string {
   return `application/x-vw-material-${kind}`
 }
 
+export interface MaterialStackDragContext {
+  cardId: string
+  cardNumber: number
+  projectId?: string
+  projectName?: string
+  boardId?: string
+  boardName?: string
+  cardStatus?: string
+  cardPrompt?: string
+}
+
 interface MaterialStackProps {
   kind: 'image' | 'video' | 'audio'
   label: string
@@ -76,6 +92,11 @@ interface MaterialStackProps {
   onRemove: (index: number) => void
   /** 拖拽换位:把 fromIndex 的素材挪到 toIndex(0 起)。 */
   onReorder?: (fromIndex: number, toIndex: number) => void
+  /**
+   * 卡片来源上下文:传入后允许把单条参考素材直接拖进 Codex 聊天栏,
+   * 同步携带项目/分段/卡片/槽位/序号等元数据(生成索引 .md)。
+   */
+  dragContext?: MaterialStackDragContext
   /**
    * 与 materials 等长的已解析缩略图地址。给了就由父层独占解析,缩略图不再自己
    * 走一趟 IPC(见 MaterialThumb.resolvedSrc)。不给则各缩略图自己解析。
@@ -124,6 +145,7 @@ export function MaterialStack({
   onAdd,
   onRemove,
   onReorder,
+  dragContext,
   thumbSrcs,
 }: MaterialStackProps) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -241,6 +263,9 @@ export function MaterialStack({
           const tx = (idx % 2 === 0 ? -1 : 1) * 2
           const ty = (idx % 2 === 0 ? 1 : -1) * 1.5
           const pos = posIndex(idx)
+          const canReorder = !disabled && !!onReorder
+          const canDragToChat = Boolean(dragContext)
+          const canDrag = canReorder || canDragToChat
           return (
             <div
               key={`${m.src.slice(0, 64)}-${idx}`}
@@ -250,7 +275,7 @@ export function MaterialStack({
                 dropPos?.index === idx ? (dropPos.before ? 'vw-mat-drop-before' : 'vw-mat-drop-after') : '',
               ].join(' ')}
               title={tileTitle(m)}
-              draggable={!disabled && !!onReorder}
+              draggable={canDrag}
               data-testid={`vw-stack-item-${kind}-${idx}`}
               style={{
                 zIndex: materials.length - idx,
@@ -267,9 +292,41 @@ export function MaterialStack({
                 setPreviewIdx(idx)
               }}
               onDragStart={(e) => {
-                if (disabled || !onReorder) return
-                e.dataTransfer.setData(dragMime, String(idx))
-                e.dataTransfer.effectAllowed = 'move'
+                if (!canDrag) return
+                e.stopPropagation()
+                if (canReorder) {
+                  e.dataTransfer.setData(dragMime, String(idx))
+                }
+                if (dragContext) {
+                  const localPath = extractLocalPathCandidate(m.src)
+                  const resolvedSourceUrl = cachedAssetSourceUrl(m)
+                  const promptHead = dragContext.cardPrompt
+                    ?.split(/\r?\n/)
+                    .map((line) => line.trim())
+                    .find((line) => line.length > 0)
+                  serializeWorkbenchMaterialDrag(e.dataTransfer, {
+                    cardId: dragContext.cardId,
+                    cardNumber: dragContext.cardNumber,
+                    projectId: dragContext.projectId,
+                    projectName: dragContext.projectName,
+                    boardId: dragContext.boardId,
+                    boardName: dragContext.boardName,
+                    kind,
+                    slotLabel: label,
+                    index1: idx + 1,
+                    totalCount: materials.length,
+                    name: m.name,
+                    src: m.src,
+                    ...(localPath ? { localPath } : {}),
+                    ...(m.uploadedUrl ? { uploadedUrl: m.uploadedUrl } : {}),
+                    ...(resolvedSourceUrl ? { resolvedSourceUrl } : {}),
+                    ...(m.previewUrl ? { previewUrl: m.previewUrl } : {}),
+                    cardStatus: dragContext.cardStatus,
+                    ...(promptHead ? { cardPromptHead: promptHead.slice(0, 120) } : {}),
+                  })
+                }
+                e.dataTransfer.effectAllowed =
+                  canReorder && canDragToChat ? 'copyMove' : canReorder ? 'move' : 'copy'
                 suppressClickRef.current = true
                 setDragIdx(idx)
               }}

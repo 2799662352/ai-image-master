@@ -18,7 +18,7 @@ import {
 import { useNearViewport } from '../../components/shared/media/useNearViewport'
 import { toRenderableUri } from '../file-explorer/uri'
 import { serializeChatMediaDrag, type ChatMediaDragItem } from '../file-explorer/dragHelpers'
-import { isCosUrl } from '../../utils/cosThumb'
+import { isCosUrl, stripCosThumb } from '../../utils/cosThumb'
 import { getCachedPoster, setCachedPoster } from './videoPosterCache'
 
 interface EnsureVideoPosterApi {
@@ -123,6 +123,18 @@ export function MediaThumbWithPoster({
   const holderRef = useRef<HTMLDivElement | null>(null)
   const near = useNearViewport(holderRef)
   const posterSrc = useResolvedVideoPoster(near ? videoUri : '', thumbnailUri, kind)
+  const originalSrc =
+    kind === 'image' ? (dragMedia?.uri ?? (videoUri ? stripCosThumb(videoUri) : undefined)) : undefined
+  const originalFallbackSrcs =
+    kind === 'image'
+      ? [dragMedia?.localPath, ...(fallbackSrcs ?? [])].filter(
+          (u): u is string =>
+            typeof u === 'string' &&
+            u.length > 0 &&
+            !u.includes('imageMogr2/') &&
+            !/\.thumb\d+\.webp(?:[?#]|$)/i.test(u),
+        )
+      : undefined
   return (
     <MediaThumbnail
       src={src}
@@ -134,6 +146,8 @@ export function MediaThumbWithPoster({
       className={className}
       active={near}
       containerRef={holderRef}
+      originalSrc={originalSrc}
+      originalFallbackSrcs={originalFallbackSrcs}
       onDragStart={
         dragMedia
           ? (event) => {

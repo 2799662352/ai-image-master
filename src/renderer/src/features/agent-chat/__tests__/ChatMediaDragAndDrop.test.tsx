@@ -79,9 +79,14 @@ describe('Codex chat image drag-out & drop-into MentionInput', () => {
     expect(thumb).toBeTruthy()
     expect(thumb.getAttribute('draggable')).toBe('true')
 
-    // 渲染的缩略图 src 是持久化 512 缩略图,但拖出时写入 dataTransfer 的必须是原图
+    // 渲染的缩略图 src 是持久化 512 缩略图,但 DOM 元数据标注原图、内部 <img> 禁止原生拖拽,
+    // 拖出时写入 dataTransfer 的必须是原图而非 512px 缩略图
     const img = thumb.querySelector('img')
     expect(img?.getAttribute('src')).toContain('.thumb512.webp')
+    expect(img?.getAttribute('draggable')).toBe('false')
+    expect(img?.getAttribute('data-original-src')).toBe(originalUrl)
+    expect(img?.getAttribute('data-original-name')).toBe('hero.png')
+    expect(img?.getAttribute('data-original-fallbacks')).toContain('D:/work/hero.png')
 
     const dt = makeDataTransfer()
     fireEvent.dragStart(thumb, { dataTransfer: dt })

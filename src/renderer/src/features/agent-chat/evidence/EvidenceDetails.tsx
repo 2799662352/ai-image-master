@@ -7,7 +7,9 @@ import type {
 } from '../../../../../types/agent-timeline'
 import type { AgentReference } from '../../../../../types/agent-reference'
 import { classifyMediaKind } from '../../../components/shared/media/MediaThumbnail'
+import { buildChatMediaDragItem } from '../../file-explorer/dragHelpers'
 import { toRenderableUri } from '../../file-explorer/uri'
+import { stripCosThumb } from '../../../utils/cosThumb'
 import { MediaThumbWithPoster } from '../MediaThumbWithPoster'
 import { FileDiffBlock } from '../cards/FileDiffBlock'
 
@@ -136,10 +138,18 @@ function AttachmentList({ title, items }: { title: string; items: AttachmentRef[
               {renderable ? (
                 <MediaThumbWithPoster
                   src={toRenderableUri(src)}
+                  fallbackSrcs={item.fallbackUris?.map(toRenderableUri)}
                   videoUri={item.uri}
                   thumbnailUri={item.thumbnailUri}
                   kind={kind}
                   name={item.name}
+                  dragMedia={buildChatMediaDragItem({
+                    uri: stripCosThumb(item.uri),
+                    fallbackUris: item.fallbackUris,
+                    kind,
+                    name: item.name,
+                    mime: item.mime,
+                  })}
                   className="h-10 w-10 shrink-0"
                 />
               ) : null}

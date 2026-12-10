@@ -13,7 +13,7 @@
 import { useMemo, useState } from 'react'
 import { useDisplaySrc } from '../../../hooks/useDisplaySrc'
 import { toRenderableUri } from '../../../features/file-explorer/uri'
-import { appendCosThumb, persistedCosThumbUrl } from '../../../utils/cosThumb'
+import { appendCosThumb, persistedCosThumbUrl, stripCosThumb } from '../../../utils/cosThumb'
 import { buildMediaCandidates } from '../media/mediaFallback'
 import { useMediaCandidates } from '../media/useMediaCandidates'
 
@@ -75,6 +75,9 @@ export function CosResultThumb({ url, alt, localPath, size = 1024 }: CosResultTh
         key={reloadKey}
         src={imgSrc}
         alt={alt}
+        data-original-src={stripCosThumb(url)}
+        data-original-fallbacks={localPath ? JSON.stringify([localPath]) : undefined}
+        data-original-name={alt}
         onError={onError}
         onLoad={() => setLoadedKey(`${reloadKey}|${imgSrc}`)}
         loading="lazy"

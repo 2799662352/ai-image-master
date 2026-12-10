@@ -60,9 +60,17 @@ export interface MediaThumbnailProps {
   containerRef?: Ref<HTMLDivElement>
   /**
    * 拖拽开始回调:让调用方写入原始媒体地址(而非 512px 缩略图或 `blob:`)。
-   * 传入时容器与内部 `<img>` 自动开启 `draggable`。
+   * 传入时容器开启 `draggable`,内部 `<img>`/`<video>` 显式关闭 `draggable`,
+   * 防止 Chromium 把缩略图塞进 `dataTransfer.files` / `text/uri-list`。
    */
   onDragStart?: (event: ReactDragEvent<HTMLElement>) => void
+  /**
+   * 原始未压缩媒体地址(非缩略图 / 非 blob:)。写入 `data-original-src` 供主进程
+   * 右键菜单「复制图片 / 图片另存为 / 复制图片地址」直接读取原图。
+   */
+  originalSrc?: string
+  /** 额外的原图兜底候选(如本地原图副本路径),序列化为 JSON 写入 `data-original-fallbacks`。 */
+  originalFallbackSrcs?: ReadonlyArray<string | undefined>
 }
 
 const NO_CANDIDATES: readonly string[] = []
@@ -129,6 +137,8 @@ export function MediaThumbnail({
   active = true,
   containerRef,
   onDragStart,
+  originalSrc,
+  originalFallbackSrcs,
 }: MediaThumbnailProps) {
   // 候选链按内容记忆:调用方通常每次 render 都传一个新数组。
   const fallbackKey = (fallbackSrcs ?? []).join('\n')
@@ -179,6 +189,11 @@ export function MediaThumbnail({
       }
     : undefined
 
+  const originalFallbacksAttr = useMemo(() => {
+    const clean = (originalFallbackSrcs ?? []).filter((u): u is string => typeof u === 'string' && u.length > 0)
+    return clean.length > 0 ? JSON.stringify(clean) : undefined
+  }, [originalFallbackSrcs])
+
   if (kind === 'video') {
     return (
       <div
@@ -199,6 +214,7 @@ export function MediaThumbnail({
             key={reloadKey}
             src={resolvedSrc}
             poster={posterSrc}
+            draggable={onDragStart ? false : undefined}
             preload="metadata"
             muted
             playsInline
@@ -231,6 +247,9 @@ export function MediaThumbnail({
       // 从内容算成「重载」。
       aria-label={name}
       data-media-kind="image"
+      data-original-src={originalSrc}
+      data-original-fallbacks={originalFallbacksAttr}
+      data-original-name={name}
       ref={containerRef}
       draggable={onDragStart ? true : undefined}
       onDragStart={onDragStart}
@@ -244,6 +263,10 @@ export function MediaThumbnail({
           key={reloadKey}
           src={resolvedSrc}
           alt={name ?? ''}
+          data-original-src={originalSrc}
+          data-original-fallbacks={originalFallbacksAttr}
+          data-original-name={name}
+          draggable={onDragStart ? false : undefined}
           loading="lazy"
           decoding="async"
           onError={onError}

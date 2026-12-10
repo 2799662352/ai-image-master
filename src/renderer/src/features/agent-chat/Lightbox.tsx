@@ -446,6 +446,8 @@ export function Lightbox(): JSX.Element | null {
             ref={imgRef}
             src={resolvedSrc}
             alt={current.name}
+            data-original-src={rawSrc}
+            data-original-name={current.name}
             draggable={false}
             className={[
               'max-h-[80vh] max-w-[90vw] object-contain select-none',
