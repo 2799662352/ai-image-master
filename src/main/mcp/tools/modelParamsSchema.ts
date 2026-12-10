@@ -160,8 +160,8 @@ export const GPT_IMAGE_26_MODEL_PARAMS_INTRO =
   '(svg_effort); other models REJECT these keys. Text-to-image only, count 1 (no references / mask).'
 
 export const NANO_BANANA_3_MODEL_PARAMS_INTRO =
-  'Nano Banana 3 (gemini-nano-banana-3) ONLY: nb3_task ("UPSCALE" 2K–8K no text/ratio; "SVG_LAYERING" 1K–2K), ' +
-  'nb3_thinking_level, nb3_multi_layer.'
+  'Nano Banana 3 (gemini-nano-banana-3) ONLY (other models REJECT): nb3_task ("UPSCALE" 2K–8K, prompt="" no ratio, 1K→2K→8K; ' +
+  '"SVG_LAYERING" 1K–2K + high), nb3_multi_layer (1K–2K + high, no transparentBackground), nb3_thinking_level.'
 
 /** 全部「渠道专属参数」键的并集:悠船 + NovelAI(V5 表,角色上限取较大的 22,V4.5 的 6 由 ApiService 校验)+ 2.6 的 GIF / SVG + Nano Banana 3。 */
 export const ALL_CHANNEL_PARAM_SPECS: readonly ModelParamSpec[] = mergeParamSpecs(

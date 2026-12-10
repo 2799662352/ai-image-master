@@ -404,12 +404,15 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
   const blockingBudgetMs = options.blockingBudgetMs ?? GENERATE_IMAGE_BLOCKING_BUDGET_MS
   const checkLongPollMs = options.checkLongPollMs ?? CHECK_IMAGE_LONG_POLL_MS
   const ratioSchema = z
-    .enum(['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:4', '4:5'])
+    .enum([
+      'auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:4', '4:5',
+      '1:4', '4:1', '1:8', '8:1',
+    ])
     .optional()
     // 取值清单不再在描述里重复一遍:`.enum([...])` 已经把同一份列表写进了 JSON Schema 的 `enum`,
     // 描述里再抄一次只是白占 ~70 字节 —— 而 generate_image 的 schema 预算(16384)只剩几十字节
     // 余量,接新渠道(Seedream 5.5)时就是被这一处的重复腾出的位置。
-    .describe('Aspect ratio — exactly the UI dropdown values.')
+    .describe('Aspect ratio — UI values (1:4/4:1/1:8/8:1 are Nano Banana 3).')
 
   // Optional channel OVERRIDE. Default = the channel the user picked in the chat
   // composer（默认腾讯 2.6 Sunburst）. Omit to honor the
@@ -481,6 +484,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'This tool ALSO does 图层分离 / layer splitting (turn one image into a base + transparent PNG ' +
       'layers) — set `layerDecomposition: true` with a Seedream model (5.0 Pro default, or 5.5); see that ' +
       'parameter for the rules. ' +
+      'For gemini-nano-banana-3 (1K–8K, 14 ratios, transparent PNG without "checkerboard" prose, UPSCALE, ' +
+      'pixel-registered multi-layer RGBA, SVG_LAYERING, binary mask), consult skill `nano-banana-3-pe`. ' +
       'TIMING: a single render typically takes several minutes. This call blocks up to ~1 minute and ' +
       'returns ✅ DONE if the image finishes that fast; otherwise it returns ⏳ STILL RUNNING with a ' +
       '`taskId` (this is the COMMON case for normal renders). When you get STILL RUNNING the image ' +
@@ -492,8 +497,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       prompt: z
         .string()
         .describe(
-          'Image description / prompt. Required, EXCEPT when `layerDecomposition` is true — there an ' +
-          'empty string is the documented "split every layer automatically" mode.',
+          'Image prompt. Required, EXCEPT empty string is allowed for `layerDecomposition: true` ' +
+          '(auto-split) or `modelParams.nb3_task="UPSCALE"` (preferred).',
         ),
       model: modelSchema,
       ratio: ratioSchema,
