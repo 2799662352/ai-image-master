@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T17:48:49.352Z",
+  "generatedAt": "2026-12-10T21:08:37.058Z",
   "plugins": {
     "catimation-director": {
       "sig": "ed9297e1ee569776844a277ff24675ca6570fc7c3542d5b1d4a0b3a3f66c84fc",
@@ -22,8 +22,8 @@
       "version": "1.0.54"
     },
     "catimation-core": {
-      "sig": "3f9797f3fa383dfc4815dbed90b1b359acb8fc205dae3a3ebf1de4aadda2ad0c",
-      "version": "1.0.39"
+      "sig": "fe587ee39fa1be028ad1290d836444de750d81e107a1fd99a4f0b5f5722bf0c4",
+      "version": "1.0.40"
     },
     "novelai-nai5": {
       "sig": "84dcad3123438f5f3f0844f8e77df65847f4df812368250f457f36a567088bd0",
