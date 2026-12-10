@@ -161,6 +161,14 @@ export const IMAGE_CHANNELS = [
     miauOnly: false,
   },
   {
+    // Nano Banana 3: 1K/2K/4K/8K, 透明背景(TRANSPARENT), 直接放大(UPSCALE), 分层拆解, 分层 SVG, 蒙版编辑(BASE_IMAGE+MASK)。
+    id: 'gemini-nano-banana-3',
+    label: 'Nano3',
+    fullLabel: 'Nano Banana 3',
+    description: 'Nano Banana 3（当前站点）— 支持 1K/2K/4K/8K、透明底、直接放大、分层拆解、分层 SVG 与蒙版编辑，按量约 $0.02/张起（1K）。',
+    miauOnly: false,
+  },
+  {
     id: 'wan2.7-image-pro',
     label: 'Wan2.7',
     fullLabel: '万相 2.7 pro',

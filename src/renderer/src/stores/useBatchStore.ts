@@ -116,6 +116,10 @@ export interface BatchItem {
    * 空对象 = 明确「全部自动」(**不**回落到闭包值);缺省才回落。
    */
   modelParams?: Record<string, ModelParamValue>
+  /** 入队时锁定的透明背景开关（仅支持 transparentBackgroundControl 的模型）。 */
+  transparentBackground?: boolean
+  /** 入队时锁定的局部编辑蒙版（data:image/png;base64,...）。 */
+  maskImage?: string
   /**
    * 入队时锁定的分辨率档位。目前只有拆分项在用:拆分的档位是「跟随原图 / 1K /
    * 1.5K / 2K」这一套,与出图表单那套(1K/2K/4K)不是一个东西,不能跟着表单走。
@@ -144,6 +148,10 @@ export interface BatchRunOpts {
   ratio?: string
   resolution?: string
   quality?: string
+  /** 透明背景（整批默认，item 锁定值优先）。 */
+  transparentBackground?: boolean
+  /** 局部编辑蒙版（整批默认，item 锁定值优先）。 */
+  maskImage?: string | null
   /** 模型专属参数(整批默认值;item 自带的优先)。缺省 = 取 store 当前值。 */
   modelParams?: Record<string, ModelParamValue>
   referenceImages?: string[]      // base64 数组(去掉 dataURL prefix 的纯 base64)
@@ -183,6 +191,10 @@ export interface BatchState {
   ratio: string              // auto / 1:1 / 2:3 / 3:2
   resolution: string         // 0.5K / 1K / 2K / 4K
   quality: string            // auto / low / medium / high (仅 gpt-image-2)
+  /** 透明背景（仅支持 transparentBackgroundControl 的模型），不持久化。 */
+  transparentBackground: boolean
+  /** 局部编辑蒙版（data:image/png;base64,...），不持久化。 */
+  maskImage: string | null
   /**
    * 模型专属参数的**用户显式设置**(悠船原生 2K / 混沌 / 风格化……),语义同
    * `useGenerateStore.modelParams`:只存用户动过的,空对象 = 全部自动;不按模型分桶、
@@ -208,6 +220,8 @@ export interface BatchState {
       ratio?: string
       model?: string
       modelParams?: Record<string, ModelParamValue>
+      transparentBackground?: boolean
+      maskImage?: string
     },
   ) => void
   /**
@@ -254,6 +268,8 @@ export interface BatchState {
   setRatio: (r: string) => void
   setResolution: (r: string) => void
   setQuality: (q: string) => void
+  setTransparentBackground: (v: boolean) => void
+  setMaskImage: (v: string | null) => void
   /** 设置 / 清除一项模型专属参数(语义同 `useGenerateStore.setModelParam`)。 */
   setModelParam: (key: string, value: ModelParamValue | undefined, defaultValue?: ModelParamValue) => void
   resetModelParams: () => void
@@ -284,6 +300,8 @@ export const initialState = {
   ratio: 'auto',
   resolution: '2K',
   quality: 'auto',
+  transparentBackground: false,
+  maskImage: null as string | null,
   modelParams: {} as Record<string, ModelParamValue>,
   perPromptCount: 1,
   count: 1,
@@ -353,6 +371,10 @@ export const useBatchStore = create<BatchState>((set, get) => ({
           modelKey: opts?.model,
           // 拷一份:入队后用户再动参数面板,不能把已排队的项一起改掉。
           ...(opts?.modelParams ? { modelParams: { ...opts.modelParams } } : {}),
+          ...(opts?.transparentBackground !== undefined
+            ? { transparentBackground: opts.transparentBackground }
+            : {}),
+          ...(opts?.maskImage ? { maskImage: opts.maskImage } : {}),
         },
       ]),
     }))
@@ -453,6 +475,8 @@ export const useBatchStore = create<BatchState>((set, get) => ({
     const ratio = opts?.ratio ?? get().ratio
     const resolution = opts?.resolution ?? get().resolution
     const quality = opts?.quality ?? get().quality
+    const runTransparentBackground = opts?.transparentBackground ?? get().transparentBackground
+    const runMaskImage = opts?.maskImage !== undefined ? opts.maskImage : get().maskImage
     // 整批默认的模型专属参数:拷一份快照,跑的过程中用户改面板不影响这批里没带自己参数的项。
     const runModelParams = { ...(opts?.modelParams ?? get().modelParams) }
     const refRaw = opts?.referenceImages ?? get().refImages.map((r) => r.base64)
@@ -549,11 +573,6 @@ export const useBatchStore = create<BatchState>((set, get) => ({
 
           try {
             const templateKey = useTemplateStore.getState().getSelection('batch')
-            // 拆分项不套模板:它的 prompt 语义是「要拆出什么」,空串=自动全拆。
-            // 套上出图模板会把「自动全拆」变成一句风格描述,直接改掉请求的含义。
-            const finalPrompt = item.layerDecomposition
-              ? item.prompt
-              : composePromptWithTemplate(templateKey, item.prompt)
             // item 自身可能携带入队时锁定的 refs/ratio/model (用户 mid-run 切了
             // 模型 / 改了 refs 后追加的新 item), 优先取自身值, 否则 fallback 到
             // runBatch 闭包快照。model 尤其关键: 一批在跑时切顶栏模型再加队列,
@@ -570,6 +589,21 @@ export const useBatchStore = create<BatchState>((set, get) => ({
               ? undefined
               : (item.modelParams ?? runModelParams)
             const hasItemModelParams = !!itemModelParams && Object.keys(itemModelParams).length > 0
+            const itemTransparentBackground = item.layerDecomposition
+              ? false
+              : (item.transparentBackground ?? runTransparentBackground)
+            const itemMaskImage = item.layerDecomposition
+              ? undefined
+              : (item.maskImage ?? runMaskImage ?? undefined)
+            const isNb3UpscaleEmpty =
+              itemModel === 'gemini-nano-banana-3' &&
+              itemModelParams?.nb3_task === 'UPSCALE' &&
+              !item.prompt.trim()
+            // 拆分项与 NB3 UPSCALE 空提示词不套模板:套模板会把「自动全拆/保真放大」改写掉。
+            const finalPrompt =
+              item.layerDecomposition || isNb3UpscaleEmpty
+                ? item.prompt
+                : composePromptWithTemplate(templateKey, item.prompt)
             // 拆分项不过 stripDataUrl:它会把 data URL 削成裸 base64,再由
             // normalizeImageSource 用默认 mime(jpeg)包回去 —— 一张 PNG 图层源
             // 就这么被贴上 jpeg 的标签。普通批量项沿用原行为不动。
@@ -590,6 +624,8 @@ export const useBatchStore = create<BatchState>((set, get) => ({
               count,
               referenceImages: itemRefs.length > 0 ? itemRefs : undefined,
               signal: ac.signal,
+              ...(itemTransparentBackground ? { transparentBackground: true } : {}),
+              ...(itemMaskImage ? { maskImage: itemMaskImage } : {}),
               ...(item.layerDecomposition ? { layerDecomposition: true } : {}),
               ...(hasItemModelParams ? { modelParams: { ...itemModelParams } } : {}),
             })
@@ -849,6 +885,8 @@ export const useBatchStore = create<BatchState>((set, get) => ({
   setRatio: (r) => set({ ratio: r }),
   setResolution: (r) => set({ resolution: r }),
   setQuality: (q) => set({ quality: q }),
+  setTransparentBackground: (v) => set({ transparentBackground: v }),
+  setMaskImage: (v) => set({ maskImage: v }),
   setModelParam: (key, value, defaultValue) =>
     set((s) => {
       const next = { ...s.modelParams }

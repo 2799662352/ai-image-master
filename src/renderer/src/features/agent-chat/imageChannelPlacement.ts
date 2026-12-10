@@ -92,7 +92,8 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   'custom-model-og-v2.5-f': featured(4, GPT_SERIES, '速度优先，文生图主力，一次 1–4 张'),
   'custom-model-og-v2.5-s': featured(5, GPT_SERIES, '画质 / 改图精度优先，一次 1–4 张'),
   'gemini-nano-banana-2.1': featured(6, GEMINI_SERIES, '图中文字、多轮改图一致性更好'),
-  'wan2.7-image-pro': featured(7, ALIBABA_SERIES, '阿里万相，超清 / 组图'),
+  'gemini-nano-banana-3': featured(7, GEMINI_SERIES, 'Nano Banana 3，1K–8K、透明底、放大、分层拆解、分层 SVG 与蒙版编辑'),
+  'wan2.7-image-pro': featured(8, ALIBABA_SERIES, '阿里万相，超清 / 组图'),
 
   // 2.6 官转:Sunburst 是常用里默认渠道(腾讯 2.6 Sunburst)的官转同款,进备用;Flare 的腾讯同款
   // (og-v2.6-f)不在常用里,没有可指的 backupOf,只在「按系列」里。

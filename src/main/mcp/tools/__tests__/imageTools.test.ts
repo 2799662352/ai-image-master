@@ -4,6 +4,7 @@ import { registerImageTools } from '../imageTools'
 import { ImageTaskManager } from '../imageTaskRegistry'
 import {
   GPT_IMAGE_26_PARAM_SPECS,
+  NANO_BANANA_3_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   YOUCHUAN_V8_PARAM_SPECS,
@@ -114,7 +115,8 @@ describe('registerImageTools / generate_image schema', () => {
     const { tools, server, router } = capture()
     registerImageTools(server, router)
     const schema = tools.find((t) => t.name === 'generate_image')!.config.inputSchema
-    expect(schema.safeParse({ prompt: 'x', resolution: '8K' }).success).toBe(false)
+    expect(schema.safeParse({ prompt: 'x', resolution: '8K' }).success).toBe(true)
+    expect(schema.safeParse({ prompt: 'x', resolution: '16K' }).success).toBe(false)
     expect(schema.safeParse({ prompt: 'x', quality: 'ultra' }).success).toBe(false)
     expect(schema.safeParse({ prompt: 'x', quality: 'xhigh' }).success).toBe(true)
     expect(schema.safeParse({ prompt: 'x', quality: 'max' }).success).toBe(true)
@@ -190,6 +192,7 @@ describe('registerImageTools / generate_image schema', () => {
       'wan2.7-image-pro',
       'gemini-3.1-flash-image',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'youchuan-v8.2',
       'youchuan-v8.2-turbo',
       'doubao-seedream-5-0-pro-260628',
@@ -231,6 +234,7 @@ describe('registerImageTools / generate_image schema', () => {
                 ...NOVELAI_V5_PARAM_SPECS,
                 ...GPT_IMAGE_26_PARAM_SPECS,
                 ...TENCENT_IMAGE_26_PARAM_SPECS,
+                ...NANO_BANANA_3_PARAM_SPECS,
               ].map((s) => s.key),
             ),
           ].sort(),

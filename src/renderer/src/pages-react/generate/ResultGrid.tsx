@@ -3,7 +3,7 @@ import type { GenerateRun, ResultUploadMeta } from '../../stores/useGenerateStor
 import { useGenerateStore } from '../../stores/useGenerateStore'
 import { StatusCard } from '../../components/shared/result-cards/StatusCard'
 import { CosResultThumb, DoneMarks, UploadBadge } from '../../components/shared/result-cards/CosResultThumb'
-import { buildDownloadFilename, downloadImage } from '../../components/shared/result-cards/download'
+import { buildDownloadFilename, downloadImage, isSvgImageUrl } from '../../components/shared/result-cards/download'
 import ImageEditToolbar from '../../components/shared/image-editors/ImageEditToolbar'
 import ImageEditorModal from '../../components/shared/image-editors/ImageEditorModal'
 import { addImageUrlToReferences } from '../../components/shared/image-editors/referenceTargets'
@@ -187,7 +187,14 @@ export function ResultGrid({
             data-testid={`run-card-${run.id}`}
             index={seq}
             status={run.status}
-            prompt={run.prompt || (run.overrides.layerDecomposition ? '图层分离' : '')}
+            prompt={
+              run.prompt ||
+              (run.overrides.layerDecomposition
+                ? '图层分离'
+                : run.overrides.modelParams?.nb3_task === 'UPSCALE'
+                  ? 'UPSCALE 直接放大'
+                  : '')
+            }
             startedAt={run.startedAt}
             expectedSeconds={run.status === 'running' ? expectedSecondsFor?.(run.modelKey) : undefined}
             error={run.error}
@@ -234,14 +241,24 @@ export function ResultGrid({
                     {`▤ ${group.length} 层`}
                   </span>
                 ) : (
-                  <ImageEditToolbar
-                    theme="default"
-                    imageUrl={url}
-                    onOpenEditor={(type) => setEditorState({ url, type })}
-                    onInjectPrompt={injectPrompt}
-                    onAddReference={(u) => addImageUrlToReferences('generate', u)}
-                    onLayerSplit={onLayerSplit}
-                  />
+                  <>
+                    {isSvgImageUrl(url) && (
+                      <span
+                        className="absolute left-1 top-1 z-10 border border-cyan-400/70 bg-zinc-950/85 px-1.5 py-px font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-300"
+                        data-testid="svg-layer-badge"
+                      >
+                        SVG 矢量
+                      </span>
+                    )}
+                    <ImageEditToolbar
+                      theme="default"
+                      imageUrl={url}
+                      onOpenEditor={(type) => setEditorState({ url, type })}
+                      onInjectPrompt={injectPrompt}
+                      onAddReference={(u) => addImageUrlToReferences('generate', u)}
+                      onLayerSplit={onLayerSplit}
+                    />
+                  </>
                 )}
                 <UploadBadge status={m?.uploadStatus} error={m?.uploadError} />
                 <DoneMarks />
@@ -250,7 +267,9 @@ export function ResultGrid({
             onOpen={activate}
             onEdit={canEdit ? () => onEditFromResult!(snapshot!) : undefined}
             editTitle={group ? '把这次拆分用的 prompt / 比例 / 参考图灌回输入框' : undefined}
-            onDownload={() => void downloadImage(url, buildDownloadFilename('generate', i, snapshot?.prompt ?? ''))}
+            onDownload={() =>
+              void downloadImage(url, buildDownloadFilename('generate', i, snapshot?.prompt ?? '', url))
+            }
             onRemove={
               onRemoveResult && m
                 ? () => {

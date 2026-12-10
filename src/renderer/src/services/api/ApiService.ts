@@ -23,6 +23,8 @@ import {
 import {
   GIF_FRAME_LONG_EDGE,
   GPT_IMAGE_26_PARAM_SPECS,
+  NANO_BANANA_3_MODEL_ID,
+  NANO_BANANA_3_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   gifSvgFamilyOf,
   gptImage26OutputOf,
@@ -1185,6 +1187,89 @@ const GPT_IMAGE_SIZE_QUALITY_MODELS: ReadonlySet<string> = new Set([
  * 同一张合成图 + 同一个遮罩,1024² low):**flare 与 sunburst 各发了一次**,都 200,
  * 黄色星星像素 16278 → 0,遮罩外每通道平均差 flare 1.70 / sunburst 2.17。
  */
+/** Gemini 原生 `:generateContent` `inlineData.mimeType` 白名单（传 `image/jpg` 会直接 400）。 */
+export const GEMINI_ALLOWED_INLINE_MIMES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+])
+
+/** Nano Banana 3 同步接口超时下限：常规 ≥ 360s，8K / 分层 / SVG / 蒙版 ≥ 900s。 */
+export const GEMINI_NB3_MIN_NORMAL_TIMEOUT_MS = 360_000
+export const GEMINI_NB3_MIN_HEAVY_TIMEOUT_MS = 900_000
+export const GEMINI_NATIVE_DEFAULT_TIMEOUT_MS = 2_000_000
+
+/**
+ * 规范化 Gemini 原生 `inline_data.mime_type`：
+ * - `image/jpg` 映射为 `image/jpeg`（上游不认 `image/jpg`，直接 400）；
+ * - 其余只放行文档规定的 5 种格式（png / jpeg / webp / heic / heif），避免带着非法类型白打上游。
+ */
+export function normalizeGeminiInlineMime(rawMime: string): string {
+  const lowered = rawMime.trim().toLowerCase()
+  const mapped = lowered === 'image/jpg' ? 'image/jpeg' : lowered
+  if (GEMINI_ALLOWED_INLINE_MIMES.has(mapped)) return mapped
+  throw new Error(
+    `Gemini 原生接口不支持图片格式「${rawMime}」，仅支持 image/png、image/jpeg、image/webp、image/heic、image/heif。`,
+  )
+}
+
+export function isNanoBanana3HeavyTask(options: {
+  model?: string
+  resolution?: string
+  maskImage?: string
+  modelParams?: Record<string, unknown>
+}): boolean {
+  if (options.model !== NANO_BANANA_3_MODEL_ID) return false
+  return (
+    options.resolution === '8K' ||
+    !!options.maskImage ||
+    options.modelParams?.nb3_task === 'UPSCALE' ||
+    options.modelParams?.nb3_task === 'SVG_LAYERING' ||
+    options.modelParams?.nb3_multi_layer === true
+  )
+}
+
+export function resolveGeminiNativeTimeoutMs(options: {
+  model?: string
+  resolution?: string
+  maskImage?: string
+  modelParams?: Record<string, unknown>
+}): number {
+  const minFloor = isNanoBanana3HeavyTask(options)
+    ? GEMINI_NB3_MIN_HEAVY_TIMEOUT_MS
+    : options.model === NANO_BANANA_3_MODEL_ID
+      ? GEMINI_NB3_MIN_NORMAL_TIMEOUT_MS
+      : 0
+  return Math.max(GEMINI_NATIVE_DEFAULT_TIMEOUT_MS, minFloor)
+}
+
+/**
+ * 把 CATIMATION 灯箱擦除产生的 alpha 镂空遮罩（`alpha < 128` = 允许重绘，`alpha >= 128` = 保留）
+ * 转为 Nano Banana 3 `MASK` 要求的二值黑白不透明像素（白=编辑、黑=保留、全不透明 `alpha = 255`）。
+ * 若输入像素本身已全不透明（调用方直接传了黑白二值蒙版），返回 `false` 保持原图不动。
+ */
+export function convertAlphaMaskPixelsToNb3Binary(rgba: Uint8ClampedArray): boolean {
+  let hasTransparency = false
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] < 255) {
+      hasTransparency = true
+      break
+    }
+  }
+  if (!hasTransparency) return false
+  for (let i = 0; i < rgba.length; i += 4) {
+    const editable = rgba[i + 3] < 128
+    const v = editable ? 255 : 0
+    rgba[i] = v
+    rgba[i + 1] = v
+    rgba[i + 2] = v
+    rgba[i + 3] = 255
+  }
+  return true
+}
+
 export const MASK_INPAINT_MODELS: ReadonlySet<string> = new Set([
   'gpt-image-2',
   'gpt-image-2-vip',
@@ -1196,6 +1281,7 @@ export const MASK_INPAINT_MODELS: ReadonlySet<string> = new Set([
   'custom-model-og-v2.5-s',
   'custom-model-og-v2.6-f',
   'custom-model-og-v2.6-s',
+  NANO_BANANA_3_MODEL_ID,
 ])
 
 // gpt-image-2 与腾讯 image2(custom-imagemodel-gt) 共用同一套「比例 × 分辨率(1K/2K/4K) × 清晰度」
@@ -1965,6 +2051,72 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
       resolutionControl: true
     }
   },
+  'gemini-nano-banana-3': {
+    name: '🍌 Nano Banana 3',
+    vendor: 'google',
+    displayName: '20s，gemini-nano-banana-3 谷歌原生端点请求，支持 1K/2K/4K/8K、透明底、直接放大、分层拆解、分层 SVG、蒙版编辑，按量约 $0.02/张起(1K)',
+    // NanoBanana3 分组 0.6x 按量计费：输入 $0.90/M、非图片输出(文本/思考/SVG XML) $4.50/M、
+    // 图片输出 $18.00/M。仅图片 tokens：1K ~$0.0202、2K ~$0.0302、4K ~$0.0680、8K ~$0.2041。
+    price: 0.0202,
+    time: '20s',
+    isNew: true,
+    baseURL: 'https://api.apiyi.com/v1beta/models/gemini-nano-banana-3:generateContent',
+    apiType: 'gemini-native',
+    inlineRefImageAsBase64: true,
+    internalPrompt: '生成图片：',
+    ratios: [
+      { key: 'auto', label: '自适应', description: '智能' },
+      { key: '1:1', label: '方形 1:1', description: '常用' },
+      { key: '16:9', label: '横版 16:9', description: '宽屏' },
+      { key: '9:16', label: '竖版 9:16', description: '竖屏' },
+      { key: '4:3', label: '横版 4:3', description: '标准' },
+      { key: '3:4', label: '竖版 3:4', description: '标准' },
+      { key: '3:2', label: '横版 3:2', description: '经典' },
+      { key: '2:3', label: '竖版 2:3', description: '经典' },
+      { key: '21:9', label: '影院 21:9', description: '超宽屏' },
+      { key: '5:4', label: '横版 5:4', description: '传统' },
+      { key: '4:5', label: '竖版 4:5', description: '社媒' },
+      { key: '4:1', label: '超横版 4:1', description: '横幅' },
+      { key: '1:4', label: '超竖版 1:4', description: '长图' },
+      { key: '8:1', label: '极横版 8:1', description: '横幅' },
+      { key: '1:8', label: '极竖版 1:8', description: '信息图' }
+    ],
+    resolutions: [
+      { key: '1K', label: '1K 标准', description: '高效' },
+      { key: '2K', label: '2K 高清', description: '稍慢速度' },
+      { key: '4K', label: '4K 超清', description: '印刷所需' },
+      { key: '8K', label: '8K 极致', description: '按量 ~$0.20' }
+    ],
+    defaultResolution: '1K',
+    resolutionMap: {
+      '1:1':  { '1K': '1024×1024', '2K': '2048×2048', '4K': '4096×4096', '8K': '8192×8192' },
+      '2:3':  { '1K': '848×1264',  '2K': '1696×2528', '4K': '3392×5056', '8K': '6784×10112' },
+      '3:2':  { '1K': '1264×848',  '2K': '2528×1696', '4K': '5056×3392', '8K': '10112×6784' },
+      '3:4':  { '1K': '896×1200',  '2K': '1792×2400', '4K': '3584×4800', '8K': '7168×9600' },
+      '4:3':  { '1K': '1200×896',  '2K': '2400×1792', '4K': '4800×3584', '8K': '9600×7168' },
+      '4:5':  { '1K': '928×1152',  '2K': '1856×2304', '4K': '3712×4608', '8K': '7424×9216' },
+      '5:4':  { '1K': '1152×928',  '2K': '2304×1856', '4K': '4608×3712', '8K': '9216×7424' },
+      '9:16': { '1K': '768×1376',  '2K': '1536×2752', '4K': '3072×5504', '8K': '6144×11008' },
+      '16:9': { '1K': '1376×768',  '2K': '2752×1536', '4K': '5504×3072', '8K': '11008×6144' },
+      '21:9': { '1K': '1584×672',  '2K': '3168×1344', '4K': '6336×2688', '8K': '12672×5376' },
+      '4:1':  { '1K': '2048×512',  '2K': '4096×1024', '4K': '8192×2048', '8K': '16384×4096' },
+      '1:4':  { '1K': '512×2048',  '2K': '1024×4096', '4K': '2048×8192', '8K': '4096×16384' },
+      '8:1':  { '1K': '2928×352',  '2K': '5856×704',  '4K': '11712×1408', '8K': '23424×2816' },
+      '1:8':  { '1K': '352×2928',  '2K': '704×5856',  '4K': '1408×11712', '8K': '2816×23424' },
+      'auto': { '1K': '自适应', '2K': '自适应', '4K': '自适应', '8K': '自适应' }
+    },
+    capabilities: {
+      multipleImages: false,
+      customSize: true,
+      aspectRatioControl: true,
+      referenceImage: true,
+      imageEdit: true,
+      maxOutputs: 1,
+      resolutionControl: true,
+      transparentBackgroundControl: true,
+      modelParams: NANO_BANANA_3_PARAM_SPECS
+    }
+  },
   'gemini-3-pro-image': {
     name: '🍌 Nano Banana Pro',
     vendor: 'google',
@@ -2511,6 +2663,7 @@ const MODEL_DISPLAY_ORDER: readonly string[] = [
   'custom-model-og-v2.6-s',
   'gemini-3.1-flash-image',
   'gemini-nano-banana-2.1',
+  'gemini-nano-banana-3',
   'wan2.7-image-pro',
   'qwen-image-3.0-pro',
   'youchuan-v8.2',
@@ -2743,14 +2896,21 @@ export class ApiService {
         // 所以一次都不自动重试,失败交给用户在界面上点重试。
         // NovelAI 同理:按张计费,上游可能已经开跑,重试 = 多扣一次。
         // 2.6(apiyi / 腾讯)的 GIF / SVG 同理(一次要几十秒、写手模型另算,5xx 后重试 = 再来一遍整套)。
+        // Nano Banana 3 重任务(8K / 放大 / 分层 / SVG / 蒙版)是同步扣费接口,断连重试会重复扣费。
         YOUCHUAN_IMAGE_MODELS.has(modelKey) ||
         NOVELAI_IMAGE_MODELS.has(modelKey) ||
-        this.resolveGifSvgExtra(modelConfig, modelKey, modelParams) !== null
+        this.resolveGifSvgExtra(modelConfig, modelKey, modelParams) !== null ||
+        isNanoBanana3HeavyTask({ model: modelKey, resolution, maskImage, modelParams })
           ? { maxRetries: 0 }
           : { maxRetries: 2, retryDelay: 2000 }
       )
 
-      const result = await this.parseResponse(response, modelConfig, layerDecomposition)
+      const result = await this.parseResponse(
+        response,
+        modelConfig,
+        layerDecomposition,
+        modelKey === NANO_BANANA_3_MODEL_ID && modelParams?.nb3_multi_layer === true,
+      )
       
       // 标记 Flux 图片为临时的
       if (modelConfig.apiType === 'flux-kontext' && result.success) {
@@ -3568,12 +3728,20 @@ export class ApiService {
     // - multipart(gpt-image-2 已在上面分支返回；Flux / sora-chat 直接用 URL)不走这里。
     let resolvedRefs = referenceImages
     let resolvedImageBase64 = imageBase64
+    let resolvedMaskImage = maskImage
     const needsBase64Sources = wantsInlineBase64ForModel(modelConfig)
     if (needsBase64Sources) {
       resolvedRefs = await this.resolveSourcesToDataUrls(referenceImages)
       if (imageBase64 && /^https?:\/\//i.test(imageBase64)) {
         const r = await this.resolveSourcesToDataUrls([imageBase64])
         resolvedImageBase64 = r?.[0] ?? imageBase64
+      }
+      if (maskImage && /^https?:\/\//i.test(maskImage)) {
+        const r = await this.resolveSourcesToDataUrls([maskImage])
+        resolvedMaskImage = r?.[0] ?? maskImage
+      }
+      if (model === NANO_BANANA_3_MODEL_ID && resolvedMaskImage) {
+        resolvedMaskImage = await this.normalizeNb3MaskDataUrl(resolvedMaskImage)
       }
     }
 
@@ -3584,6 +3752,7 @@ export class ApiService {
       resolution,
       referenceImages: resolvedRefs,
       imageBase64: resolvedImageBase64,
+      maskImage: resolvedMaskImage,
       negativePrompt,
       seed,
       count,
@@ -3609,9 +3778,12 @@ export class ApiService {
     this.logImageRequest(model, url, body)
 
     // 与 gpt-image-2 系列对齐：所有模型（Gemini-native / Flux / 通用 OpenAI-compat）
-    // 都给约 2000s（~33 分钟）的软天花板，避免 Nano Banana Pro 等长耗时模型在上游排队 /
-    // 高峰期被过早截断（宁可等真实结果或明确报错）。
-    const fetchSignal = this.composeTimeoutSignal(signal, 2_000_000)
+    // 都给 ≥ 2000s（~33 分钟）的软天花板；Nano Banana 3 通过 resolveGeminiNativeTimeoutMs
+    // 显式保证常规 ≥ 360s、8K/分层/SVG/蒙版 ≥ 900s，避免同步扣费接口提前断连。
+    const requestTimeoutMs = modelConfig.apiType === 'gemini-native'
+      ? resolveGeminiNativeTimeoutMs({ model, resolution, maskImage: resolvedMaskImage, modelParams })
+      : 2_000_000
+    const fetchSignal = this.composeTimeoutSignal(signal, requestTimeoutMs)
 
     const resp = await fetch(url, {
       method: 'POST',
@@ -4150,6 +4322,38 @@ export class ApiService {
   }
 
   /**
+   * 兼容灯箱擦除遮罩（alpha=0 镂空 PNG）与原生 NB3 蒙版（不透明黑白二值 PNG）：
+   * 仅当浏览器环境支持 Canvas 且检测到透明像素时转换为白=编辑/黑=保留的不透明 PNG。
+   */
+  private async normalizeNb3MaskDataUrl(dataUrl: string): Promise<string> {
+    if (!/^data:image\/png;base64,/i.test(dataUrl)) return dataUrl
+    if (typeof document === 'undefined' || typeof Image === 'undefined') return dataUrl
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = () => reject(new Error('mask load failed'))
+        el.src = dataUrl
+      })
+      const w = img.naturalWidth || img.width
+      const h = img.naturalHeight || img.height
+      if (!w || !h) return dataUrl
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return dataUrl
+      ctx.drawImage(img, 0, 0, w, h)
+      const imgData = ctx.getImageData(0, 0, w, h)
+      if (!convertAlphaMaskPixelsToNb3Binary(imgData.data)) return dataUrl
+      ctx.putImageData(imgData, 0, 0)
+      return canvas.toDataURL('image/png')
+    } catch {
+      return dataUrl
+    }
+  }
+
+  /**
    * 构建请求体
    */
   private buildRequestBody(options: {
@@ -4159,6 +4363,7 @@ export class ApiService {
     resolution?: string
     referenceImages?: string[]
     imageBase64?: string
+    maskImage?: string
     negativePrompt?: string
     seed?: number
     count?: number
@@ -4167,7 +4372,7 @@ export class ApiService {
     layerDecomposition?: boolean
     modelParams?: Record<string, unknown>
   }): any {
-    const { prompt, model, ratio, resolution, referenceImages, imageBase64, negativePrompt, seed, count, transparentBackground, modelConfig, layerDecomposition, modelParams } = options
+    const { prompt, model, ratio, resolution, referenceImages, imageBase64, maskImage, negativePrompt, seed, count, transparentBackground, modelConfig, layerDecomposition, modelParams } = options
 
     // 悠船(Midjourney):自己的一套请求形态(顶层 aspect_ratio + 模型专属参数,无 size / n)
     if (YOUCHUAN_IMAGE_MODELS.has(model)) {
@@ -4186,10 +4391,14 @@ export class ApiService {
     if (modelConfig.apiType === 'gemini-native') {
       return this.buildGeminiNativePayload({
         prompt,
+        model,
         ratio,
         resolution,
         referenceImages,
         imageBase64,
+        maskImage,
+        transparentBackground,
+        modelParams,
         modelConfig
       })
     }
@@ -4382,59 +4591,242 @@ export class ApiService {
     return payload
   }
 
+  /** 把单张图片来源编码为 Gemini 原生 part（inline_data / file_data），并按文档校验 MIME 白名单。 */
+  private buildGeminiImagePart(img: string): Record<string, unknown> | null {
+    const normalized = this.normalizeImageSource(img)
+    if (!normalized) return null
+    if (normalized.startsWith('data:')) {
+      const match = normalized.match(/^data:([^;]+);base64,(.+)$/i)
+      if (match) {
+        return {
+          inline_data: {
+            mime_type: normalizeGeminiInlineMime(match[1]),
+            data: match[2],
+          },
+        }
+      }
+      throw new Error('Gemini 原生接口要求参考图为合法的 data:image/...;base64,... 格式。')
+    }
+    if (/^https?:\/\//i.test(normalized)) {
+      // URL 直传:Gemini generateContent 的 file_data.file_uri。
+      // 省去渲染端 fetch→base64,直接把 COS/远端图链接交给上游抓取。
+      return {
+        file_data: {
+          mime_type: this.guessImageMimeFromUrl(normalized),
+          file_uri: normalized,
+        },
+      }
+    }
+    return null
+  }
+
   /**
    * 构建 Gemini Native 请求体
+   * - 支持标准文生图 / 图片编辑（1 个 text part + N 个 inline_data part，每段只含其一）
+   * - 支持 Nano Banana 3 全部高级模式：透明背景、直接放大(UPSCALE)、分层拆解、分层 SVG(SVG_LAYERING)、蒙版编辑(BASE_IMAGE + MASK)
+   * - 默认绝不传 `imageConfig.imageOutputOptions`（仅 Vertex 支持，AI Studio 线路直接 400）
    */
   private buildGeminiNativePayload(options: {
     prompt: string
+    model?: string
     ratio?: string
     resolution?: string
     referenceImages?: string[]
     imageBase64?: string
+    maskImage?: string
+    transparentBackground?: boolean
+    modelParams?: Record<string, unknown>
     modelConfig: ModelConfig
   }): any {
-    const { prompt, ratio, resolution, referenceImages, imageBase64, modelConfig } = options
+    const {
+      prompt,
+      model,
+      ratio,
+      resolution,
+      referenceImages,
+      imageBase64,
+      maskImage,
+      transparentBackground,
+      modelParams,
+      modelConfig,
+    } = options
 
-    const parts: any[] = [{ text: `${modelConfig.internalPrompt || ''}${prompt}` }]
+    const isNanoBanana3 =
+      model === NANO_BANANA_3_MODEL_ID ||
+      modelConfig.capabilities?.modelParams === NANO_BANANA_3_PARAM_SPECS
 
-    // 添加编辑图片或参考图
+    let nb3Task: 'UPSCALE' | 'SVG_LAYERING' | undefined
+    let thinkingConfig: { thinkingLevel: string } | undefined
+    let multiLayer = false
+
+    if (isNanoBanana3 && modelParams && Object.keys(modelParams).length > 0) {
+      const resolved = resolveModelParams(NANO_BANANA_3_PARAM_SPECS, modelParams)
+      if (resolved.errors.length > 0) {
+        throw new Error(resolved.errors.join('；'))
+      }
+      if (resolved.values.nb3_task === 'UPSCALE' || resolved.values.nb3_task === 'SVG_LAYERING') {
+        nb3Task = resolved.values.nb3_task
+      }
+      if (typeof resolved.values.nb3_thinking_level === 'string') {
+        thinkingConfig = { thinkingLevel: resolved.values.nb3_thinking_level }
+      }
+      multiLayer = resolved.values.nb3_multi_layer === true
+    }
+
     const imageSources = imageBase64 ? [imageBase64] : (referenceImages || [])
-    for (const img of imageSources) {
-      const normalized = this.normalizeImageSource(img)
-      if (!normalized) continue
-      if (normalized.startsWith('data:image/')) {
-        // base64 内联
-        const match = normalized.match(/^data:(image\/[^;]+);base64,(.+)$/)
-        if (match) {
-          parts.push({
-            inline_data: {
-              mime_type: match[1],
-              data: match[2]
-            }
-          })
-        }
-      } else if (/^https?:\/\//i.test(normalized)) {
-        // URL 直传:Gemini generateContent 的 file_data.file_uri。
-        // 省去渲染端 fetch→base64,直接把 COS/远端图链接交给上游抓取。
-        parts.push({
-          file_data: {
-            mime_type: this.guessImageMimeFromUrl(normalized),
-            file_uri: normalized
-          }
-        })
+
+    // Nano Banana 3 蒙版编辑：BASE_IMAGE + MASK(PNG) + text，最小化 generationConfig（禁传 imageConfig）
+    if (isNanoBanana3 && maskImage) {
+      if (transparentBackground) {
+        throw new Error('Nano Banana 3 蒙版编辑不可与透明背景同时使用。')
+      }
+      if (nb3Task) {
+        throw new Error('Nano Banana 3 蒙版编辑不可与放大（UPSCALE）或分层 SVG（SVG_LAYERING）同时使用。')
+      }
+      if (multiLayer) {
+        throw new Error('Nano Banana 3 蒙版编辑不可与分层拆解同时使用。')
+      }
+      if (imageSources.length === 0) {
+        throw new Error('Nano Banana 3 蒙版编辑需要提供 1 张底图与 1 张 PNG 蒙版图。')
+      }
+      const basePart = this.buildGeminiImagePart(imageSources[0])
+      const maskPart = this.buildGeminiImagePart(maskImage)
+      if (!basePart || !maskPart) {
+        throw new Error('Nano Banana 3 蒙版编辑的底图或蒙版图格式无效。')
+      }
+      const maskMime =
+        (maskPart.inline_data as { mime_type?: string } | undefined)?.mime_type ??
+        (maskPart.file_data as { mime_type?: string } | undefined)?.mime_type
+      if (maskMime !== 'image/png') {
+        throw new Error(`Nano Banana 3 蒙版编辑要求蒙版图为 PNG（image/png），当前为「${maskMime ?? '未知'}」。`)
+      }
+      const extraRefParts: Record<string, unknown>[] = []
+      for (const extraSrc of imageSources.slice(1)) {
+        const extraPart = this.buildGeminiImagePart(extraSrc)
+        if (extraPart) extraRefParts.push(extraPart)
+      }
+      const maskGenerationConfig: Record<string, unknown> = {
+        responseModalities: ['IMAGE'],
+      }
+      if (thinkingConfig) maskGenerationConfig.thinkingConfig = thinkingConfig
+      return {
+        contents: [{
+          role: 'user',
+          parts: [
+            { ...basePart, imageMetadata: { referenceType: 'BASE_IMAGE' } },
+            { ...maskPart, imageMetadata: { referenceType: 'MASK' } },
+            ...extraRefParts,
+            { text: prompt },
+          ],
+        }],
+        generationConfig: maskGenerationConfig,
       }
     }
 
-    const imageConfig: any = {}
-    
+    // Nano Banana 3 直接放大（UPSCALE）：只传图片 part（不传 text），imageConfig 只含 imageSize + task（不传 aspectRatio）
+    if (isNanoBanana3 && nb3Task === 'UPSCALE') {
+      if (transparentBackground) {
+        throw new Error('Nano Banana 3 直接放大（UPSCALE）不支持透明背景参数。')
+      }
+      if (multiLayer) {
+        throw new Error('Nano Banana 3 直接放大（UPSCALE）不可与分层拆解同时使用。')
+      }
+      if (imageSources.length === 0) {
+        throw new Error('Nano Banana 3 直接放大（UPSCALE）需要提供 1 张输入图片。')
+      }
+      const targetSize = resolution || '2K'
+      if (targetSize !== '2K' && targetSize !== '4K' && targetSize !== '8K') {
+        throw new Error(`Nano Banana 3 直接放大（UPSCALE）目标分辨率仅支持 2K / 4K / 8K，不支持「${targetSize}」。`)
+      }
+      const imagePart = this.buildGeminiImagePart(imageSources[0])
+      if (!imagePart) {
+        throw new Error('Nano Banana 3 直接放大（UPSCALE）输入图片格式无效。')
+      }
+      return {
+        contents: [{
+          role: 'user',
+          parts: [imagePart],
+        }],
+        generationConfig: {
+          responseModalities: ['IMAGE'],
+          imageConfig: {
+            imageSize: targetSize,
+            task: 'UPSCALE',
+          },
+        },
+      }
+    }
+
+    // Nano Banana 3 分层 SVG（SVG_LAYERING）：responseModalities 为 ["TEXT", "IMAGE"]，仅支持 1K / 2K
+    if (isNanoBanana3 && nb3Task === 'SVG_LAYERING') {
+      if (transparentBackground) {
+        throw new Error('Nano Banana 3 分层 SVG（SVG_LAYERING）不支持透明背景参数。')
+      }
+      if (multiLayer) {
+        throw new Error('Nano Banana 3 分层 SVG（SVG_LAYERING）不可与光栅分层拆解同时使用。')
+      }
+      const targetSize = resolution || '2K'
+      if (targetSize !== '1K' && targetSize !== '2K') {
+        throw new Error(`Nano Banana 3 分层 SVG（SVG_LAYERING）仅支持 1K 或 2K，不支持「${targetSize}」。`)
+      }
+      const parts: any[] = [{ text: `${modelConfig.internalPrompt || ''}${prompt}` }]
+      for (const img of imageSources) {
+        const part = this.buildGeminiImagePart(img)
+        if (part) parts.push(part)
+      }
+      const svgImageConfig: Record<string, unknown> = {
+        imageSize: targetSize,
+        task: 'SVG_LAYERING',
+      }
+      if (ratio && ratio !== 'auto') {
+        svgImageConfig.aspectRatio = ratio
+      }
+      const svgGenConfig: Record<string, unknown> = {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: svgImageConfig,
+      }
+      if (thinkingConfig) svgGenConfig.thinkingConfig = thinkingConfig
+      return {
+        contents: [{
+          role: 'user',
+          parts,
+        }],
+        generationConfig: svgGenConfig,
+      }
+    }
+
+    const parts: any[] = [{ text: `${modelConfig.internalPrompt || ''}${prompt}` }]
+
+    // 添加编辑图片或参考图（每段只含 text 或 inline_data 之一）
+    for (const img of imageSources) {
+      const part = this.buildGeminiImagePart(img)
+      if (part) parts.push(part)
+    }
+
+    const imageConfig: Record<string, unknown> = {}
+
     // 只有非自适应模式才传递 aspectRatio
     if (ratio && ratio !== 'auto') {
       imageConfig.aspectRatio = ratio
     }
 
-    // 只有支持分辨率控制的模型才传递 imageSize
-    if (modelConfig.capabilities?.aspectRatioControl && resolution) {
-      imageConfig.imageSize = resolution
+    // 只有支持分辨率控制的模型才传递 imageSize；Nano Banana 3 显式带 imageSize（默认 1K）
+    const effectiveResolution = resolution || (isNanoBanana3 ? (modelConfig.defaultResolution || '1K') : undefined)
+    if (modelConfig.capabilities?.aspectRatioControl && effectiveResolution) {
+      imageConfig.imageSize = effectiveResolution
+    }
+
+    // 透明背景（双线兼容：只传 background:"TRANSPARENT"，绝不传 imageOutputOptions）
+    if (transparentBackground && modelConfig.capabilities?.transparentBackgroundControl) {
+      imageConfig.background = 'TRANSPARENT'
+    }
+
+    const generationConfig: Record<string, unknown> = {
+      responseModalities: ['IMAGE'],
+      imageConfig,
+    }
+    if (thinkingConfig) {
+      generationConfig.thinkingConfig = thinkingConfig
     }
 
     return {
@@ -4442,10 +4834,7 @@ export class ApiService {
         role: 'user',
         parts
       }],
-      generationConfig: {
-        responseModalities: ['IMAGE'],
-        imageConfig
-      }
+      generationConfig
     }
   }
 
@@ -4807,6 +5196,7 @@ export class ApiService {
     response: Response,
     _modelConfig: ModelConfig,
     layerDecomposition = false,
+    preserveAllGeminiParts = false,
   ): Promise<GenerateResult> {
     // 先读 text，再自己 JSON.parse —— 不要直接 response.json()。
     // 网关限流 / 5xx / 被劫持时常返回 HTML 错误页或空体，response.json() 会抛
@@ -4871,7 +5261,7 @@ export class ApiService {
       return { success: false, error: dashScopeError, rawResponse: data }
     }
 
-    const images = extractImagesFromApiResponse(data)
+    const images = extractImagesFromApiResponse(data, { preserveAllGeminiParts })
 
     if (images.length === 0) {
       const raw = JSON.stringify(data).slice(0, 2000)
@@ -4895,6 +5285,34 @@ export class ApiService {
         const ordered = layers.map(layer => layer.url)
         return { success: true, images: ordered, urls: ordered, layers }
       }
+    }
+
+    // Google Nano Banana 3 多层拆解（nb3_multi_layer）：
+    // 官方文档指出响应顺序不保证背景在第一位，通常不透明的 JPEG 为背景底图、带 Alpha 的 PNG 为前景图层。
+    // 将不透明背景排至 zIndex=0、前景排至 zIndex=1..N 并构造 layers，直接复用 LayerStackViewer 分层查看与下载。
+    if (preserveAllGeminiParts && images.length > 1) {
+      const backgrounds: string[] = []
+      const foregrounds: string[] = []
+      for (const img of images) {
+        if (/^data:image\/jpe?g/i.test(img)) backgrounds.push(img)
+        else foregrounds.push(img)
+      }
+      const ordered = backgrounds.length > 0 ? [...backgrounds, ...foregrounds] : images
+      const layers: ImageLayer[] = ordered.map((url, idx) => {
+        const mimeMatch = /^data:([^;,]+)/i.exec(url)
+        return {
+          url,
+          mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : 'image/png',
+          zIndex: idx,
+          name:
+            backgrounds.length > 0
+              ? idx === 0
+                ? '背景层'
+                : `前景层 ${idx}`
+              : `图层 ${idx + 1}`,
+        }
+      })
+      return { success: true, images: ordered, urls: ordered, layers }
     }
 
     // P0 闪退修复(2026-07-09): 成功分支不再回带 rawResponse。base64 直出模型
@@ -6064,8 +6482,11 @@ export function extractLayersFromApiResponse(data: unknown): ImageLayer[] {
   return layers.sort((a, b) => a.zIndex - b.zIndex)
 }
 
-/** 从 OpenAI / DashScope / new-api(metadata) 响应中提取全部图片 URL 或 data URL */
-export function extractImagesFromApiResponse(data: unknown): string[] {
+/** 从 OpenAI / DashScope / new-api(metadata) / Gemini 原生响应中提取全部图片 URL 或 data URL */
+export function extractImagesFromApiResponse(
+  data: unknown,
+  options?: { preserveAllGeminiParts?: boolean },
+): string[] {
   if (!data || typeof data !== 'object') return []
 
   const images: string[] = []
@@ -6102,31 +6523,72 @@ export function extractImagesFromApiResponse(data: unknown): string[] {
 
   if (images.length > 0) return images
 
-  // Gemini 格式
+  // Gemini 格式：parts 为异构数组，段数和顺序不保证，绝不写死下标；
+  // 跳过 thought: true 的思考段，mimeType 从响应字段读取（兼容 camelCase 与 snake_case）。
   if (Array.isArray(body.candidates)) {
+    const preserveAll = options?.preserveAllGeminiParts === true
     for (const candidate of body.candidates) {
       if (!candidate || typeof candidate !== 'object') continue
       const parts = (candidate as Record<string, unknown>).content as Record<string, unknown> | undefined
       const partList = parts?.parts
       if (!Array.isArray(partList)) continue
-      // 复杂编辑会在同一个 candidate 里先回几张中间稿,最后一张 inlineData 才是终稿。
-      let finalInline: string | null = null
+
+      const inlineImages: Array<{ mime: string; dataUrl: string }> = []
       const textImages: string[] = []
       for (const part of partList) {
         if (!part || typeof part !== 'object') continue
-        const inlineData = (part as Record<string, unknown>).inlineData as Record<string, unknown> | undefined
+        const p = part as Record<string, unknown>
+        if (p.thought === true) continue
+
+        const inlineData = (p.inlineData ?? p.inline_data) as Record<string, unknown> | undefined
         if (typeof inlineData?.data === 'string' && inlineData.data) {
-          const mime = typeof inlineData.mimeType === 'string' ? inlineData.mimeType : 'image/png'
-          finalInline = `data:${mime};base64,${inlineData.data}`
+          const rawMime =
+            typeof inlineData.mimeType === 'string'
+              ? inlineData.mimeType
+              : typeof inlineData.mime_type === 'string'
+                ? inlineData.mime_type
+                : 'image/png'
+          const mime = rawMime.trim() || 'image/png'
+          inlineImages.push({ mime, dataUrl: `data:${mime};base64,${inlineData.data}` })
         }
         // 网关把产物传到对象存储后,整条响应里没有 base64,只有 text 里的一条
         // 预签名 URL —— 图是生成成功的,只认 inlineData 会把它报成生成失败。
-        const text = (part as Record<string, unknown>).text
+        const text = p.text
         if (typeof text === 'string' && text) collectImagesFromText(text, textImages, seen)
       }
-      if (finalInline && !seen.has(finalInline)) {
-        seen.add(finalInline)
-        images.push(finalInline)
+
+      if (preserveAll) {
+        // 多层拆解（nb3_multi_layer）：保留全部非思考 inlineData（1 张 RGB JPEG 背景 + N 张 RGBA PNG 前景）
+        for (const item of inlineImages) {
+          if (!seen.has(item.dataUrl)) {
+            seen.add(item.dataUrl)
+            images.push(item.dataUrl)
+          }
+        }
+      } else {
+        const svgItems = inlineImages.filter(item => item.mime.toLowerCase() === 'image/svg+xml')
+        if (svgItems.length > 0) {
+          // 分层 SVG（SVG_LAYERING）：返回 SVG 源码 data URL，同时保留最后一张光栅预览图
+          for (const item of svgItems) {
+            if (!seen.has(item.dataUrl)) {
+              seen.add(item.dataUrl)
+              images.push(item.dataUrl)
+            }
+          }
+          const rasterItems = inlineImages.filter(item => item.mime.toLowerCase() !== 'image/svg+xml')
+          const lastRaster = rasterItems[rasterItems.length - 1]
+          if (lastRaster && !seen.has(lastRaster.dataUrl)) {
+            seen.add(lastRaster.dataUrl)
+            images.push(lastRaster.dataUrl)
+          }
+        } else {
+          // 常规文生图 / 编辑：复杂编辑可能先回中间稿，取最后一张非思考 inlineData 为终稿
+          const finalInline = inlineImages[inlineImages.length - 1]
+          if (finalInline && !seen.has(finalInline.dataUrl)) {
+            seen.add(finalInline.dataUrl)
+            images.push(finalInline.dataUrl)
+          }
+        }
       }
       images.push(...textImages)
     }

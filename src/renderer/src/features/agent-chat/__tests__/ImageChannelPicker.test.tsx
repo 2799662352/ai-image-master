@@ -32,7 +32,7 @@ describe('ImageChannelPicker', () => {
     expect(screen.queryByTestId('image-channel-trigger-badge')).toBeNull()
   })
 
-  it('点开是两栏分区面板,停在当前渠道所在的「常用」,列出常用七个(默认的腾讯 2.6 Sunburst 排第二)', () => {
+  it('点开是两栏分区面板,停在当前渠道所在的「常用」,列出常用八个(默认的腾讯 2.6 Sunburst 排第二,含 Nano Banana 3)', () => {
     render(<ImageChannelPicker />)
     fireEvent.click(trigger())
     expect(screen.getByRole('dialog', { name: '出图渠道' })).toBeTruthy()
@@ -44,6 +44,7 @@ describe('ImageChannelPicker', () => {
       'custom-model-og-v2.5-f',
       'custom-model-og-v2.5-s',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'wan2.7-image-pro',
     ])
   })
@@ -99,7 +100,7 @@ describe('ImageChannelPicker', () => {
     render(<ImageChannelPicker />)
     fireEvent.click(trigger())
     fireEvent.click(tab(/Gemini 系列/))
-    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1'])
+    expect(visibleIds()).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'])
     fireEvent.click(option('gemini-nano-banana-2.1')!)
     expect(useAgentChatStore.getState().selectedImageChannel).toBe('gemini-nano-banana-2.1')
     expect(screen.queryByTestId('image-channel-trigger-badge')).toBeNull()

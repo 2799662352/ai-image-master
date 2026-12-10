@@ -33,7 +33,7 @@ describe('ApiService Seedream 5.0 Pro model config', () => {
 
   it('orders the model dropdown: SD5 → SD5.5 → apihk 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → 万相 → 千问 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 → Image2 → VIP, rest untouched after', () => {
     const keys = Object.keys(service.getAllModels())
-    expect(keys.slice(0, 26)).toEqual([
+    expect(keys.slice(0, 27)).toEqual([
       'doubao-seedream-5-0-pro-260628',
       // 2026-11-16 接入,同系列紧跟 5.0 Pro
       'doubao-seedream-5-5-261028',
@@ -49,6 +49,7 @@ describe('ApiService Seedream 5.0 Pro model config', () => {
       'custom-model-og-v2.6-s',
       'gemini-3.1-flash-image',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'wan2.7-image-pro',
       'qwen-image-3.0-pro',
       'youchuan-v8.2',

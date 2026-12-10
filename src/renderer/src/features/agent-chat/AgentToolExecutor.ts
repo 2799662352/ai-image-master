@@ -1652,7 +1652,9 @@ export class AgentToolExecutor {
       // 其余渠道空 prompt 进不来（MCP schema 拦掉），行为保持原样。
       request.layerDecomposition && !request.prompt?.trim()
         ? LAYER_DECOMPOSITION_BUBBLE_LABEL
-        : request.prompt,
+        : request.modelParams?.nb3_task === 'UPSCALE' && !request.prompt?.trim()
+          ? '图片放大'
+          : request.prompt,
       requestThreadId,
     )
 

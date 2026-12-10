@@ -158,7 +158,7 @@ const ResultCard = memo(function ResultCard({
       onOpen={isDone && onPreview ? () => onPreview(displayUrl!) : undefined}
       onEdit={onEditItem && item.prompt ? () => onEditItem(item) : undefined}
       editTitle={item.snapshot ? '把此项的 prompt / 比例 / 参考图全部灌回输入框' : '把此 prompt 灌回输入框 (此项无快照, 仅恢复 prompt)'}
-      onDownload={isDone ? () => void downloadImage(displayUrl!, buildDownloadFilename('batch', index, item.prompt)) : undefined}
+      onDownload={isDone ? () => void downloadImage(displayUrl!, buildDownloadFilename('batch', index, item.prompt, displayUrl)) : undefined}
       onRemove={() => onRemove(item.id)}
     />
   )

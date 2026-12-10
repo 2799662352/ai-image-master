@@ -104,6 +104,7 @@ describe('摆放表守卫', () => {
       'custom-model-og-v2.5-f',
       'custom-model-og-v2.5-s',
       'gemini-nano-banana-2.1',
+      'gemini-nano-banana-3',
       'wan2.7-image-pro',
     ])
   })
@@ -132,7 +133,7 @@ describe('摆放表守卫', () => {
   it('用户 2026-11-09 点名的:Nano Banana 2.1 在 Gemini 系列;腾讯 2.6 Sunburst / 2.5 / image2 与官转 2.5 都在 GPT Image 系列', () => {
     const layout = arrangeChannelMenu(placeImageChannels())
     const series = (label: string) => ids(layout.seriesGroups.find((g) => g.label === label)?.options ?? [])
-    expect(series('Gemini 系列')).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1'])
+    expect(series('Gemini 系列')).toEqual(['gemini-3.1-flash-image', 'gemini-nano-banana-2.1', 'gemini-nano-banana-3'])
     expect(series('GPT Image 系列')).toEqual(
       expect.arrayContaining([
         'custom-model-og-v2.6-s',

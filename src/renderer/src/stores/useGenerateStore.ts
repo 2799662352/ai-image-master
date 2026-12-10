@@ -108,6 +108,8 @@ export interface GenerateOverrides {
   quality?: string
   count?: number
   transparentBackground?: boolean
+  /** 蒙版编辑遮罩（data:image/png;base64,...），仅支持 MASK_INPAINT_MODELS。 */
+  maskImage?: string | null
   /** 模型专属参数(悠船原生 2K / 混沌 / 风格化……)。键见 `capabilities.modelParams`。 */
   modelParams?: Record<string, ModelParamValue>
 }
@@ -163,6 +165,8 @@ export interface GenerateState {
    * 刻意**不持久化**: 这是特殊出图模式, 忘了关会让之后每张图都带透明底, 所以每次启动回到 false。
    */
   transparentBackground: boolean
+  /** 局部重绘 / 蒙版编辑遮罩（data:image/png;base64,...），不持久化。 */
+  maskImage: string | null
   /**
    * 模型专属参数的**用户显式设置**(键 = `capabilities.modelParams[*].key`)。
    *
@@ -225,6 +229,7 @@ export interface GenerateState {
   setResolution: (v: string) => void
   setQuality: (v: string) => void
   setTransparentBackground: (v: boolean) => void
+  setMaskImage: (v: string | null) => void
   /**
    * 设置一个模型专属参数。`value` 为 undefined / 空串 / 空数组,或等于 `defaultValue`
    * 时删掉该键(回到自动 / 默认)。
@@ -309,6 +314,7 @@ export const initialState = {
   resolution: '2K',
   quality: 'auto',
   transparentBackground: false,
+  maskImage: null as string | null,
   modelParams: {} as Record<string, ModelParamValue>,
   count: 1,
   generating: false,
@@ -359,6 +365,7 @@ export const useGenerateStore = create<GenerateState>((set, get) => ({
   setResolution: (v) => set({ resolution: v }),
   setQuality: (v) => set({ quality: v }),
   setTransparentBackground: (v) => set({ transparentBackground: v }),
+  setMaskImage: (v) => set({ maskImage: v }),
   setModelParam: (key, value, defaultValue) =>
     set((s) => {
       const next = { ...s.modelParams }
@@ -465,6 +472,7 @@ export const useGenerateStore = create<GenerateState>((set, get) => ({
     const quality = overrides?.quality ?? form.quality
     const count = overrides?.count ?? form.count
     const transparentBackground = overrides?.transparentBackground ?? form.transparentBackground
+    const maskImage = overrides?.maskImage !== undefined ? overrides.maskImage : form.maskImage
     const resolution = overrides?.resolution ?? form.resolution
     const prompt = overrides?.prompt ?? form.prompt
     const referenceImages = overrides?.referenceImages ?? form.referenceImages
@@ -472,10 +480,12 @@ export const useGenerateStore = create<GenerateState>((set, get) => ({
     // 拷一份:重试要原样重发,不能被用户之后在面板里改的值带跑。
     const modelParams = { ...(overrides?.modelParams ?? form.modelParams) }
     const hasModelParams = Object.keys(modelParams).length > 0
+    const isNb3UpscaleEmpty =
+      modelKey === 'gemini-nano-banana-3' && modelParams.nb3_task === 'UPSCALE' && !prompt.trim()
     const templateKey = useTemplateStore.getState().getSelection('generate')
-    // 拆分模式下 prompt 的语义是「要拆出什么」,空串=自动全拆。套上出图模板会把
-    // 「自动全拆」变成一句风格描述,直接改掉这次请求的含义 —— 所以不套。
-    const finalPrompt = layerDecomposition ? prompt : composePromptWithTemplate(templateKey, prompt)
+    // 拆分模式与 NB3 UPSCALE 空提示词不套风格模板:套模板会把「自动全拆/保真放大」改写掉。
+    const finalPrompt =
+      layerDecomposition || isNb3UpscaleEmpty ? prompt : composePromptWithTemplate(templateKey, prompt)
     const refsSnapshot = referenceImages.length > 0 ? [...referenceImages] : undefined
 
     // 用户实际看到 + 输入的原始 prompt(不含模板套词), 用来回灌表单 ——
@@ -510,6 +520,7 @@ export const useGenerateStore = create<GenerateState>((set, get) => ({
         quality,
         count,
         transparentBackground,
+        ...(maskImage ? { maskImage } : {}),
         modelParams,
       },
     }
@@ -542,6 +553,7 @@ export const useGenerateStore = create<GenerateState>((set, get) => ({
         referenceImages: refsSnapshot,
         // 只在开了的时候带字段:老测试按精确对象断言 generateImage 入参,关着时不该多一个 key
         ...(transparentBackground ? { transparentBackground: true } : {}),
+        ...(maskImage ? { maskImage } : {}),
         ...(layerDecomposition ? { layerDecomposition: true } : {}),
         // 同理只在用户动过参数面板时带:默认 / 其它渠道的请求入参一个 key 都不多
         ...(hasModelParams ? { modelParams } : {}),

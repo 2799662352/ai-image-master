@@ -999,6 +999,10 @@
       "name": "🍌 Nano Banana 2.1",
       "displayName": "20s, gemini-nano-banana-2.1 нативный эндпоинт Google, улучшенная Nano Banana 2: выше качество, точнее текст на изображении, стабильнее многошаговое редактирование, 1K/2K/4K, ~$0.03/изображение (1K, по токенам)"
     },
+    "gemini-nano-banana-3": {
+      "name": "🍌 Nano Banana 3",
+      "displayName": "20s, gemini-nano-banana-3 нативный эндпоинт Google: 1K/2K/4K/8K, прозрачный фон, апскейл, разложение на слои, слоистый SVG и маска, ~$0.02+/изображение (1K, по токенам)"
+    },
     "gemini-3-pro-image": {
       "name": "🍌 Nano Banana Pro",
       "displayName": "60s, gemini-3-pro-image нативная конечная точка Google, поддержка многоразмерного 4K, $0.05/изображение 🔥 1/5 официальной цены"

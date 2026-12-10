@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useModelStore, useToastStore, useBatchStore } from '../stores'
 import { ImageLightbox } from '../components/shared/ImageLightbox'
 import ImageEditActions, { type ImageEditorType } from '../components/shared/image-editors/ImageEditActions'
@@ -18,6 +18,20 @@ import BatchPromptMulti from './batch/BatchPromptMulti'
 import BatchConfigGrid from './batch/BatchConfigGrid'
 import { getModelParamSpecs, type ImageParamModelConfig } from '../services/api/imageParamControls'
 import { ModelParamsPanel } from '../react-app/components/ModelParamsPanel'
+import { MaskImageControl } from '../react-app/components/MaskImageControl'
+import { Nb3WorkflowBar, type Nb3ThinkingPill } from '../react-app/components/Nb3WorkflowBar'
+import { MASK_INPAINT_MODELS } from '../services/api/ApiService'
+import {
+  deriveNb3WorkflowMode,
+  getNb3AxisConstraints,
+  getNb3ModeHints,
+  isNb3Model,
+  isNb3UpscaleActive,
+  reconcileNb3UiSelection,
+  type Nb3SelectionTrigger,
+  type Nb3WorkflowMode,
+} from '../services/api/nb3ModeRules'
+import type { ModelParamValue } from '../../../shared/imageModelParams'
 import BatchRefDrop from './batch/BatchRefDrop'
 import BatchActionBar from './batch/BatchActionBar'
 import BatchResultGrid from './batch/BatchResultGrid'
@@ -58,6 +72,8 @@ export default function BatchPage() {
   const ratio = useBatchStore((s) => s.ratio)
   const resolution = useBatchStore((s) => s.resolution)
   const quality = useBatchStore((s) => s.quality)
+  const transparentBackground = useBatchStore((s) => s.transparentBackground)
+  const maskImage = useBatchStore((s) => s.maskImage)
   const modelParams = useBatchStore((s) => s.modelParams)
   const perPromptCount = useBatchStore((s) => s.perPromptCount)
   const count = useBatchStore((s) => s.count)
@@ -71,7 +87,7 @@ export default function BatchPage() {
   // ---- actions (引用稳定, getState 一次取出) ----
   const {
     setMode, setCardPrompt, setCardCount, setMultiText,
-    setRatio, setResolution, setQuality, setModelParam, resetModelParams,
+    setRatio, setResolution, setQuality, setTransparentBackground, setMaskImage, setModelParam, resetModelParams,
     setPerPromptCount, setCount, setConcurrency,
     addRefImage, removeRefImage, clearRefImages,
     addItem, removeItem, clearAll, runBatch, cancelBatch,
@@ -86,13 +102,15 @@ export default function BatchPage() {
     return { done, failed, running: runn, pending: pend, total: items.length }
   }, [items])
 
+  const isNb3Upscale = isNb3UpscaleActive(currentModelKey, modelParams)
+
   // ---- 估算这次点 GENERATE 会新增多少任务 ----
   const willEnqueue = useMemo(() => {
     if (mode === 'card') {
-      return cardPrompt.trim() ? cardCount : 0
+      return cardPrompt.trim() || (isNb3Upscale && refImages.length > 0) ? cardCount : 0
     }
-    return multiText.trim() ? perPromptCount : 0
-  }, [mode, cardPrompt, cardCount, multiText, perPromptCount])
+    return multiText.trim() || (isNb3Upscale && refImages.length > 0) ? perPromptCount : 0
+  }, [mode, cardPrompt, cardCount, multiText, perPromptCount, isNb3Upscale, refImages.length])
 
   // ---- 预览 lightbox (结果区 + 参考图共用,支持 ←/→ 左右切换) ----
   // kind 区分来源: 结果图预览带 多角度/打光/全景/导演台/加为参考图 动作行
@@ -153,6 +171,216 @@ export default function BatchPage() {
     const keys = new Set(modelParamSpecs.map((s) => s.key))
     return Object.fromEntries(Object.entries(modelParams).filter(([k]) => keys.has(k)))
   }, [modelParamSpecs, modelParams])
+
+  const applyNb3Reconcile = useCallback(
+    (
+      next: {
+        modelKey?: string
+        modelParams?: Record<string, ModelParamValue>
+        resolution?: string
+        transparentBackground?: boolean
+        maskImage?: string | null
+      },
+      trigger: Nb3SelectionTrigger,
+    ) => {
+      const st = useBatchStore.getState()
+      const res = reconcileNb3UiSelection(
+        {
+          modelKey: next.modelKey ?? currentModelKey,
+          modelParams: next.modelParams ?? st.modelParams,
+          resolution: next.resolution ?? st.resolution,
+          transparentBackground: next.transparentBackground ?? st.transparentBackground,
+          hasMaskImage: Boolean(next.maskImage !== undefined ? next.maskImage : st.maskImage),
+        },
+        trigger,
+      )
+      if (res.patch.resolution !== undefined) setResolution(res.patch.resolution)
+      if (res.patch.transparentBackground !== undefined) setTransparentBackground(res.patch.transparentBackground)
+      if (res.patch.clearNb3Task) setModelParam('nb3_task', undefined)
+      if (res.patch.clearNb3MultiLayer) setModelParam('nb3_multi_layer', undefined)
+      if (res.patch.clearMaskImage) setMaskImage(null)
+      if (res.notices.length > 0) {
+        addToast({ message: res.notices[0], type: 'info', duration: 3000 })
+      }
+    },
+    [currentModelKey, setResolution, setTransparentBackground, setModelParam, setMaskImage, addToast],
+  )
+
+  useEffect(() => {
+    if (maskImage && !MASK_INPAINT_MODELS.has(currentModelKey)) {
+      setMaskImage(null)
+    }
+    applyNb3Reconcile({ modelKey: currentModelKey }, 'modelSwitch')
+  }, [currentModelKey, maskImage, setMaskImage, applyNb3Reconcile])
+
+  const handleModelParamChange = useCallback(
+    (key: string, value: ModelParamValue | undefined, defaultValue?: ModelParamValue) => {
+      setModelParam(key, value, defaultValue)
+      if (key === 'nb3_task' || key === 'nb3_multi_layer') {
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, key)
+      }
+    },
+    [setModelParam, applyNb3Reconcile],
+  )
+
+  const handleResolutionChange = useCallback(
+    (r: string) => {
+      setResolution(r)
+      applyNb3Reconcile({ resolution: r }, 'resolution')
+    },
+    [setResolution, applyNb3Reconcile],
+  )
+
+  const handleTransparentChange = useCallback(
+    (v: boolean) => {
+      setTransparentBackground(v)
+      applyNb3Reconcile({ transparentBackground: v }, 'transparentBackground')
+    },
+    [setTransparentBackground, applyNb3Reconcile],
+  )
+
+  const handleMaskChange = useCallback(
+    (m: string | null) => {
+      setMaskImage(m)
+      if (m) setNb3MaskArmed(true)
+      applyNb3Reconcile({ maskImage: m }, 'maskImage')
+    },
+    [setMaskImage, applyNb3Reconcile],
+  )
+
+  const isNb3 = isNb3Model(currentModelKey)
+  const [nb3MaskArmed, setNb3MaskArmed] = useState(false)
+  const [baseImageSize, setBaseImageSize] = useState<{ w: number; h: number } | null>(null)
+  const firstRefBase64 = refImages[0]?.base64
+
+  useEffect(() => {
+    if (!isNb3UpscaleActive(currentModelKey, lockedModelParams) || !firstRefBase64) {
+      setBaseImageSize(null)
+      return
+    }
+    let alive = true
+    const img = new Image()
+    img.onload = () => {
+      if (alive) setBaseImageSize({ w: img.naturalWidth, h: img.naturalHeight })
+    }
+    img.onerror = () => {
+      if (alive) setBaseImageSize(null)
+    }
+    img.src = firstRefBase64
+    return () => {
+      alive = false
+    }
+  }, [currentModelKey, lockedModelParams, firstRefBase64])
+
+  const handleReplaceBaseImage = useCallback((baseDataUrl: string) => {
+    useBatchStore.setState((s) => ({
+      refImages:
+        s.refImages.length > 0
+          ? [{ ...s.refImages[0], base64: baseDataUrl }, ...s.refImages.slice(1)]
+          : [
+              {
+                id: crypto.randomUUID(),
+                base64: baseDataUrl,
+                fileName: 'base-preprocessed.jpg',
+                fileSize: baseDataUrl.length,
+              },
+            ],
+    }))
+  }, [])
+
+  const nb3ActiveMode: Nb3WorkflowMode = useMemo(() => {
+    if (!isNb3) return 'standard'
+    if (
+      nb3MaskArmed &&
+      !maskImage &&
+      !lockedModelParams.nb3_task &&
+      lockedModelParams.nb3_multi_layer !== true &&
+      !transparentBackground
+    ) {
+      return 'mask'
+    }
+    return deriveNb3WorkflowMode({
+      modelParams: lockedModelParams,
+      transparentBackground,
+      hasMaskImage: Boolean(maskImage),
+    })
+  }, [isNb3, nb3MaskArmed, maskImage, lockedModelParams, transparentBackground])
+
+  const nb3AxisConstraints = useMemo(
+    () => (isNb3 ? getNb3AxisConstraints(nb3ActiveMode) : null),
+    [isNb3, nb3ActiveMode],
+  )
+
+  const handleSelectNb3Workflow = useCallback(
+    (wf: Nb3WorkflowMode) => {
+      setNb3MaskArmed(wf === 'mask')
+      if (wf === 'standard') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setTransparentBackground(false)
+        setMaskImage(null)
+        return
+      }
+      if (wf === 'transparent') {
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setTransparentBackground(true)
+        return
+      }
+      if (wf === 'upscale') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'UPSCALE')
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (wf === 'multi_layer') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_multi_layer', true)
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_multi_layer')
+        return
+      }
+      if (wf === 'svg_layering') {
+        setTransparentBackground(false)
+        setModelParam('nb3_multi_layer', undefined)
+        setMaskImage(null)
+        setModelParam('nb3_task', 'SVG_LAYERING')
+        applyNb3Reconcile({ modelParams: useBatchStore.getState().modelParams }, 'nb3_task')
+        return
+      }
+      if (wf === 'mask') {
+        setTransparentBackground(false)
+        setModelParam('nb3_task', undefined)
+        setModelParam('nb3_multi_layer', undefined)
+      }
+    },
+    [setModelParam, setTransparentBackground, setMaskImage, applyNb3Reconcile],
+  )
+
+  const handleNb3ThinkingChange = useCallback(
+    (level: Nb3ThinkingPill) => {
+      setModelParam('nb3_thinking_level', level === 'medium' ? undefined : level)
+    },
+    [setModelParam],
+  )
+
+  const nb3Hints = useMemo(
+    () =>
+      getNb3ModeHints({
+        modelKey: currentModelKey,
+        modelParams: lockedModelParams,
+        resolution,
+        transparentBackground,
+        hasMaskImage: Boolean(maskImage),
+        refCount: refImages.length,
+        baseImageSize,
+      }),
+    [currentModelKey, lockedModelParams, resolution, transparentBackground, maskImage, refImages.length, baseImageSize],
+  )
 
   // gemini 原生端点 = base64 内联组:参考图以 inline_data 发送。
   // ⚠️ 必须从 model store **同步**派生(而非异步的 modelConfig),否则切换那一刻 flag
@@ -326,19 +554,29 @@ export default function BatchPage() {
     // 切换后的 currentModelKey, 否则会被在跑那批的闭包 modelKey 顶替(原 bug:
     // 切到 nano 后加的任务被当 gpt-image 发, 带着 nano 的 base64 refs → 失败)。
     const currentRefs = refImages.map((r) => r.base64)
+    if (isNb3Upscale && currentRefs.length === 0) {
+      addToast({ message: 'UPSCALE 直接放大模式请先上传 1 张参考原图', type: 'warning' })
+      return
+    }
+    if (maskImage && currentRefs.length === 0) {
+      addToast({ message: '蒙版编辑请先上传 1 张参考原图', type: 'warning' })
+      return
+    }
     const itemOpts = {
       referenceImages: currentRefs,
       ratio,
       model: currentModelKey,
       modelParams: lockedModelParams,
+      ...(transparentBackground ? { transparentBackground: true } : {}),
+      ...(maskImage ? { maskImage } : {}),
     }
     if (mode === 'card') {
       const p = cardPrompt.trim()
-      if (!p && stats.pending === 0 && !running) {
+      if (!p && !isNb3Upscale && stats.pending === 0 && !running) {
         addToast({ message: '请输入提示词', type: 'warning' })
         return
       }
-      if (p) {
+      if (p || isNb3Upscale) {
         for (let i = 0; i < cardCount; i++) {
           addItem(p, itemOpts)
           enqueuedThisClick += 1
@@ -346,11 +584,11 @@ export default function BatchPage() {
       }
     } else {
       const p = multiText.trim()
-      if (!p && stats.pending === 0 && !running) {
+      if (!p && !isNb3Upscale && stats.pending === 0 && !running) {
         addToast({ message: '请输入提示词', type: 'warning' })
         return
       }
-      if (p) {
+      if (p || isNb3Upscale) {
         for (let i = 0; i < perPromptCount; i++) {
           addItem(p, itemOpts)
           enqueuedThisClick += 1
@@ -376,6 +614,8 @@ export default function BatchPage() {
     try {
       await runBatch(api, currentModelKey, {
         ratio, resolution, concurrency,
+        transparentBackground,
+        maskImage,
         modelParams: lockedModelParams,
         referenceImages: refImages.map((r) => r.base64),
       })
@@ -455,6 +695,27 @@ export default function BatchPage() {
 
         {/* ===== 右栏:配置 + 参考图 ===== */}
         <section className="space-y-3">
+          {isNb3 && (
+            <Nb3WorkflowBar
+              compact
+              activeMode={nb3ActiveMode}
+              onSelectMode={handleSelectNb3Workflow}
+              thinkingLevel={
+                typeof lockedModelParams.nb3_thinking_level === 'string'
+                  ? lockedModelParams.nb3_thinking_level
+                  : undefined
+              }
+              onThinkingLevelChange={handleNb3ThinkingChange}
+              hints={nb3Hints}
+              onApplyPromptStarter={(starter) => {
+                if (mode === 'card') {
+                  setCardPrompt(cardPrompt.trim() ? `${cardPrompt.trim()}\n${starter}` : starter)
+                } else {
+                  setMultiText(multiText.trim() ? `${multiText.trim()}\n${starter}` : starter)
+                }
+              }}
+            />
+          )}
           <BatchConfigGrid
             modelConfig={modelConfig}
             ratio={ratio}
@@ -462,18 +723,24 @@ export default function BatchPage() {
             quality={quality}
             count={count}
             concurrency={concurrency}
+            transparentBackground={transparentBackground}
+            hideTransparentBackground={isNb3}
+            ratioDisabledHint={nb3AxisConstraints?.ratioDisabledHint}
+            resolutionDisabledHint={nb3AxisConstraints?.resolutionDisabledHint}
+            allowedResolutions={nb3AxisConstraints?.allowedResolutions}
             onRatioChange={setRatio}
-            onResolutionChange={setResolution}
+            onResolutionChange={handleResolutionChange}
             onQualityChange={setQuality}
             onCountChange={setCount}
             onConcurrencyChange={setConcurrency}
+            onTransparentBackgroundChange={handleTransparentChange}
           />
-          {/* 模型专属参数(悠船:原生 2K / 混沌 / 风格化 / 风格参考……);没声明的渠道不出现 */}
-          {modelParamSpecs.length > 0 && (
+          {/* 模型专属参数(悠船 / GPT 2.6……);NB3 已由上方 Nb3WorkflowBar 统一收拢 */}
+          {modelParamSpecs.length > 0 && !isNb3 && (
             <ModelParamsPanel
               specs={modelParamSpecs}
               values={modelParams}
-              onChange={setModelParam}
+              onChange={handleModelParamChange}
               onReset={resetModelParams}
             />
           )}
@@ -484,6 +751,16 @@ export default function BatchPage() {
             onClear={clearRefImages}
             onPreview={handlePreviewRef}
             preferBase64={wantsInlineBase64}
+          />
+          <MaskImageControl
+            modelKey={currentModelKey}
+            baseImageUrl={refImages[0]?.base64}
+            maskImage={maskImage}
+            onChange={handleMaskChange}
+            onReplaceBaseImage={handleReplaceBaseImage}
+            onNotify={(msg) => addToast({ message: msg, type: 'info', duration: 3500 })}
+            onError={(msg) => addToast({ message: msg, type: 'warning' })}
+            highlighted={isNb3 && nb3ActiveMode === 'mask'}
           />
         </section>
       </div>
