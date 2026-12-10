@@ -4,7 +4,7 @@
 // 方舟沿用样片的提示词、参考素材、seed、比例、时长与音频开关,只换分辨率(1080p / 4k)。
 // 样片从创建起 7 天内有效。钱包:缺省只在平台余额(经网关)开放;apihk 的 2.5 两个钱包都行,但成片必须与样片
 // 同一个钱包(两个钱包是两个网关账号,换了就查不到样片)。见 types/seedance 的 seedanceDraftBillingAllowed。
-// 成片档位按模型:缺省 1080P / 4K,apihk 的 2.5 是 720P / 1080P(没有 4K)。
+// 成片档位按模型能力表:目前 2.5 全渠道(火山 / Roneyun-cn / apihk)均为 1080P / 4K。
 
 import {
   SEEDANCE_DRAFT_RESOLUTION,
@@ -90,7 +90,7 @@ export type DraftFinalAvailability =
   | { show: true; enabled: false; reason: string }
 
 /**
- * 卡上「生成 1080P / 4K 成片」(apihk 的 2.5 是「720P / 1080P」)按钮:只在这一轮是**成功的样片**时出现;
+ * 卡上「生成 1080P / 4K 成片」按钮:只在这一轮是**成功的样片**时出现;
  * 超过 7 天、当前钱包不能出成片、或不是出样片的那个钱包时置灰并说明原因(网关只认同一账号、同一计费池里
  * 生成的样片)。
  *

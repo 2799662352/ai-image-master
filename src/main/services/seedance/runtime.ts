@@ -931,8 +931,8 @@ export function initSeedanceRuntime(opts: {
           prompt: String(payload?.prompt ?? '').trim() || '由样片生成成片',
           model,
           fromDraftTaskId,
-          // 样片升 4K / apihk 的 720p:载荷来自渲染端,收窄到值域(720p / 1080p / 4k,认不出的 1080p);
-          // 这个模型开不开放这一档由 taskManager.submit 判断并明说拒绝,这里不悄悄改。
+          // 样片出成片分辨率:载荷来自渲染端,先按值域保留(720p / 1080p / 4k,认不出的 1080p);
+          // 这个模型开不开放这一档由 taskManager.submit 按能力表判断并明说拒绝,这里不悄悄改。
           finalResolution: coerceDraftFinalResolutionLoose(payload?.finalResolution),
         }
       : {

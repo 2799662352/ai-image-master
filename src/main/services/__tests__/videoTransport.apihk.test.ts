@@ -347,11 +347,11 @@ describe('apihk 样片出成片(draft_task)', () => {
       const body = await submitBody(
         {
           content: [{ type: 'text', text: '由样片生成成片' }],
-          resolution: '720p',
+          resolution: '4k',
           input: {
             prompt: '由样片生成成片',
             fromDraftTaskId: 'task_draft_1',
-            finalResolution: '720p',
+            finalResolution: '4k',
             // 下面这些即便被带进来也不能发
             generateAudio: false,
             seed: 7,
@@ -364,17 +364,20 @@ describe('apihk 样片出成片(draft_task)', () => {
       expect(body).toEqual({
         model: 'dreamina-seedance-2-5',
         content: [{ type: 'draft_task', draft_task: { id: 'task_draft_1' } }],
-        resolution: '720p',
+        resolution: '4k',
       })
     }
   })
 
-  it('成片分辨率:缺省 1080p;给 720p 就是 720p;认不出的值回到 1080p(不会发出一个上游不认的值)', async () => {
+  it('成片分辨率:缺省 1080p;给 4k 就是 4k;给 720p 或认不出的值回到 1080p(不会发出上游报错的值)', async () => {
     const base = { content: [{ type: 'text', text: 'x' }] as SeedanceContentItem[] }
     expect((await submitBody({ ...base, input: { prompt: 'x', fromDraftTaskId: 't' } })).resolution).toBe('1080p')
     expect(
+      (await submitBody({ ...base, input: { prompt: 'x', fromDraftTaskId: 't', finalResolution: '4k' } })).resolution,
+    ).toBe('4k')
+    expect(
       (await submitBody({ ...base, input: { prompt: 'x', fromDraftTaskId: 't', finalResolution: '720p' } })).resolution,
-    ).toBe('720p')
+    ).toBe('1080p')
     expect(
       (
         await submitBody({

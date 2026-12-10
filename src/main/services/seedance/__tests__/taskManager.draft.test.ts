@@ -142,7 +142,7 @@ describe('taskManager × 样片 / 成片', () => {
   })
 })
 
-// apihk 的 2.5(`dreamina-seedance-2-5`):能力表开了样片、两个钱包、成片 720p / 1080p、mov、omni 任务类型。
+// apihk 的 2.5(`dreamina-seedance-2-5`):能力表开了样片、两个钱包、成片 1080p / 4k、mov、omni 任务类型。
 // 这里守 taskManager 这一层的规则:谁能出样片、成片能选什么档、比例怎么落、输出格式怎么记。
 describe('taskManager × apihk 2.5 样片 / 成片 / 比例 / 输出格式', () => {
   const IMG: SeedanceContentItem = { type: 'image_url', role: 'first_frame', image_url: { url: 'https://cos/a.png' } }
@@ -200,11 +200,11 @@ describe('taskManager × apihk 2.5 样片 / 成片 / 比例 / 输出格式', () 
     expect(ownKey.createTask).not.toHaveBeenCalled()
   })
 
-  // 🧬 变异点:去掉 `draftFinalResolutionsFor` 的校验,720p 那条(火山)与 4k 那条(apihk)必红。
-  it('成片:720p / 1080p 都行(缺省 1080p),请求分辨率与任务状态一致', async () => {
+  // 🧬 变异点:去掉 `draftFinalResolutionsFor` 的校验,720p 那条(apihk / 火山)必红。
+  it('成片:1080p / 4k 都行(缺省 1080p),请求分辨率与任务状态一致', async () => {
     const { mgr, ownKey } = apihkManager()
-    const s720 = await mgr.submit({
-      input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '720p' },
+    const s4k = await mgr.submit({
+      input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '4k' },
       content: TEXT,
       billing: 'own-key',
     })
@@ -213,25 +213,25 @@ describe('taskManager × apihk 2.5 样片 / 成片 / 比例 / 输出格式', () 
       content: TEXT,
       billing: 'own-key',
     })
-    expect(ownKey.createTask.mock.calls[0][0].resolution).toBe('720p')
-    expect(ownKey.createTask.mock.calls[0][0].input.finalResolution).toBe('720p')
-    expect(s720).toMatchObject({ fromDraftTaskId: 'task_d', resolution: '720p' })
+    expect(ownKey.createTask.mock.calls[0][0].resolution).toBe('4k')
+    expect(ownKey.createTask.mock.calls[0][0].input.finalResolution).toBe('4k')
+    expect(s4k).toMatchObject({ fromDraftTaskId: 'task_d', resolution: '4k' })
     expect(sDefault).toMatchObject({ fromDraftTaskId: 'task_d', resolution: '1080p' })
   })
 
-  it('成片:apihk 的 2.5 没有 4k → 拒绝并写明只能 720p / 1080p,上游不碰', async () => {
+  it('成片:apihk 的 2.5 不能出 720p → 拒绝并写明只能 1080p / 4k,上游不碰', async () => {
     const { mgr, platform } = apihkManager()
     await expect(
       mgr.submit({
-        input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '4k' },
+        input: { prompt: 'x', model: 'dreamina-seedance-2-5', fromDraftTaskId: 'task_d', finalResolution: '720p' },
         content: TEXT,
         billing: 'platform',
       }),
-    ).rejects.toThrow('720p / 1080p')
+    ).rejects.toThrow('1080p / 4k')
     expect(platform.createTask).not.toHaveBeenCalled()
   })
 
-  it('成片:火山 2.5 选 720p 仍被拒(那一档只有 apihk 有)', async () => {
+  it('成片:火山 2.5 选 720p 仍被拒', async () => {
     const gw = makeGateway()
     await expect(
       new SeedanceTaskManager({

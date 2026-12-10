@@ -125,8 +125,8 @@ export interface CreateVideoTaskInput {
    */
   fromDraftTaskId?: string
   /**
-   * 成片分辨率(只在 `fromDraftTaskId` 存在时有意义):`1080p`(缺省)或 `4k` —— 样片升 4K;
-   * apihk 的 2.5 是 `720p` / `1080p`(没有 4k,见能力表 `draftFinalResolutions`)。
+   * 成片分辨率(只在 `fromDraftTaskId` 存在时有意义):`1080p`(缺省)或 `4k` —— 样片升 4K
+   * (火山 2.5 / Roneyun-cn 2.5 / apihk 2.5 统一口径,见能力表 `draftFinalResolutions`)。
    * 与样片的 480p 无关,样片之后想出多高的清晰度由这里决定。
    */
   finalResolution?: SeedanceDraftFinalResolution

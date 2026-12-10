@@ -88,7 +88,7 @@ describe('生成 1080P / 4K 成片', () => {
   })
 })
 
-// ─── apihk 的 2.5(dreamina-seedance-2-5):样片两个钱包都开、成片 720P / 1080P、没有 4K ───────────────
+// ─── apihk 的 2.5(dreamina-seedance-2-5):样片两个钱包都开、成片 1080P / 4K(不能 720P) ───────────────
 
 describe('apihk 2.5 的样片开关', () => {
   it('开关生效;2.0 系 / Flash 不生效,提交分辨率不被压成 480p', () => {
@@ -119,16 +119,19 @@ describe('apihk 2.5 的成片档位', () => {
     model: 'dreamina-seedance-2-5' as const,
   }
 
-  it('720P 是合法的成片档;火山 2.5 里它被当成不认识 → 1080P', () => {
+  it('1080P / 4K 是合法的成片档;720P 不在档位内 → 回落 1080P', () => {
     expect(draftFinalLabel('720p')).toBe('720P')
-    expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5', draftFinalResolution: '720p' })).toBe('720p')
+    expect(draftFinalLabel('4k')).toBe('4K')
+    expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5', draftFinalResolution: '4k' })).toBe('4k')
+    expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5', draftFinalResolution: '720p' })).toBe('1080p')
     expect(draftFinalResolutionOf({ model: '2.5', draftFinalResolution: '720p' })).toBe('1080p')
     // 缺省仍是 1080p
     expect(draftFinalResolutionOf({ model: 'dreamina-seedance-2-5' })).toBe('1080p')
   })
 
-  it('这一轮实际分辨率:成片按所选档位(720p 也算)', () => {
-    expect(runResolution({ fromDraftTaskId: 'task_x', draftFinalResolution: '720p', resolution: '480p', model: 'dreamina-seedance-2-5' })).toBe('720p')
+  it('这一轮实际分辨率:成片按所选档位(4k 也算,旧卡片遗留的 720p 自动回落 1080p)', () => {
+    expect(runResolution({ fromDraftTaskId: 'task_x', draftFinalResolution: '4k', resolution: '480p', model: 'dreamina-seedance-2-5' })).toBe('4k')
+    expect(runResolution({ fromDraftTaskId: 'task_x', draftFinalResolution: '720p', resolution: '480p', model: 'dreamina-seedance-2-5' })).toBe('1080p')
   })
 
   it('自填 Key 的样片在自填 Key 下可点;平台余额下置灰并要求同一个计费池', () => {

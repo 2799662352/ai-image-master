@@ -266,19 +266,20 @@ describe('hasFrameRole / apihkNeedsAdaptiveRatio', () => {
 describe('组包:buildSeedanceApihkFinalFromDraftBody(样片出成片)', () => {
   // 🧬 变异点:往里多塞 duration / ratio / generate_audio / seed / text 任何一样,这条必红。
   it('只有 model + 一条 draft_task + resolution 三个键', () => {
-    const body = buildSeedanceApihkFinalFromDraftBody({ model: 'dreamina-seedance-2-5', draftTaskId: 'task_abc', resolution: '720p' })
+    const body = buildSeedanceApihkFinalFromDraftBody({ model: 'dreamina-seedance-2-5', draftTaskId: 'task_abc', resolution: '4k' })
     expect(body).toEqual({
       model: 'dreamina-seedance-2-5',
       content: [{ type: 'draft_task', draft_task: { id: 'task_abc' } }],
-      resolution: '720p',
+      resolution: '4k',
     })
     expect(Object.keys(body).sort()).toEqual(['content', 'model', 'resolution'])
   })
 
-  it('分辨率:720p / 1080p / 4k 原样;缺省或不认识 → 1080p', () => {
-    for (const resolution of ['720p', '1080p', '4k'] as const) {
+  it('分辨率:1080p / 4k 原样;720p / 缺省 / 不认识 → 1080p(上游 draft_task 对 720p 报错)', () => {
+    for (const resolution of ['1080p', '4k'] as const) {
       expect(buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't', resolution }).resolution).toBe(resolution)
     }
+    expect(buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't', resolution: '720p' }).resolution).toBe('1080p')
     expect(buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't' }).resolution).toBe('1080p')
     expect(
       buildSeedanceApihkFinalFromDraftBody({ model: 'm', draftTaskId: 't', resolution: '8k' as never }).resolution,

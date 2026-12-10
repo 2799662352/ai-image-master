@@ -324,7 +324,7 @@ function omniTaskTypeFor(ctx: VideoSubmitContext): SeedanceApihkOmniTaskType | u
  *
  * 不带联网搜索(文档没有这个参数)。**样片 / 「样片出成片」只有 2.5 一行开**(能力表 `draft`):
  *  - 样片:扁平体加 `draft: true`、分辨率强制 480p;
- *  - 成片:`content` 只放样片的 `draft_task` + `resolution`(720p / 1080p),提示词 / 素材 / 时长 / 比例 /
+ *  - 成片:`content` 只放样片的 `draft_task` + `resolution`(1080p / 4k,上游对 720p 报错),提示词 / 素材 / 时长 / 比例 /
  *    seed / 音频开关一概不再发(沿用样片,重传会被拒;文档示例里的那句 text 不带)。
  * 另外 2.5 才有的 `omni_reference_task_type`(编辑 / 延长 / 参考生视频按卡片模式显式给,其余走 `auto` = 不带)、
  * `output_format`(只在选了 `mov` 时带)与「首帧 / 尾帧 / 编辑 / 延长任务比例必须 adaptive」都由能力表驱动,
