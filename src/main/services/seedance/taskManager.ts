@@ -339,9 +339,9 @@ export class SeedanceTaskManager {
       throw new Error('由样片生成成片时不能再带参考素材 —— 方舟沿用样片的素材,重传会被拒')
     }
 
-    // 成片分辨率只认 1080p / 4k:这一层拒绝而不是悄悄改成 1080p —— 用户点的是 4K,
-    // 却按 1080p 出片计费,比报错更糟。(渲染端 / MCP 的不可信输入在入口已收窄过一次。)
-    // 档位按模型来:缺省渠道是 1080p / 4k,apihk 的 2.5 是 720p / 1080p(没有 4k)。
+    // 成片分辨率只认能力表开放的档位(火山 / cn / apihk 2.5 均为 1080p / 4k):这一层拒绝而不是悄悄改成 1080p ——
+    // 用户点的是 4K 却按 1080p 出片计费,或传了上游不支持的 720p,明说拒绝比悄悄改更安全。
+    // (渲染端 / MCP 的不可信输入在入口已收窄过一次。)
     const finalResolution = input.finalResolution ?? SEEDANCE_DRAFT_FINAL_RESOLUTION
     const allowedFinalResolutions = draftFinalResolutionsFor(model)
     if (isFinalFromDraft && !allowedFinalResolutions.includes(finalResolution)) {

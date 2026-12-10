@@ -184,8 +184,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       'd97fff9898cbc92473b377cee7ab5e6eba15b67f5ba8cee55ac88b3cee50c017',
       // happywan GA (万相 HappyWan 正式版) switched (2026-12-08).
       '57c0d3857e1e39a4c9d19da2d84d9673bbb98ec355d9dabdc5a0a3f4182b2276',
-      // happywan-prime + feis-happywan-prompt routing added (2026-12-08) — current.
+      // happywan-prime + feis-happywan-prompt routing added (2026-12-08).
       'b634aab8ae59a38bc73964c24261f4f9db3dc9d825c0311c5a792129a787c4bd',
+      // apihk draft final resolutions aligned to 1080P / 4K (2026-12-10) — current.
+      'afbf0f493d75168ddd980541426d509696d3378b372ccef9643726e103ca69e8',
     ]),
   ],
 ])

@@ -2,7 +2,7 @@
 //
 // 与火山 2.5 的差别(都由能力表驱动,界面不写死模型名):
 //   - 样片开关两个钱包都能用;
-//   - 样片成功后的成片按钮是「720P / 1080P」,没有 4K;火山 2.5 是「1080P / 4K」,没有 720P;
+//   - 样片成功后的成片按钮同样是「1080P / 4K」,没有 720P(上游对 720p 成片报错);
 //   - 输出封装(mp4 / mov)只有这一行有。
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -59,15 +59,15 @@ afterEach(() => {
 })
 
 describe('样片出成片的按钮', () => {
-  // 🧬 变异点:把 720P 按钮的出现条件改成无条件,或把 4K 按钮改成无条件,各自必红。
-  it('apihk 2.5:有 720P / 1080P,没有 4K', () => {
+  // 🧬 变异点:把 apihk 2.5 的成片档位改回含 720p 或去掉 4k,这条必红。
+  it('apihk 2.5:有 1080P / 4K,没有 720P(与火山 2.5 一致)', () => {
     mockApi()
     const id = addCard({ model: 'dreamina-seedance-2-5' })
     makeSucceededDraft(id, 'platform')
     renderCard(id)
-    expect(screen.getByTestId('vw-draft-finalize-720')).toBeTruthy()
+    expect(screen.queryByTestId('vw-draft-finalize-720')).toBeNull()
     expect(screen.getByTestId('vw-draft-finalize')).toBeTruthy()
-    expect(screen.queryByTestId('vw-draft-finalize-4k')).toBeNull()
+    expect(screen.getByTestId('vw-draft-finalize-4k')).toBeTruthy()
   })
 
   it('火山 2.5:有 1080P / 4K,没有 720P(与以前完全一样)', () => {
@@ -80,26 +80,26 @@ describe('样片出成片的按钮', () => {
     expect(screen.getByTestId('vw-draft-finalize-4k')).toBeTruthy()
   })
 
-  it('点「生成 720P 成片」:提交 720p 的成片,用的是出样片的那个钱包(自填 Key)', async () => {
+  it('点「生成 1080P 成片」:提交 1080p 的成片,用的是出样片的那个钱包(自填 Key)', async () => {
     const { submit } = mockApi()
     useQuotaStore.setState({ billingSource: 'own-key' })
     const id = addCard({ model: 'dreamina-seedance-2-5' })
     makeSucceededDraft(id, 'own-key')
     renderCard(id)
     await act(async () => {
-      fireEvent.click(screen.getByTestId('vw-draft-finalize-720'))
+      fireEvent.click(screen.getByTestId('vw-draft-finalize'))
     })
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
     expect((submit.mock.calls[0] as any[])[0]).toMatchObject({
       model: 'dreamina-seedance-2-5',
       fromDraftTaskId: 'task_draft',
-      resolution: '720p',
-      finalResolution: '720p',
+      resolution: '1080p',
+      finalResolution: '1080p',
       billing: 'own-key',
     })
   })
 
-  it('点「生成 1080P 成片」:缺省 1080p', async () => {
+  it('点「生成 1080P 成片」:平台余额下缺省 1080p', async () => {
     const { submit } = mockApi()
     const id = addCard({ model: 'dreamina-seedance-2-5' })
     makeSucceededDraft(id, 'platform')
@@ -111,13 +111,25 @@ describe('样片出成片的按钮', () => {
     expect((submit.mock.calls[0] as any[])[0]).toMatchObject({ resolution: '1080p', billing: 'platform' })
   })
 
-  it('样片是自填 Key 出的、现在切到平台余额:两个成片按钮都置灰,提示同一个计费池', () => {
+  it('点「生成 4K 成片」:弹出二次确认,未确认前不提交', async () => {
+    const { submit } = mockApi()
+    useQuotaStore.setState({ billingSource: 'own-key' })
+    const id = addCard({ model: 'dreamina-seedance-2-5' })
+    makeSucceededDraft(id, 'own-key')
+    renderCard(id)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('vw-draft-finalize-4k'))
+    })
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('样片是自填 Key 出的、现在切到平台余额:1080P / 4K 两个成片按钮都置灰,提示同一个计费池', () => {
     mockApi()
     useQuotaStore.setState({ billingSource: 'platform' })
     const id = addCard({ model: 'dreamina-seedance-2-5' })
     makeSucceededDraft(id, 'own-key')
     renderCard(id)
-    for (const testId of ['vw-draft-finalize-720', 'vw-draft-finalize']) {
+    for (const testId of ['vw-draft-finalize', 'vw-draft-finalize-4k']) {
       const btn = screen.getByTestId(testId) as HTMLButtonElement
       expect(btn.disabled, testId).toBe(true)
       expect(btn.title, testId).toContain('同一个计费池')

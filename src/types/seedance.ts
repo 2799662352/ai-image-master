@@ -169,8 +169,8 @@ export interface SeedanceModelCapabilities {
    */
   draftBillings?: readonly VideoBillingSource[]
   /**
-   * 样片出成片可选的分辨率;缺省 = `SEEDANCE_DRAFT_FINAL_RESOLUTIONS`(1080p / 4k,方舟直连与网关口径)。
-   * apihk 的 2.5 只到 1080p、没有 4k,而它的文档示例是样片出 720p 成片,所以是 720p / 1080p。
+   * 样片出成片可选的分辨率;缺省 = `SEEDANCE_DRAFT_FINAL_RESOLUTIONS`(1080p / 4k,火山 / cn / apihk 统一口径;
+   * apihk 上游 `draft_task` 传 720p 会报 400 InvalidParameter,同样应出 1080p / 4k)。
    * 读取一律走 `draftFinalResolutionsFor`。
    */
   draftFinalResolutions?: readonly SeedanceDraftFinalResolution[]
@@ -669,7 +669,7 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
    *    `/v1/video/generations`(网关的统一入口对这几个名字回 503,见 `videoTransport.createSeedanceApihkTransport`);
    *  - 素材同 Roneyun-cn:`assetRefs: 'public-url'` + `publicUrlMediaOnly: true`(apihk 不认我们的人像库 id);
    *  - **联网搜索不开**:apihk 文档没有这个参数;**样片只开 2.5 一行**(文档:「仅适用于 Seedance 2.5」,样片出成片的
-   *    `draft_task` 同样),两个钱包都能用,成片可选 720p / 1080p(没有 4k)。2.5 另有两个只属于它的入参:
+   *    `draft_task` 同样),两个钱包都能用,成片可选 1080p / 4k(上游 `draft_task` 传 720p 会报错)。2.5 另有两个只属于它的入参:
    *    `omni_reference_task_type`(`omniTaskType`)与 `output_format`(`outputFormats`);画幅多一个 `adaptive`;
    *  - 能力数字(时长、分辨率、素材上限、edit / extend)照同名火山行抄;分辨率按插件的能力表收窄:
    *    2.0 到 4k、2.5 到 1080p(两个钱包同一套,没有 `platformResolutions`)、Fast / Mini / Flash 只到 720p。
@@ -762,7 +762,6 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     assetRefs: 'public-url',
     draft: true,
     draftBillings: ['platform', 'own-key'],
-    draftFinalResolutions: ['720p', '1080p'],
     omniTaskType: true,
     outputFormats: ['mp4', 'mov'],
     ratios: APIHK_RATIOS,
@@ -1181,7 +1180,7 @@ export interface SeedanceRequestShape {
  * 只有 2.5 支持。钱包:缺省只在平台余额(经网关)开放 —— 网关按「本人 + 已成功」
  * 查样片并锁它的渠道(new-api #111 / #113),自填 Key 的直连没有这套能力;apihk 的 2.5 例外,
  * 两个钱包都是经 Miau 网关,所以都开(能力表 draftBillings),但成片必须与样片同一个钱包。
- * apihk 的成片分辨率是 720p / 1080p(能力表 draftFinalResolutions),它的 2.5 没有 4k。
+ * 成片分辨率统一为 1080p / 4k(见 `SEEDANCE_DRAFT_FINAL_RESOLUTIONS`,apihk 上游对 720p 会报错)。
  */
 export const SEEDANCE_DRAFT_RESOLUTION = '480p'
 /** 成片缺省分辨率。老卡片 / 老载荷没有 `finalResolution` 时一律按它,行为与加 4K 之前完全一致。 */
@@ -1194,8 +1193,8 @@ export const SEEDANCE_DRAFT_FINAL_RESOLUTION = '1080p'
  */
 export const SEEDANCE_DRAFT_FINAL_RESOLUTIONS = ['1080p', '4k'] as const
 /**
- * 成片分辨率的值域。比上面的缺省清单多一个 720p:只有 apihk 的 2.5 开放(能力表 draftFinalResolutions),
- * 别的渠道的 720p 一律不是合法成片档位 —— 收窄函数 coerceDraftFinalResolution 仍只认 1080p / 4k。
+ * 成片分辨率的值域。保留 `'720p'` 仅作能力表扩展与入参识别(收窄函数 `coerceDraftFinalResolution`
+ * 只认 1080p / 4k;`coerceDraftFinalResolutionLoose` 保留 `'720p'` 让上游校验证明并明说拒绝)。
  */
 export type SeedanceDraftFinalResolution = '720p' | '1080p' | '4k'
 
@@ -1258,7 +1257,7 @@ export function seedanceDraftBillingAllowed(
   return wallets.includes(billing)
 }
 
-/** 这个模型样片出成片可选的分辨率(缺省 1080p / 4k;apihk 的 2.5 是 720p / 1080p)。 */
+/** 这个模型样片出成片可选的分辨率(缺省 1080p / 4k,火山 / Roneyun-cn / apihk 2.5 均走此口径)。 */
 export function draftFinalResolutionsFor(alias: VideoModelAlias | undefined): readonly SeedanceDraftFinalResolution[] {
   return (alias !== undefined ? SEEDANCE_MODEL_CAPABILITIES[alias]?.draftFinalResolutions : undefined) ?? SEEDANCE_DRAFT_FINAL_RESOLUTIONS
 }
@@ -1266,9 +1265,9 @@ export function draftFinalResolutionsFor(alias: VideoModelAlias | undefined): re
 /**
  * 把不可信的成片分辨率收成值域内的一个(720p / 1080p / 4k),认不出的回落 1080p。
  *
- * **不按模型收窄**:模型不开放的档位(apihk 的 4k、别的渠道的 720p)原样放过,由调用方用
- * `draftFinalResolutionsFor(model).includes(...)` 判断并**明说拒绝** —— 用户点的是 4K,悄悄改成 1080p
- * 出片计费,比报错更糟(`taskManager.submit` 与工作台 `finalizeDrafts` 都是这么做的)。
+ * **不按模型收窄**:模型不开放的档位(如 720p)原样放过,由调用方用
+ * `draftFinalResolutionsFor(model).includes(...)` 判断并**明说拒绝** —— 用户或旧载荷显式点名了不开放的档位,
+ * 悄悄改成 1080p 出片计费比报错更糟(`taskManager.submit` 与工作台 `finalizeDrafts` 都是这么做的)。
  */
 export function coerceDraftFinalResolutionLoose(raw: unknown): SeedanceDraftFinalResolution {
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : ''

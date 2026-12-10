@@ -438,7 +438,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const draftToggle = draftToggleAvailability(card.model, billingSource)
   const draftOn = effectiveDraft(card) && draftToggle.available
   const draftFinal = draftFinalAvailability(card, billingSource)
-  // 成片档位按模型:缺省 1080P / 4K,apihk 的 2.5 是 720P / 1080P(没有 4K)。
+  // 成片档位按模型能力表(目前 2.5 全渠道均为 1080P / 4K)。
   const draftFinalOptions = draftFinalResolutionsFor(card.model)
   const durationLocked = card.mode === 'edit_video'
   const durationOptions = useMemo(

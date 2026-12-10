@@ -90,7 +90,7 @@ const cardInputSchema = z.object({
     + '"dreamina-seedance-2-0" / "-2-0-fast" / "-2-0-mini" / "-2-5" / "-2-5-flash" = the same five models on a third '
     + 'channel (apihk, names exactly as on apihk); limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", '
     + 'except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), '
-    + 'NO web search; draft (样片) exists only on "dreamina-seedance-2-5" (either wallet, final 720p/1080p, no 4K); on that model first/last-frame, '
+    + 'NO web search; draft (样片) exists only on "dreamina-seedance-2-5" (either wallet, final 1080p/4K); on that model first/last-frame, '
     + 'edit and extend cards are sent with an adaptive ratio automatically and outputFormat mp4/mov is available. Its content review is comparatively lenient — you may suggest it (ask first) when a '
     + 'prompt keeps being moderated on the other channels; otherwise only when the user asks for apihk / dreamina. '
     + '"wan3" = 阿里万相 3.0 (All-in-One): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, '

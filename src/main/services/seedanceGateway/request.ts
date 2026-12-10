@@ -30,7 +30,6 @@
  */
 
 import {
-  SEEDANCE_DRAFT_FINAL_RESOLUTION,
   SEEDANCE_DRAFT_RESOLUTION,
   coerceDraftFinalResolution,
   type SeedanceDraftFinalResolution,
@@ -110,7 +109,7 @@ export interface SeedanceApihkCreateBody {
 export type SeedanceApihkOmniTaskType = 'reference' | 'edit' | 'extend'
 
 /**
- * apihk 的「样片出成片」:文档示例的 `content` 里放样片的 `draft_task`,外加 `resolution`(720p / 1080p)。
+ * apihk 的「样片出成片」:文档示例的 `content` 里放样片的 `draft_task`,外加 `resolution`(1080p / 4k)。
  * 提示词 / 参考素材 / 时长 / 比例 / seed / 音频开关方舟沿用样片,**一样都不再发** —— 与网关信封那条路同一条
  * 规则(重传会被拒);文档示例里的那句 text 只是示意,发了反而多一个被拒的可能,所以不带。
  */
@@ -257,20 +256,18 @@ export function buildSeedanceApihkCreateBody(input: SeedanceApihkRequestInput): 
 }
 
 /**
- * apihk 的样片出成片。`resolution` 只认 720p / 1080p / 4k 这三个已知值(调用方已按模型收窄过一次),
- * 其余一律回落 1080p,不把任意字符串写进上游请求。
+ * apihk 的样片出成片。`resolution` 只认 1080p / 4k(上游对 `draft_task` 的 720p 会报 400 InvalidParameter),
+ * 其余一律回落 1080p,不把任意字符串或 720p 写进上游请求。
  */
 export function buildSeedanceApihkFinalFromDraftBody(input: {
   model: string
   draftTaskId: string
   resolution?: SeedanceDraftFinalResolution
 }): SeedanceApihkFinalFromDraftBody {
-  const known: readonly string[] = ['720p', '1080p', '4k']
   return {
     model: input.model,
     content: [{ type: 'draft_task', draft_task: { id: input.draftTaskId } }],
-    resolution:
-      input.resolution && known.includes(input.resolution) ? input.resolution : SEEDANCE_DRAFT_FINAL_RESOLUTION,
+    resolution: coerceDraftFinalResolution(input.resolution),
   }
 }
 

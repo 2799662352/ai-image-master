@@ -591,8 +591,8 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
     }
   })
 
-  // 🧬 变异点:把 `draftBillings` 删掉(退回只有平台余额)、或把成片档位改回 1080p / 4k,这条必红。
-  it('apihk 2.5 的样片两个钱包都行、成片是 720p / 1080p(没有 4k);火山 2.5 仍只有平台余额、1080p / 4k', () => {
+  // 🧬 变异点:把 `draftBillings` 删掉(退回只有平台余额)、或把成片档位改回含 720p,这条必红。
+  it('apihk 2.5 的样片两个钱包都行、成片是 1080p / 4k(不能出 720p);火山 2.5 仍只有平台余额、1080p / 4k', () => {
     expect(seedanceDraftBillingAllowed('dreamina-seedance-2-5', 'platform')).toBe(true)
     expect(seedanceDraftBillingAllowed('dreamina-seedance-2-5', 'own-key')).toBe(true)
     expect(seedanceDraftBillingAllowed('2.5', 'platform')).toBe(true)
@@ -600,7 +600,7 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
     expect(seedanceDraftBillingAllowed('cn-seedance-2.5', 'own-key')).toBe(false)
     expect(seedanceDraftBillingAllowed(undefined, 'platform')).toBe(false)
     expect(seedanceDraftBillingAllowed('2.5', undefined)).toBe(false)
-    expect(draftFinalResolutionsFor('dreamina-seedance-2-5')).toEqual(['720p', '1080p'])
+    expect(draftFinalResolutionsFor('dreamina-seedance-2-5')).toEqual(['1080p', '4k'])
     expect(draftFinalResolutionsFor('2.5')).toEqual(['1080p', '4k'])
     expect(draftFinalResolutionsFor('cn-seedance-2.5')).toEqual(['1080p', '4k'])
     expect(draftFinalResolutionsFor(undefined)).toEqual(['1080p', '4k'])

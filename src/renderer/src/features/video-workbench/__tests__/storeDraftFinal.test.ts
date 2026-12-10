@@ -9,6 +9,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  UHD_CONFIRM_REQUIRED,
   resetWorkbenchStoreForTest,
   useVideoWorkbenchStore,
   versionSpecOf,
@@ -224,24 +225,24 @@ function addSucceededApihkDraftCard(billing: 'platform' | 'own-key'): string {
   return id
 }
 
-describe('apihk 的 2.5:样片出成片(两个钱包都行,但必须同一个钱包;成片 720P / 1080P)', () => {
+describe('apihk 的 2.5:样片出成片(两个钱包都行,但必须同一个钱包;成片 1080P / 4K,不能 720P)', () => {
   // 🧬 变异点:把 `draftBillings` 改回只有 platform,自填 Key 那条必红。
-  it('自填 Key 的样片 → 自填 Key 出成片:载荷是 dreamina-seedance-2-5 + 720p + own-key', async () => {
+  it('自填 Key 的样片 → 自填 Key 出成片:载荷是 dreamina-seedance-2-5 + 1080p + own-key', async () => {
     const { submit } = mockApi()
     useQuotaStore.setState({ billingSource: 'own-key' })
     const id = addSucceededApihkDraftCard('own-key')
 
-    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '720p')
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '1080p')
 
     expect(res.started).toEqual([id])
     expect(submit.mock.calls[0][0]).toMatchObject({
       model: 'dreamina-seedance-2-5',
       fromDraftTaskId: 'task_apihk_draft',
-      resolution: '720p',
-      finalResolution: '720p',
+      resolution: '1080p',
+      finalResolution: '1080p',
       billing: 'own-key',
     })
-    expect(cardOf(id)).toMatchObject({ draftFinalResolution: '720p', fromDraftTaskId: 'task_apihk_draft' })
+    expect(cardOf(id)).toMatchObject({ draftFinalResolution: '1080p', fromDraftTaskId: 'task_apihk_draft' })
   })
 
   it('平台余额的样片 → 缺省 1080p', async () => {
@@ -249,6 +250,28 @@ describe('apihk 的 2.5:样片出成片(两个钱包都行,但必须同一个钱
     const id = addSucceededApihkDraftCard('platform')
     await useVideoWorkbenchStore.getState().finalizeDrafts([id])
     expect(submit.mock.calls[0][0]).toMatchObject({ resolution: '1080p', billing: 'platform' })
+  })
+
+  it('4K 成片:未二次确认时被拦下要求确认;确认后提交 4k + 出样片的钱包', async () => {
+    const { submit } = mockApi()
+    useQuotaStore.setState({ billingSource: 'own-key' })
+    const id = addSucceededApihkDraftCard('own-key')
+
+    const held = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '4k')
+    expect(held.started).toEqual([])
+    expect(held.skipped[0].code).toBe(UHD_CONFIRM_REQUIRED)
+    expect(submit).not.toHaveBeenCalled()
+
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '4k', { uhdConfirmed: true })
+    expect(res.started).toEqual([id])
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      model: 'dreamina-seedance-2-5',
+      fromDraftTaskId: 'task_apihk_draft',
+      resolution: '4k',
+      finalResolution: '4k',
+      billing: 'own-key',
+    })
+    expect(cardOf(id)).toMatchObject({ draftFinalResolution: '4k', fromDraftTaskId: 'task_apihk_draft' })
   })
 
   // 🧬 变异点:去掉「与样片同一个钱包」的校验,这条必红 —— 网关按「本人 + 同一上游」查样片,换钱包就是 task_origin_not_exist。
@@ -264,14 +287,14 @@ describe('apihk 的 2.5:样片出成片(两个钱包都行,但必须同一个钱
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it('apihk 的 2.5 没有 4K 成片:选 4k 被拦并写明只能 720P / 1080P(即便已二次确认)', async () => {
+  it('apihk 的 2.5 不能出 720P 成片:选 720p 被拦并写明只能 1080P / 4K', async () => {
     const { submit } = mockApi()
     const id = addSucceededApihkDraftCard('platform')
 
-    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '4k', { uhdConfirmed: true })
+    const res = await useVideoWorkbenchStore.getState().finalizeDrafts([id], '720p')
 
     expect(res.started).toEqual([])
-    expect(res.skipped[0].reason).toContain('720P / 1080P')
+    expect(res.skipped[0].reason).toContain('1080P / 4K')
     expect(submit).not.toHaveBeenCalled()
   })
 })

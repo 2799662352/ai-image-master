@@ -2595,8 +2595,8 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
   },
 
   finalizeDrafts: async (ids, resolution, finalizeOpts) => {
-    // 入口收窄到值域(720p / 1080p / 4k;缺省与不认识的一律 1080p)。选 4K 是用户明说的,不能被默认值悄悄吞掉;
-    // 这个模型开不开放那一档,下面逐卡判断并明说(apihk 的 2.5 没有 4k)。
+    // 入口收窄到值域(720p / 1080p / 4k;缺省与不认识的一律 1080p)。选 4K 或 720p 是显式指定的,不能被默认值悄悄吞掉;
+    // 这个模型开不开放那一档,下面逐卡按能力表判断并明说拒绝。
     const finalResolution = coerceDraftFinalResolutionLoose(resolution)
     // 4K 成片与普通 4K 同一道闸:只有界面弹窗走完两步才带 uhdConfirmed。agent 的入口
     // (AgentToolExecutor)既不传分辨率也不传这个标记,所以它永远只能出 1080p。
