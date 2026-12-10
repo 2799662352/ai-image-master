@@ -204,4 +204,45 @@ describe('useBatchStore 模型专属参数(悠船原生 2K / 混沌……)', () 
       expect(useBatchStore.getState().modelParams).toEqual({ stylize: 700 })
     })
   })
+
+  describe('透明背景 / 蒙版编辑 / NB3 UPSCALE', () => {
+    it('未开透明背景与蒙版时 generateImage 入参不含这两个键', async () => {
+      const { api, generateImage } = createApi()
+      useBatchStore.getState().addItem('a cat')
+      await useBatchStore.getState().runBatch(api, 'gemini-nano-banana-3', TEST_OPTS)
+      expect(lastCall(generateImage)).not.toHaveProperty('transparentBackground')
+      expect(lastCall(generateImage)).not.toHaveProperty('maskImage')
+    })
+
+    it('开启透明背景或设置蒙版时透传到 generateImage，且支持按 item 锁定', async () => {
+      const { api, generateImage } = createApi()
+      useBatchStore.getState().setTransparentBackground(true)
+      useBatchStore.getState().addItem('transparent cat')
+      useBatchStore.getState().addItem('masked cat', {
+        transparentBackground: false,
+        maskImage: 'data:image/png;base64,MASK_B',
+      })
+      await useBatchStore.getState().runBatch(api, 'gemini-nano-banana-3', TEST_OPTS)
+      const calls = generateImage.mock.calls.map((c) => c[0] as Record<string, unknown>)
+      expect(calls[0]).toMatchObject({ transparentBackground: true })
+      expect(calls[0]).not.toHaveProperty('maskImage')
+      expect(calls[1]).toMatchObject({ maskImage: 'data:image/png;base64,MASK_B' })
+      expect(calls[1]).not.toHaveProperty('transparentBackground')
+    })
+
+    it('NB3 UPSCALE 空提示词不套模板直接放行', async () => {
+      const { api, generateImage } = createApi()
+      useBatchStore.getState().addItem('', {
+        model: 'gemini-nano-banana-3',
+        modelParams: { nb3_task: 'UPSCALE' },
+        referenceImages: ['data:image/png;base64,BASE'],
+      })
+      await useBatchStore.getState().runBatch(api, 'gemini-nano-banana-3', TEST_OPTS)
+      expect(lastCall(generateImage)).toMatchObject({
+        model: 'gemini-nano-banana-3',
+        prompt: '',
+        modelParams: { nb3_task: 'UPSCALE' },
+      })
+    })
+  })
 })

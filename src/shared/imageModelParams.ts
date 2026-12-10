@@ -593,12 +593,17 @@ export const NANO_BANANA_3_PARAM_SPECS: readonly ModelParamSpec[] = [
     label: 'NB3 高级任务',
     type: 'select',
     valueType: 'string',
-    advanced: true,
-    description: 'UPSCALE 直接放大(2K/4K/8K，不传比例与提示词)；SVG_LAYERING 分层 SVG(1K/2K)',
+    description: 'UPSCALE 直接放大(2K/4K/8K，提示词可留空)；SVG_LAYERING 分层 SVG(1K/2K)',
     options: [
       { key: 'UPSCALE', label: 'UPSCALE 直接放大' },
       { key: 'SVG_LAYERING', label: 'SVG_LAYERING 分层 SVG' },
     ],
+  },
+  {
+    key: 'nb3_multi_layer',
+    label: 'NB3 多层拆解',
+    type: 'switch',
+    description: '开启后保留响应全部非思考图层（背景 + 透明前景）而非只取最后一张',
   },
   {
     key: 'nb3_thinking_level',
@@ -613,13 +618,6 @@ export const NANO_BANANA_3_PARAM_SPECS: readonly ModelParamSpec[] = [
       { key: 'medium', label: 'medium' },
       { key: 'high', label: 'high' },
     ],
-  },
-  {
-    key: 'nb3_multi_layer',
-    label: 'NB3 保留全部图层',
-    type: 'switch',
-    advanced: true,
-    description: '分层拆解时开启：保留响应全部非思考图层（背景+透明前景）而非只取最后一张',
   },
 ]
 

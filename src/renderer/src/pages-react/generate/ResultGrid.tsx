@@ -187,7 +187,14 @@ export function ResultGrid({
             data-testid={`run-card-${run.id}`}
             index={seq}
             status={run.status}
-            prompt={run.prompt || (run.overrides.layerDecomposition ? '图层分离' : '')}
+            prompt={
+              run.prompt ||
+              (run.overrides.layerDecomposition
+                ? '图层分离'
+                : run.overrides.modelParams?.nb3_task === 'UPSCALE'
+                  ? 'UPSCALE 直接放大'
+                  : '')
+            }
             startedAt={run.startedAt}
             expectedSeconds={run.status === 'running' ? expectedSecondsFor?.(run.modelKey) : undefined}
             error={run.error}

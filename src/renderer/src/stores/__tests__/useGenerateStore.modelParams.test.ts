@@ -134,4 +134,39 @@ describe('useGenerateStore — modelParams', () => {
     // 表单本身不被重试改动
     expect(useGenerateStore.getState().modelParams).toEqual({ stylize: 50, raw: true })
   })
+
+  it('maskImage 仅在设置时随请求发送，并在失败重试时原样复用', async () => {
+    const generateImage = vi
+      .fn()
+      .mockResolvedValueOnce({ success: false, error: 'HTTP 502' })
+      .mockResolvedValueOnce({ success: true, urls: ['http://ok.jpg'] })
+    const api = createMockApi({ generateImage })
+
+    useGenerateStore.getState().setMaskImage('data:image/png;base64,MASK_A')
+    await useGenerateStore.getState().generate(api, 'gemini-nano-banana-3')
+    expect(generateImage.mock.calls[0][0]).toMatchObject({
+      model: 'gemini-nano-banana-3',
+      maskImage: 'data:image/png;base64,MASK_A',
+    })
+
+    const failed = useGenerateStore.getState().runs[0]
+    useGenerateStore.getState().setMaskImage(null)
+    await useGenerateStore.getState().retryRun(api, failed.id)
+    expect(generateImage.mock.calls[1][0]).toMatchObject({
+      maskImage: 'data:image/png;base64,MASK_A',
+    })
+  })
+
+  it('NB3 UPSCALE 空提示词不套风格模板、不附加多余 prompt', async () => {
+    const generateImage = vi.fn().mockResolvedValue({ success: true, urls: ['http://up.jpg'] })
+    useGenerateStore.setState({ prompt: '', referenceImages: ['data:image/png;base64,ORIG'] })
+    useGenerateStore.getState().setModelParam('nb3_task', 'UPSCALE')
+    await useGenerateStore.getState().generate(createMockApi({ generateImage }), 'gemini-nano-banana-3')
+
+    expect(generateImage.mock.calls[0][0]).toMatchObject({
+      model: 'gemini-nano-banana-3',
+      prompt: '',
+      modelParams: { nb3_task: 'UPSCALE' },
+    })
+  })
 })

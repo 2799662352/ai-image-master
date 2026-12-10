@@ -1,4 +1,4 @@
-import { useRef, useMemo, useCallback, useState } from 'react'
+import { useEffect, useRef, useMemo, useCallback, useState } from 'react'
 import { ImagePlus, Sparkles } from 'lucide-react'
 import { useModelStore, useToastStore, useGenerateStore } from '../stores'
 import { parseExpectedSeconds } from '../components/shared/result-cards/useElapsedSeconds'
@@ -10,7 +10,17 @@ import { useAutosizeTextarea } from '../hooks/useAutosizeTextarea'
 import { BillingHintBar } from '../features/account/BillingHintBar'
 import { ImageParamControls } from '../react-app/components/ImageParamControls'
 import { ModelParamsPanel } from '../react-app/components/ModelParamsPanel'
+import { MaskImageControl } from '../react-app/components/MaskImageControl'
+import { Nb3ModeHintsBar } from '../react-app/components/Nb3ModeHintsBar'
 import { getModelParamSpecs } from '../services/api/imageParamControls'
+import { MASK_INPAINT_MODELS } from '../services/api/ApiService'
+import {
+  getNb3ModeHints,
+  isNb3UpscaleActive,
+  reconcileNb3UiSelection,
+  type Nb3SelectionTrigger,
+} from '../services/api/nb3ModeRules'
+import type { ModelParamValue } from '../../../shared/imageModelParams'
 import { TemplateInline } from '../react-app/components/TemplateInline'
 import BatchRefDrop from './batch/BatchRefDrop'
 import BatchPromptHelperBar from './batch/BatchPromptHelperBar'
@@ -32,6 +42,7 @@ export default function GeneratePage() {
   const resolution = useGenerateStore((s) => s.resolution)
   const quality = useGenerateStore((s) => s.quality)
   const transparentBackground = useGenerateStore((s) => s.transparentBackground)
+  const maskImage = useGenerateStore((s) => s.maskImage)
   const modelParams = useGenerateStore((s) => s.modelParams)
   const count = useGenerateStore((s) => s.count)
   const generating = useGenerateStore((s) => s.generating)
@@ -48,6 +59,7 @@ export default function GeneratePage() {
     setResolution,
     setQuality,
     setTransparentBackground,
+    setMaskImage,
     setModelParam,
     resetModelParams,
     setCount,
@@ -79,6 +91,98 @@ export default function GeneratePage() {
   const failedRunCount = runs.filter((r) => r.status === 'error').length
   // gemini 原生端点(nano / 大香蕉全系)= base64 内联组:参考图以 inline_data 发送。
   const wantsInlineBase64 = currentModel?.apiType === 'gemini-native'
+  const isNb3Upscale = isNb3UpscaleActive(currentModelKey, modelParams)
+
+  const applyNb3Reconcile = useCallback(
+    (
+      next: {
+        modelKey?: string
+        modelParams?: Record<string, ModelParamValue>
+        resolution?: string
+        transparentBackground?: boolean
+        maskImage?: string | null
+      },
+      trigger: Nb3SelectionTrigger,
+    ) => {
+      const st = useGenerateStore.getState()
+      const res = reconcileNb3UiSelection(
+        {
+          modelKey: next.modelKey ?? currentModelKey,
+          modelParams: next.modelParams ?? st.modelParams,
+          resolution: next.resolution ?? st.resolution,
+          transparentBackground: next.transparentBackground ?? st.transparentBackground,
+          hasMaskImage: Boolean(next.maskImage !== undefined ? next.maskImage : st.maskImage),
+        },
+        trigger,
+      )
+      if (res.patch.resolution !== undefined) setResolution(res.patch.resolution)
+      if (res.patch.transparentBackground !== undefined) setTransparentBackground(res.patch.transparentBackground)
+      if (res.patch.clearNb3Task) setModelParam('nb3_task', undefined)
+      if (res.patch.clearNb3MultiLayer) setModelParam('nb3_multi_layer', undefined)
+      if (res.patch.clearMaskImage) setMaskImage(null)
+      if (res.notices.length > 0) {
+        addToast({ message: res.notices[0], type: 'info', duration: 3000 })
+      }
+    },
+    [currentModelKey, setResolution, setTransparentBackground, setModelParam, setMaskImage, addToast],
+  )
+
+  useEffect(() => {
+    if (maskImage && !MASK_INPAINT_MODELS.has(currentModelKey)) {
+      setMaskImage(null)
+    }
+    applyNb3Reconcile({ modelKey: currentModelKey }, 'modelSwitch')
+  }, [currentModelKey, maskImage, setMaskImage, applyNb3Reconcile])
+
+  const handleModelParamChange = useCallback(
+    (key: string, value: ModelParamValue | undefined, defaultValue?: ModelParamValue) => {
+      setModelParam(key, value, defaultValue)
+      if (key === 'nb3_task' || key === 'nb3_multi_layer') {
+        applyNb3Reconcile(
+          { modelParams: useGenerateStore.getState().modelParams },
+          key,
+        )
+      }
+    },
+    [setModelParam, applyNb3Reconcile],
+  )
+
+  const handleResolutionChange = useCallback(
+    (r: string) => {
+      setResolution(r)
+      applyNb3Reconcile({ resolution: r }, 'resolution')
+    },
+    [setResolution, applyNb3Reconcile],
+  )
+
+  const handleTransparentChange = useCallback(
+    (v: boolean) => {
+      setTransparentBackground(v)
+      applyNb3Reconcile({ transparentBackground: v }, 'transparentBackground')
+    },
+    [setTransparentBackground, applyNb3Reconcile],
+  )
+
+  const handleMaskChange = useCallback(
+    (m: string | null) => {
+      setMaskImage(m)
+      applyNb3Reconcile({ maskImage: m }, 'maskImage')
+    },
+    [setMaskImage, applyNb3Reconcile],
+  )
+
+  const nb3Hints = useMemo(
+    () =>
+      getNb3ModeHints({
+        modelKey: currentModelKey,
+        modelParams,
+        resolution,
+        transparentBackground,
+        hasMaskImage: Boolean(maskImage),
+        refCount: referenceImages.length,
+      }),
+    [currentModelKey, modelParams, resolution, transparentBackground, maskImage, referenceImages.length],
+  )
 
   // 切模型时双向清洗不兼容的参考图(共用 hook,生成/批量一致,一改全改)。
   useRefImageModelSync({
@@ -150,8 +254,16 @@ export default function GeneratePage() {
       if (added > 0) addToast({ message: `图层分离完成（${added} 层）`, type: 'success' })
       return
     }
-    if (!prompt.trim()) {
+    if (!prompt.trim() && !isNb3Upscale) {
       addToast({ message: '请输入提示词', type: 'warning' })
+      return
+    }
+    if (isNb3Upscale && referenceImages.length === 0) {
+      addToast({ message: 'UPSCALE 直接放大模式请先上传 1 张参考原图', type: 'warning' })
+      return
+    }
+    if (maskImage && referenceImages.length === 0) {
+      addToast({ message: '蒙版编辑请先上传 1 张参考原图', type: 'warning' })
       return
     }
     if (!currentModelKey) {
@@ -228,7 +340,11 @@ export default function GeneratePage() {
     [api, retryRun, addToast],
   )
 
-  const canSubmit = splitDraft ? true : !!prompt.trim() && !!currentModelKey
+  const canSubmit = splitDraft
+    ? true
+    : isNb3Upscale
+      ? referenceImages.length > 0 && !!currentModelKey
+      : !!prompt.trim() && !!currentModelKey
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
@@ -283,7 +399,11 @@ export default function GeneratePage() {
             }
             ac.handleKeyDown(e)
           }}
-          placeholder="描述你想要生成的图片... 输入 @ 引用参考图"
+          placeholder={
+            isNb3Upscale
+              ? 'UPSCALE 直接放大模式：可留空直接保真放大，或填写细节增强提示词...'
+              : '描述你想要生成的图片... 输入 @ 引用参考图'
+          }
           rows={4}
           className="w-full px-4 py-3 bg-zinc-800 border-2 border-zinc-700 text-white placeholder-zinc-500 focus:outline-none focus:border-cyberpunk-yellow resize-none transition-[height] duration-100"
         />
@@ -309,24 +429,26 @@ export default function GeneratePage() {
         ratio={ratio}
         onRatioChange={setRatio}
         resolution={resolution}
-        onResolutionChange={setResolution}
+        onResolutionChange={handleResolutionChange}
         quality={quality}
         onQualityChange={setQuality}
         count={count}
         onCountChange={setCount}
         transparentBackground={transparentBackground}
-        onTransparentBackgroundChange={setTransparentBackground}
+        onTransparentBackgroundChange={handleTransparentChange}
       />
 
-      {/* 模型专属参数(悠船:原生 2K / 混沌 / 风格化 / 风格参考……);没声明的渠道不出现 */}
+      {/* 模型专属参数(悠船 / Nano Banana 3 / GPT 2.6……);没声明的渠道不出现 */}
       {modelParamSpecs.length > 0 && (
         <ModelParamsPanel
           specs={modelParamSpecs}
           values={modelParams}
-          onChange={setModelParam}
+          onChange={handleModelParamChange}
           onReset={resetModelParams}
         />
       )}
+
+      <Nb3ModeHintsBar hints={nb3Hints} />
 
       {/* 参考图:复用 Batch 的拖拽上传 + 自动压缩 + 点击预览 */}
       <BatchRefDrop
@@ -336,6 +458,15 @@ export default function GeneratePage() {
         onClear={clearReferenceImages}
         onPreview={(url) => setLightbox({ urls: referenceImages, index: Math.max(0, referenceImages.indexOf(url)) })}
         preferBase64={wantsInlineBase64}
+      />
+
+      {/* 局部重绘蒙版（仅 MASK_INPAINT_MODELS 出现，含 Nano Banana 3 与 GPT 2.5/2.6） */}
+      <MaskImageControl
+        modelKey={currentModelKey}
+        baseImageUrl={referenceImages[0]}
+        maskImage={maskImage}
+        onChange={handleMaskChange}
+        onError={(msg) => addToast({ message: msg, type: 'warning' })}
       />
 
       {/* M4 · 7:主按钮同尺寸同色,加角标 + 右侧 mono 快捷键 / 预计耗时 */}

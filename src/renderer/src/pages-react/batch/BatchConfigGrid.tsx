@@ -8,11 +8,13 @@ interface Props {
   quality: string
   count: number
   concurrency: number
+  transparentBackground?: boolean
   onRatioChange: (s: string) => void
   onResolutionChange: (s: string) => void
   onQualityChange: (s: string) => void
   onCountChange: (n: number) => void
   onConcurrencyChange: (n: number) => void
+  onTransparentBackgroundChange?: (v: boolean) => void
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
@@ -34,11 +36,13 @@ export default function BatchConfigGrid({
   quality,
   count,
   concurrency,
+  transparentBackground,
   onRatioChange,
   onResolutionChange,
   onQualityChange,
   onCountChange,
   onConcurrencyChange,
+  onTransparentBackgroundChange,
 }: Props) {
   return (
     <div className="space-y-3">
@@ -53,6 +57,8 @@ export default function BatchConfigGrid({
         onQualityChange={onQualityChange}
         count={count}
         onCountChange={onCountChange}
+        transparentBackground={transparentBackground}
+        onTransparentBackgroundChange={onTransparentBackgroundChange}
       />
 
       {/* CONCURRENCY 并发 —— 批量页专属 */}
