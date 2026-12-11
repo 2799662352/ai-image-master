@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { FileNode, FileSource } from './types'
-import { useFileExplorerStore } from './store'
-import { FolderIcon, FolderOpenIcon, FileIcon, ImageFileIcon, ChevronRightIcon } from './icons'
+import { isDirExpanded, useFileExplorerStore } from './store'
+import { ChevronRightIcon } from './icons'
+import { VscodeIcon } from './vscodeIcons'
 import { serializeFileDrag, parseFileDrop, resolveExternalPaths } from './dragHelpers'
 import { FileContextMenu, type FileMenuAction, type MenuItemDescriptor } from './FileContextMenu'
-import { isAncestorPath } from './revealInExplorer'
 
 // The attachments tree's pseudo-root node has this synthetic path; drops onto
 // it would call fs.move with a non-filesystem destDir which assertContained
@@ -63,7 +63,11 @@ export const FileTreeNode = memo(function FileTreeNode({
   node,
   depth,
 }: { node: FileNode; depth: number }) {
-  const [open, setOpen] = useState(node.childrenLoaded === true && (node.children?.length ?? 0) > 0)
+  // 展开状态由 store.expandedPaths 统一管理并持久化(含 __attachments__ 与 workspace)。
+  // 订阅派生布尔:切换某个目录的展开状态时只重渲染该行,其余兄弟行 memo 保持命中。
+  const open = useFileExplorerStore(
+    (s) => node.kind === 'dir' && isDirExpanded(s.expandedPaths, node.path),
+  )
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(node.name)
@@ -74,7 +78,8 @@ export const FileTreeNode = memo(function FileTreeNode({
   const inputRef = useRef<HTMLInputElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
 
-  const expandDir = useFileExplorerStore((s) => s.expandDir)
+  const toggleDirExpanded = useFileExplorerStore((s) => s.toggleDirExpanded)
+  const setDirExpanded = useFileExplorerStore((s) => s.setDirExpanded)
   const openTab = useFileExplorerStore((s) => s.openTab)
   const trashFile = useFileExplorerStore((s) => s.trashFile)
   const renameFile = useFileExplorerStore((s) => s.renameFile)
@@ -116,9 +121,9 @@ export const FileTreeNode = memo(function FileTreeNode({
   // 当 dir 节点处于「正在新建」状态且未展开时，自动打开
   useEffect(() => {
     if (newNodeKind && !open && node.kind === 'dir') {
-      setOpen(true)
+      setDirExpanded(node.path, true)
     }
-  }, [newNodeKind, node.kind, open])
+  }, [newNodeKind, node.kind, node.path, open, setDirExpanded])
 
   // 监听全局 F2 重命名请求（FileExplorerPanel 触发）
   useEffect(() => {
@@ -130,30 +135,19 @@ export const FileTreeNode = memo(function FileTreeNode({
     return () => window.removeEventListener('file-explorer:rename-request', handler)
   }, [node.path])
 
-  // 监听全局「全部折叠」事件
-  useEffect(() => {
-    const handler = () => {
-      if (node.kind === 'dir') setOpen(false)
-    }
-    window.addEventListener('file-explorer:collapse-all', handler)
-    return () => window.removeEventListener('file-explorer:collapse-all', handler)
-  }, [node.kind])
-
   // 监听「定位到文件」事件（聊天里点击蓝色链接 → store.revealPath 派发）。
-  // 命中目标行 → 滚动到可见；是目标的祖先目录 → 自动展开，使深层文件可见。
+  // 祖先展开已由 store.revealPath 写入 expandedPaths；此处命中目标行后滚动到可见。
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<{ path: string }>).detail
       if (!detail?.path) return
       if (detail.path === node.path) {
         rowRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      } else if (node.kind === 'dir' && isAncestorPath(node.path, detail.path)) {
-        setOpen(true)
       }
     }
     window.addEventListener('file-explorer:reveal', handler)
     return () => window.removeEventListener('file-explorer:reveal', handler)
-  }, [node.path, node.kind])
+  }, [node.path])
 
   const onClick = async (e: React.MouseEvent) => {
     if (renaming) return
@@ -174,10 +168,7 @@ export const FileTreeNode = memo(function FileTreeNode({
     selectNode(node.path, 'replace')
 
     if (node.kind === 'dir') {
-      if (!node.childrenLoaded && node.path !== '__attachments__') {
-        await expandDir(node.path, node.source)
-      }
-      setOpen((v) => !v)
+      await toggleDirExpanded(node.path, node.source)
       return
     }
     await openTab(node.path, node.source)
@@ -380,16 +371,15 @@ export const FileTreeNode = memo(function FileTreeNode({
     setRenaming(false)
   }
 
-  const isImage = node.mime?.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(node.name)
-  const Icon = node.kind === 'dir' ? (open ? FolderOpenIcon : FolderIcon) : isImage ? ImageFileIcon : FileIcon
-
-  const rowBase = 'flex cursor-pointer select-none items-center gap-1 py-0.5 text-sm'
+  const rowBase = 'flex cursor-pointer select-none items-center gap-1.5 py-[3px] pr-2 text-[13px] leading-[18px]'
   const rowState = dropActive
     ? 'bg-cyan-400/25 text-cyan-50 ring-1 ring-cyan-300/40'
     : isSelected
       ? 'bg-cyan-400/15 text-cyan-50'
-      : 'text-cyan-100/80 hover:bg-white/5'
+      : 'text-cyan-100/85 hover:bg-white/[0.06]'
   const cutOpacity = isCut ? 'opacity-50' : ''
+  const isWorkspaceRoot = depth === 0 && node.source === 'workspace'
+  const isAttachmentsRoot = node.path === ATTACHMENTS_ROOT
 
   // 检查是否要在该节点下渲染「新建占位」
   const showInlineNew = newNodeKind !== undefined && open
@@ -410,8 +400,9 @@ export const FileTreeNode = memo(function FileTreeNode({
       <div
         ref={rowRef}
         role="treeitem"
+        aria-expanded={node.kind === 'dir' ? open : undefined}
         aria-selected={isSelected || undefined}
-        draggable={!renaming && node.path !== ATTACHMENTS_ROOT}
+        draggable={!renaming && !isAttachmentsRoot}
         onClick={(e) => void onClick(e)}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
@@ -421,10 +412,21 @@ export const FileTreeNode = memo(function FileTreeNode({
         style={{ paddingLeft: 8 + depth * 12 }}
         className={`${rowBase} ${rowState} ${cutOpacity}`}
       >
-        {node.kind === 'dir' && (
-          <ChevronRightIcon className={open ? 'rotate-90 transition-transform' : 'transition-transform'} />
+        {node.kind === 'dir' ? (
+          <ChevronRightIcon
+            className={`shrink-0 text-cyan-200/55 transition-transform ${open ? 'rotate-90' : ''}`}
+          />
+        ) : (
+          <span className="inline-block w-3 shrink-0" aria-hidden="true" />
         )}
-        <Icon className="opacity-70" />
+        <VscodeIcon
+          name={node.name}
+          kind={node.kind}
+          open={open}
+          isRoot={isWorkspaceRoot}
+          path={node.path}
+          className="h-4 w-4 shrink-0 select-none"
+        />
         {renaming ? (
           <input
             ref={inputRef}
@@ -437,10 +439,17 @@ export const FileTreeNode = memo(function FileTreeNode({
               if (e.key === 'Enter') void commitRename()
               else if (e.key === 'Escape') cancelRename()
             }}
-            className="min-w-0 flex-1 rounded border border-cyan-400/40 bg-black/60 px-1 py-0 text-sm text-cyan-50 outline-none focus:border-cyan-300"
+            className="min-w-0 flex-1 rounded border border-cyan-400/40 bg-black/60 px-1 py-0 text-[13px] text-cyan-50 outline-none focus:border-cyan-300"
           />
         ) : (
-          <span className="truncate">{node.name}</span>
+          <>
+            <span className="truncate">{node.name}</span>
+            {isAttachmentsRoot && (node.children?.length ?? 0) > 0 && (
+              <span className="ml-auto shrink-0 text-[11px] tabular-nums text-cyan-300/45">
+                {node.children!.length}
+              </span>
+            )}
+          </>
         )}
       </div>
 
@@ -489,15 +498,18 @@ export function NewNodeRow({
     ref.current?.focus()
   }, [])
 
-  const Icon = kind === 'dir' ? FolderIcon : FileIcon
-
   return (
     <div
       role="treeitem"
       style={{ paddingLeft: 8 + depth * 12 }}
-      className="flex select-none items-center gap-1 py-0.5 text-sm text-cyan-100/80"
+      className="flex select-none items-center gap-1.5 py-[3px] pr-2 text-[13px] leading-[18px] text-cyan-100/85"
     >
-      <Icon className="opacity-70" />
+      <span className="inline-block w-3 shrink-0" aria-hidden="true" />
+      <VscodeIcon
+        name={name.trim() || (kind === 'dir' ? 'folder' : 'file')}
+        kind={kind}
+        className="h-4 w-4 shrink-0 select-none"
+      />
       <input
         ref={ref}
         value={name}
@@ -509,7 +521,7 @@ export function NewNodeRow({
           else if (e.key === 'Escape') onCancel()
         }}
         placeholder={kind === 'dir' ? '新文件夹名' : '新文件名'}
-        className="min-w-0 flex-1 rounded border border-cyan-400/40 bg-black/60 px-1 py-0 text-sm text-cyan-50 outline-none focus:border-cyan-300"
+        className="min-w-0 flex-1 rounded border border-cyan-400/40 bg-black/60 px-1 py-0 text-[13px] text-cyan-50 outline-none focus:border-cyan-300"
       />
     </div>
   )

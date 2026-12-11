@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect, useCallback, useRef } from 'react'
 import { useFileExplorerStore } from './store'
 import { FileTreeNode } from './FileTreeNode'
 import { CloseIcon, FolderIcon, FileIcon } from './icons'
@@ -37,10 +37,19 @@ export function FileTree() {
   const removeWorkspaceFolder = useFileExplorerStore((s) => s.removeWorkspaceFolder)
   const refreshAttachmentsTree = useFileExplorerStore((s) => s.refreshAttachmentsTree)
   const refreshTree = useFileExplorerStore((s) => s.refreshTree)
+  const collapseAllDirs = useFileExplorerStore((s) => s.collapseAllDirs)
+  const treeScrollTop = useFileExplorerStore((s) => s.treeScrollTop)
+  const treeRestoreToken = useFileExplorerStore((s) => s.treeRestoreToken)
+  const setTreeScrollTop = useFileExplorerStore((s) => s.setTreeScrollTop)
   const ensureSubscriptions = useFileExplorerStore((s) => s.ensureSubscriptions)
   const startNewNode = useFileExplorerStore((s) => s.startNewNode)
   const selectedPaths = useFileExplorerStore((s) => s.selectedPaths)
   const clipboard = useFileExplorerStore((s) => s.clipboard)
+
+  const treeScrollRef = useRef<HTMLDivElement>(null)
+  const lastScrollTopRef = useRef<number>(treeScrollTop)
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const restoredTokenRef = useRef<number>(-1)
 
   useEffect(() => {
     // First-paint pull. After this, the live attachments:changed IPC bridge
@@ -54,6 +63,70 @@ export function FileTree() {
   useEffect(() => {
     if (workspaceRoot && workspaceTree.length === 0) void loadWorkspaceFolders()
   }, [loadWorkspaceFolders, workspaceRoot, workspaceTree.length])
+
+  // Restore saved scroll position once tree content is mounted or after
+  // loadWorkspaceFolders finishes hydrating persisted expanded subtrees.
+  // Mark `restoredTokenRef` ONLY inside `apply()` so if a fast state update
+  // (like `refreshAttachmentsTree`) cancels the pending rAF before it fires,
+  // the re-run still applies the saved scroll offset.
+  useEffect(() => {
+    if (workspaceTree.length === 0 && attachmentsTree.length === 0) return
+    if (restoredTokenRef.current === treeRestoreToken) return
+    const saved = useFileExplorerStore.getState().treeScrollTop
+    if (saved <= 0) {
+      restoredTokenRef.current = treeRestoreToken
+      return
+    }
+    const apply = (): void => {
+      if (treeScrollRef.current) {
+        treeScrollRef.current.scrollTop = saved
+        lastScrollTopRef.current = saved
+        restoredTokenRef.current = treeRestoreToken
+      }
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      const id = requestAnimationFrame(apply)
+      return () => cancelAnimationFrame(id)
+    }
+    apply()
+    return undefined
+  }, [treeRestoreToken, workspaceTree.length, attachmentsTree.length])
+
+  // Flush the latest scroll position on unmount and before app/window close so
+  // exiting right after scrolling never loses the user's position.
+  useEffect(() => {
+    const flushScroll = (): void => {
+      if (scrollSaveTimerRef.current) {
+        clearTimeout(scrollSaveTimerRef.current)
+        scrollSaveTimerRef.current = null
+      }
+      const el = treeScrollRef.current
+      const current = el ? el.scrollTop : lastScrollTopRef.current
+      if (current !== useFileExplorerStore.getState().treeScrollTop) {
+        setTreeScrollTop(current)
+      }
+    }
+    window.addEventListener('beforeunload', flushScroll)
+    window.addEventListener('pagehide', flushScroll)
+    return () => {
+      window.removeEventListener('beforeunload', flushScroll)
+      window.removeEventListener('pagehide', flushScroll)
+      flushScroll()
+    }
+  }, [setTreeScrollTop])
+
+  const onTreeScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      const top = e.currentTarget.scrollTop
+      lastScrollTopRef.current = top
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current)
+      scrollSaveTimerRef.current = setTimeout(() => {
+        scrollSaveTimerRef.current = null
+        setTreeScrollTop(top)
+      }, 120)
+    },
+    [setTreeScrollTop],
+  )
 
   const startAtRoot = useCallback(
     (kind: 'file' | 'dir') => {
@@ -78,7 +151,12 @@ export function FileTree() {
   )
 
   return (
-    <div role="tree" className="flex h-full flex-col gap-2 overflow-auto py-2 text-cyan-100/80">
+    <div
+      ref={treeScrollRef}
+      role="tree"
+      onScroll={onTreeScroll}
+      className="flex h-full flex-col gap-2 overflow-auto py-2 text-cyan-100/80"
+    >
       <div>
         <div className="flex items-center justify-between px-2 text-xs uppercase tracking-wider text-cyan-300/50">
           <span>Workspace</span>
@@ -103,7 +181,7 @@ export function FileTree() {
             </button>
             <button
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('file-explorer:collapse-all'))}
+              onClick={() => collapseAllDirs()}
               title="折叠全部"
               aria-label="折叠全部"
               className="rounded p-1 text-cyan-200/70 hover:bg-cyan-500/10 hover:text-cyan-100"

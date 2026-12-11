@@ -272,7 +272,7 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
       if (!node) return
       e.preventDefault()
       if (node.kind === 'file') void store.openTab(node.path, node.source)
-      else void store.expandDir(node.path, node.source)
+      else void store.toggleDirExpanded(node.path, node.source)
       return
     }
     // Escape 清除选择

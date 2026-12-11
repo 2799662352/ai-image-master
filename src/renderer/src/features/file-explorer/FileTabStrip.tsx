@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFileExplorerStore } from './store'
 import { CloseIcon, DotIcon } from './icons'
+import { VscodeIcon } from './vscodeIcons'
 import type { FileTab } from './types'
 
 export function FileTabStrip() {
@@ -48,6 +49,9 @@ export function FileTabStrip() {
               <span data-testid={`tab-${t.id}-dirty`}>
                 <DotIcon className="text-cyan-300" />
               </span>
+            )}
+            {t.kind !== 'canvas' && t.kind !== 'compare' && t.kind !== 'reference' && (
+              <VscodeIcon name={t.name} kind="file" className="h-3.5 w-3.5 shrink-0 select-none" />
             )}
             <span className="max-w-[180px] truncate">{t.name}</span>
             {t.dirty && (

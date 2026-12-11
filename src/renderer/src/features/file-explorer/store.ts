@@ -12,6 +12,17 @@ const FX_WORKSPACE_KEY = 'agent-chat:fx-workspace-root'
 const FX_OPEN_KEY = 'agent-chat:fx-open'
 const FX_COLLAPSED_KEY = 'agent-chat:fx-collapsed'
 const FX_VIEWER_COLLAPSED_KEY = 'agent-chat:fx-viewer-collapsed'
+const FX_EXPANDED_PATHS_KEY = 'agent-chat:fx-expanded-paths'
+const FX_TREE_SCROLL_TOP_KEY = 'agent-chat:fx-tree-scroll-top'
+
+export function normalizeExpandedKey(p: string): string {
+  if (p === '__attachments__') return '__attachments__'
+  return p.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+export function isDirExpanded(expandedPaths: Record<string, boolean>, p: string): boolean {
+  return expandedPaths[normalizeExpandedKey(p)] === true
+}
 
 const clampWidth = (w: number): number => Math.max(200, Math.min(360, w))
 
@@ -79,6 +90,20 @@ type State = {
   workspaceRoot: string | null
   workspaceTree: FileNode[]
   attachmentsTree: FileNode[]
+  /**
+   * Persisted expanded-directory map (keyed by `normalizeExpandedKey(path)`).
+   * Absent or `false` means collapsed — nothing auto-expands unexpectedly on
+   * mount, refresh, or restart (including `__attachments__` and workspace roots).
+   */
+  expandedPaths: Record<string, boolean>
+  /** Persisted vertical scroll offset of the Explorer tree container. */
+  treeScrollTop: number
+  /**
+   * Monotonic counter bumped once `loadWorkspaceFolders` finishes restoring
+   * persisted expanded subtrees so `FileTree` can restore `scrollTop` against
+   * the full tree height.
+   */
+  treeRestoreToken: number
   treeLoading: boolean
   tabs: FileTab[]
   activeTabId: string | null
@@ -128,6 +153,10 @@ type Actions = {
   removeWorkspaceFolder: (path: string) => void
   refreshAttachmentsTree: () => Promise<void>
   expandDir: (path: string, source: FileSource) => Promise<void>
+  setDirExpanded: (path: string, open: boolean) => void
+  toggleDirExpanded: (path: string, source: FileSource) => Promise<void>
+  collapseAllDirs: () => void
+  setTreeScrollTop: (scrollTop: number) => void
   openTab: (path: string, source: FileSource) => Promise<void>
   /**
    * Open (or re-activate) the singleton tldraw Canvas tab in the center
@@ -386,6 +415,84 @@ function persistWorkspaceRoots(roots: string[]): void {
   writeStorage(FX_WORKSPACE_KEY, JSON.stringify(roots))
 }
 
+function readExpandedPaths(): Record<string, boolean> {
+  const raw = readStorage(FX_EXPANDED_PATHS_KEY)
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, boolean> = {}
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v === true && k.length > 0) {
+        out[normalizeExpandedKey(k)] = true
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function persistExpandedPaths(expandedPaths: Record<string, boolean>): void {
+  const compact: Record<string, true> = {}
+  for (const [k, v] of Object.entries(expandedPaths)) {
+    if (v === true && k.length > 0) compact[normalizeExpandedKey(k)] = true
+  }
+  writeStorage(FX_EXPANDED_PATHS_KEY, JSON.stringify(compact))
+}
+
+function readTreeScrollTop(): number {
+  const raw = Number(readStorage(FX_TREE_SCROLL_TOP_KEY) ?? 0)
+  return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0
+}
+
+function persistTreeScrollTop(scrollTop: number): void {
+  const clamped = Number.isFinite(scrollTop) && scrollTop > 0 ? Math.round(scrollTop) : 0
+  writeStorage(FX_TREE_SCROLL_TOP_KEY, String(clamped))
+}
+
+function removeExpandedSubtree(expanded: Record<string, boolean>, targetPath: string): Record<string, boolean> {
+  const targetKey = normalizeExpandedKey(targetPath)
+  const prefix = `${targetKey}/`
+  const next: Record<string, boolean> = {}
+  let changed = false
+  for (const [k, v] of Object.entries(expanded)) {
+    if (!v) continue
+    if (k === targetKey || k.startsWith(prefix)) {
+      changed = true
+      continue
+    }
+    next[k] = true
+  }
+  return changed ? next : expanded
+}
+
+function remapExpandedSubtree(
+  expanded: Record<string, boolean>,
+  oldPath: string,
+  newPath: string,
+): Record<string, boolean> {
+  const oldKey = normalizeExpandedKey(oldPath)
+  const newKey = normalizeExpandedKey(newPath)
+  if (oldKey === newKey) return expanded
+  const prefix = `${oldKey}/`
+  const next: Record<string, boolean> = {}
+  let changed = false
+  for (const [k, v] of Object.entries(expanded)) {
+    if (!v) continue
+    if (k === oldKey) {
+      next[newKey] = true
+      changed = true
+    } else if (k.startsWith(prefix)) {
+      next[`${newKey}${k.slice(oldKey.length)}`] = true
+      changed = true
+    } else {
+      next[k] = true
+    }
+  }
+  return changed ? next : expanded
+}
+
 function syncAllowedRoots(roots: string[]): void {
   try {
     void getApi().agent?.setAllowedRoots?.(roots)
@@ -513,6 +620,9 @@ function makeInitialState(): State {
     workspaceRoot: workspaceRoots[0] ?? null,
     workspaceTree: [],
     attachmentsTree: [],
+    expandedPaths: readExpandedPaths(),
+    treeScrollTop: readTreeScrollTop(),
+    treeRestoreToken: 0,
     treeLoading: false,
     tabs: [],
     activeTabId: null,
@@ -612,11 +722,37 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     // across restarts. `pickWorkspaceFolder` already syncs first; this mirrors
     // it so the restored workspace actually loads.
     await syncAllowedRootsNow(roots)
+    const currentExpanded = get().expandedPaths
+    const expanded = Object.keys(currentExpanded).length > 0 ? currentExpanded : readExpandedPaths()
+    const savedScrollTop = get().treeScrollTop > 0 ? get().treeScrollTop : readTreeScrollTop()
+
+    const hydrateExpanded = async (nodes: FileNode[], depth: number): Promise<FileNode[]> => {
+      if (depth >= 32) return nodes
+      const out: FileNode[] = []
+      for (const node of nodes) {
+        if (node.kind === 'dir' && isDirExpanded(expanded, node.path)) {
+          try {
+            const listed = await api.fs.listDir(node.path)
+            const hydrated = await hydrateExpanded(listed, depth + 1)
+            out.push({ ...node, childrenLoaded: true, children: hydrated })
+            continue
+          } catch {
+            // Subfolder may have been deleted/moved since last exit — keep unloaded safely.
+          }
+        }
+        out.push(node)
+      }
+      return out
+    }
+
     const workspaceTree: FileNode[] = []
     for (const folder of roots) {
       try {
-        const children = await api.fs.listDir(folder)
+        const listed = await api.fs.listDir(folder)
         await api.fs.watchStart(folder)
+        const children = isDirExpanded(expanded, folder)
+          ? await hydrateExpanded(listed, 1)
+          : listed
         workspaceTree.push({
           path: folder,
           name: rootName(folder),
@@ -630,7 +766,13 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
       }
     }
     if (workspaceTree.length > 0) {
-      set({ workspaceRoot: workspaceTree[0]?.path ?? null, workspaceTree })
+      set((s) => ({
+        workspaceRoot: workspaceTree[0]?.path ?? null,
+        workspaceTree,
+        expandedPaths: expanded,
+        treeScrollTop: savedScrollTop,
+        treeRestoreToken: s.treeRestoreToken + 1,
+      }))
       syncAllowedRoots(workspaceTree.map((n) => n.path))
       ensureWatchSubscription(get)
     }
@@ -657,11 +799,17 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
           children,
         },
       ]
+      const nextExpanded: Record<string, boolean> = {
+        ...s.expandedPaths,
+        [normalizeExpandedKey(folder)]: true,
+      }
       persistWorkspaceRoots(workspaceTree.map((n) => n.path))
+      persistExpandedPaths(nextExpanded)
       syncAllowedRoots(workspaceTree.map((n) => n.path))
       return {
         workspaceRoot: workspaceTree[0]?.path ?? null,
         workspaceTree,
+        expandedPaths: nextExpanded,
       }
     })
     ensureWatchSubscription(get)
@@ -675,11 +823,14 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     }
     set((s) => {
       const workspaceTree = s.workspaceTree.filter((n) => n.path !== path)
+      const expandedPaths = removeExpandedSubtree(s.expandedPaths, path)
       persistWorkspaceRoots(workspaceTree.map((n) => n.path))
+      persistExpandedPaths(expandedPaths)
       syncAllowedRoots(workspaceTree.map((n) => n.path))
       return {
         workspaceRoot: workspaceTree[0]?.path ?? null,
         workspaceTree,
+        expandedPaths,
       }
     })
   },
@@ -715,6 +866,42 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
         children: mergeListedChildren(n.children, children),
       })),
     }))
+  },
+
+  setDirExpanded: (p, open) => {
+    const key = normalizeExpandedKey(p)
+    set((s) => {
+      const currentlyOpen = s.expandedPaths[key] === true
+      if (currentlyOpen === open) return s
+      const next = { ...s.expandedPaths }
+      if (open) next[key] = true
+      else delete next[key]
+      persistExpandedPaths(next)
+      return { expandedPaths: next }
+    })
+  },
+
+  toggleDirExpanded: async (p, source) => {
+    const currentlyOpen = isDirExpanded(get().expandedPaths, p)
+    const nextOpen = !currentlyOpen
+    if (nextOpen && source === 'workspace') {
+      const node = findNode(get().workspaceTree, p)
+      if (!node || !node.childrenLoaded) {
+        await get().expandDir(p, source)
+      }
+    }
+    get().setDirExpanded(p, nextOpen)
+  },
+
+  collapseAllDirs: () => {
+    persistExpandedPaths({})
+    set({ expandedPaths: {} })
+  },
+
+  setTreeScrollTop: (scrollTop) => {
+    const clamped = Number.isFinite(scrollTop) && scrollTop > 0 ? Math.round(scrollTop) : 0
+    persistTreeScrollTop(clamped)
+    set((s) => (s.treeScrollTop === clamped ? s : { treeScrollTop: clamped }))
   },
 
   openTab: async (p, source) => {
@@ -1025,14 +1212,19 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     if (!api.fs.trash) return { ok: false, reason: 'trash API not available' }
     const res = await api.fs.trash(p)
     if (!res.ok) return res
-    set((s) => ({
-      workspaceTree: removeFromTree(s.workspaceTree, p),
-      attachmentsTree: removeFromTree(s.attachmentsTree, p),
-      tabs: s.tabs.filter((t) => t.path !== p),
-      activeTabId: s.tabs.find((t) => t.path === p)?.id === s.activeTabId
-        ? s.tabs.find((t) => t.path !== p)?.id ?? null
-        : s.activeTabId,
-    }))
+    set((s) => {
+      const expandedPaths = removeExpandedSubtree(s.expandedPaths, p)
+      if (expandedPaths !== s.expandedPaths) persistExpandedPaths(expandedPaths)
+      return {
+        workspaceTree: removeFromTree(s.workspaceTree, p),
+        attachmentsTree: removeFromTree(s.attachmentsTree, p),
+        expandedPaths,
+        tabs: s.tabs.filter((t) => t.path !== p),
+        activeTabId: s.tabs.find((t) => t.path === p)?.id === s.activeTabId
+          ? s.tabs.find((t) => t.path !== p)?.id ?? null
+          : s.activeTabId,
+      }
+    })
     return { ok: true }
   },
 
@@ -1041,13 +1233,18 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     if (!api.fs.rename) return { ok: false, reason: 'rename API not available' }
     const res = await api.fs.rename(oldPath, newName)
     if (!res.ok) return res
-    set((s) => ({
-      workspaceTree: renameInTree(s.workspaceTree, oldPath, res.newPath, newName),
-      attachmentsTree: renameInTree(s.attachmentsTree, oldPath, res.newPath, newName),
-      tabs: s.tabs.map((t) =>
-        t.path === oldPath ? { ...t, path: res.newPath, name: newName } : t,
-      ),
-    }))
+    set((s) => {
+      const expandedPaths = remapExpandedSubtree(s.expandedPaths, oldPath, res.newPath)
+      if (expandedPaths !== s.expandedPaths) persistExpandedPaths(expandedPaths)
+      return {
+        workspaceTree: renameInTree(s.workspaceTree, oldPath, res.newPath, newName),
+        attachmentsTree: renameInTree(s.attachmentsTree, oldPath, res.newPath, newName),
+        expandedPaths,
+        tabs: s.tabs.map((t) =>
+          t.path === oldPath ? { ...t, path: res.newPath, name: newName } : t,
+        ),
+      }
+    })
     return res
   },
 
@@ -1062,7 +1259,9 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
         return { selectedPaths: next, lastSelectedPath: path }
       }
       // range: select from lastSelectedPath to path within visible flat order
-      const visible = collectVisibleFlat(s.workspaceTree).concat(collectVisibleFlat(s.attachmentsTree))
+      const visible = collectVisibleFlat(s.workspaceTree, s.expandedPaths).concat(
+        collectVisibleFlat(s.attachmentsTree, s.expandedPaths),
+      )
       const anchor = s.lastSelectedPath ?? path
       const a = visible.indexOf(anchor)
       const b = visible.indexOf(path)
@@ -1107,14 +1306,18 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
               // Best-effort: a missing/unreadable dir shouldn't abort reveal.
             }
           }
+          get().setDirExpanded(dir, true)
         }
       }
-    } else if (get().attachmentsTree.length === 0) {
-      try {
-        await get().refreshAttachmentsTree()
-      } catch {
-        // Best-effort.
+    } else {
+      if (get().attachmentsTree.length === 0) {
+        try {
+          await get().refreshAttachmentsTree()
+        } catch {
+          // Best-effort.
+        }
       }
+      get().setDirExpanded('__attachments__', true)
     }
 
     get().selectNode(absPath, 'replace')
@@ -1155,7 +1358,9 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
 
   collectVisiblePaths: () => {
     const s = get()
-    return collectVisibleFlat(s.workspaceTree).concat(collectVisibleFlat(s.attachmentsTree))
+    return collectVisibleFlat(s.workspaceTree, s.expandedPaths).concat(
+      collectVisibleFlat(s.attachmentsTree, s.expandedPaths),
+    )
   },
 
   copySelectionToClipboard: () => {
@@ -1286,6 +1491,7 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     if (parentNode && parentNode.kind === 'dir' && !parentNode.childrenLoaded) {
       await get().expandDir(parentPath, source)
     }
+    get().setDirExpanded(parentPath, true)
     set({ pendingNewNode: { parentPath, kind, source } })
   },
 
@@ -1326,11 +1532,16 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     for (const p of paths) {
       const res = await api.fs.trash(p)
       if (!res.ok) continue
-      set((s) => ({
-        workspaceTree: removeFromTree(s.workspaceTree, p),
-        attachmentsTree: removeFromTree(s.attachmentsTree, p),
-        tabs: s.tabs.filter((t) => t.path !== p),
-      }))
+      set((s) => {
+        const expandedPaths = removeExpandedSubtree(s.expandedPaths, p)
+        if (expandedPaths !== s.expandedPaths) persistExpandedPaths(expandedPaths)
+        return {
+          workspaceTree: removeFromTree(s.workspaceTree, p),
+          attachmentsTree: removeFromTree(s.attachmentsTree, p),
+          expandedPaths,
+          tabs: s.tabs.filter((t) => t.path !== p),
+        }
+      })
     }
     set({ selectedPaths: [], lastSelectedPath: null })
   },
@@ -1409,12 +1620,12 @@ function toRelative(root: string, p: string): string {
 }
 
 // 辅助：扁平化收集所有当前展开的可见节点路径（按 DFS 顺序）
-function collectVisibleFlat(tree: FileNode[]): string[] {
+function collectVisibleFlat(tree: FileNode[], expandedPaths: Record<string, boolean>): string[] {
   const out: string[] = []
   const walk = (nodes: FileNode[]): void => {
     for (const n of nodes) {
       out.push(n.path)
-      if (n.kind === 'dir' && n.childrenLoaded && n.children) walk(n.children)
+      if (n.kind === 'dir' && isDirExpanded(expandedPaths, n.path) && n.children) walk(n.children)
     }
   }
   walk(tree)
