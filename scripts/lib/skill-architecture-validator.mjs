@@ -165,9 +165,26 @@ export function parseSkillMarkdown(content, filePath) {
       const inline = descriptionMatch[1].trim()
       if (inline === '' || /^[>|][+-]?$/.test(inline)) {
         const folded = []
-        while (index + 1 < lines.length && /^\s+\S/.test(lines[index + 1])) {
-          folded.push(lines[index + 1].trim())
-          index += 1
+        while (index + 1 < lines.length) {
+          const nextLine = lines[index + 1]
+          if (/^\s+\S/.test(nextLine)) {
+            folded.push(nextLine.trim())
+            index += 1
+          } else if (/^\s*$/.test(nextLine)) {
+            // Blank lines are valid inside YAML folded/literal block scalars;
+            // consume only if followed by another indented line.
+            let lookahead = index + 2
+            while (lookahead < lines.length && /^\s*$/.test(lines[lookahead])) {
+              lookahead += 1
+            }
+            if (lookahead < lines.length && /^\s+\S/.test(lines[lookahead])) {
+              index += 1
+            } else {
+              break
+            }
+          } else {
+            break
+          }
         }
         description = folded.join(' ').trim()
       } else {
@@ -186,6 +203,13 @@ export function parseSkillMarkdown(content, filePath) {
     content: normalized,
     path: posixPath,
   }
+}
+
+/**
+ * 提取 SKILL.md YAML frontmatter 的 `description` 字段(兼容单行、引号与 `>-`/`|` 多行块标量)。
+ */
+export function extractSkillDescription(content, filePath = 'SKILL.md') {
+  return parseSkillMarkdown(content, filePath).description ?? ''
 }
 
 function stripQuotes(value) {

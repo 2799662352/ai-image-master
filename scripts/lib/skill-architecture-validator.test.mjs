@@ -7,6 +7,7 @@ import { afterEach, test } from 'node:test'
 import {
   auditRepository,
   extractFirstPartySkillsFromTypeScript,
+  extractSkillDescription,
   formatDiagnostics,
   parseSkillMarkdown,
   THIRD_PARTY_PLUGINS,
@@ -509,4 +510,28 @@ test('semantic trigger goldens stay model-eval data, with broad boundary coverag
         ['fast', 'standard', 'pro', 'studio'].includes(item.expected.budget),
     ),
   )
+})
+
+test('extractSkillDescription handles single-line, quoted, folded (>-), literal (|), blank lines, and CRLF', () => {
+  assert.equal(
+    extractSkillDescription('---\nname: a\ndescription: Single line summary\n---\n# Body'),
+    'Single line summary',
+  )
+  assert.equal(
+    extractSkillDescription('---\nname: b\ndescription: "Quoted: summary"\n---\n# Body'),
+    'Quoted: summary',
+  )
+  assert.equal(
+    extractSkillDescription(
+      '---\r\nname: nano-banana-3-pe\r\ndescription: >-\r\n  Nano Banana 3 official\r\n  best practices.\r\n---\r\n# Body',
+    ),
+    'Nano Banana 3 official best practices.',
+  )
+  assert.equal(
+    extractSkillDescription(
+      '---\nname: c\ndescription: |\n  First paragraph.\n\n  Second paragraph.\nother: kept\n---\n# Body',
+    ),
+    'First paragraph. Second paragraph.',
+  )
+  assert.equal(extractSkillDescription('# No frontmatter at all'), '')
 })

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
+
+import { extractSkillDescription } from '../../scripts/lib/skill-architecture-validator.mjs'
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..')
 
@@ -53,4 +55,33 @@ test('repository Skill architecture satisfies the deterministic contract', async
   }
 
   assert.deepEqual(diagnostics, [], `Skill architecture violations:\n${diagnostics.join('\n')}`)
+})
+
+test('skills marketplace catalog extracts valid descriptions for every bundled codex skill', async () => {
+  const uploaderSource = await read('scripts/upload-skills-to-cos.mjs')
+  assert.match(
+    uploaderSource,
+    /extractSkillDescription/,
+    'upload-skills-to-cos.mjs must delegate description parsing to extractSkillDescription',
+  )
+
+  const skillsRoot = path.join(repoRoot, 'resources', 'codex-skills')
+  const entries = await readdir(skillsRoot, { withFileTypes: true })
+  const skillDirs = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+  assert.ok(skillDirs.length > 0, 'expected bundled codex skills')
+
+  const invalid = []
+  let nb3Description = ''
+  for (const name of skillDirs) {
+    const skillMdPath = path.join(skillsRoot, name, 'SKILL.md')
+    const content = await readFile(skillMdPath, 'utf8')
+    const desc = extractSkillDescription(content, skillMdPath)
+    if (!desc || /^[>|][+-]?$/.test(desc)) {
+      invalid.push(`${name}: ${JSON.stringify(desc)}`)
+    }
+    if (name === 'nano-banana-3-pe') nb3Description = desc
+  }
+
+  assert.deepEqual(invalid, [], `Invalid extracted catalog descriptions:\n${invalid.join('\n')}`)
+  assert.match(nb3Description, /Nano Banana 3/i)
 })
