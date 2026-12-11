@@ -94,6 +94,7 @@ function setPickerState(
     modelSelectionPending: undefined,
     modelSelectionFailedIntent: undefined,
     modelSelectionError: undefined,
+    uncensoredModelsEnabled: false,
     collabModeKind: 'plan',
     collabModePendingByThread: {},
     isRunning: false,
@@ -177,6 +178,10 @@ function openPicker(): void {
   fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
 }
 
+function openSubmenu(name: 'Context' | 'Effort' | 'Model'): void {
+  fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${name}`) }))
+}
+
 beforeEach(() => {
   setSelectedModel.mockReset().mockResolvedValue(undefined)
   setModelReasoningEffort.mockReset()
@@ -206,9 +211,12 @@ describe('ModelPicker model settings integration', () => {
     render(<ModelPicker />)
     openPicker()
 
+    openSubmenu('Context')
     expect(screen.getByRole('listbox', { name: '模型上下文' })).toBeTruthy()
     expect(screen.getByRole('option', { name: /372K/ })).toBeTruthy()
     expect(screen.getByRole('option', { name: /1M/ })).toBeTruthy()
+
+    openSubmenu('Effort')
     expect(screen.getByRole('option', { name: 'Max' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: /Ultra/i })).toBeNull()
     expect(screen.queryByRole('option', { name: /^Fast$/i })).toBeNull()
@@ -222,8 +230,11 @@ describe('ModelPicker model settings integration', () => {
     render(<ModelPicker />)
     openPicker()
 
+    openSubmenu('Context')
     expect(screen.getByRole('option', { name: /272K/ })).toBeTruthy()
     expect(screen.getByRole('option', { name: /1M/ })).toBeTruthy()
+
+    openSubmenu('Effort')
     expect(screen.queryByRole('option', { name: 'Max' })).toBeNull()
   })
 
@@ -335,6 +346,7 @@ describe('ModelPicker model settings integration', () => {
     expect(screen.getByRole('option', {
       name: 'Unknown · vendor-custom-future',
     })).toBeTruthy()
+    openSubmenu('Context')
     expect(screen.getByRole('option', { name: /200K/ })).toBeTruthy()
   })
 
@@ -357,6 +369,7 @@ describe('ModelPicker model settings integration', () => {
     })).toBeTruthy()
     openPicker()
     expect(screen.getByRole('option', { name: 'Grok 4.5' })).toBeTruthy()
+    openSubmenu('Context')
     expect(screen.getByRole('option', { name: /1M/ })).toBeTruthy()
     expect(screen.queryByRole('option', { name: /500K/ })).toBeNull()
     expect(screen.getByText(/能力未确认/)).toBeTruthy()
@@ -366,8 +379,11 @@ describe('ModelPicker model settings integration', () => {
     render(<ModelPicker />)
     openPicker()
 
+    openSubmenu('Effort')
     fireEvent.click(screen.getByRole('option', { name: 'Max' }))
+    openSubmenu('Context')
     fireEvent.click(screen.getByRole('option', { name: /1M/ }))
+    openSubmenu('Model')
     fireEvent.click(screen.getByRole('option', { name: 'GPT-5.5' }))
 
     expect(setModelReasoningEffort).toHaveBeenCalledWith('gpt-5.6-sol', 'max')
@@ -409,21 +425,25 @@ describe('ModelPicker model settings integration', () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(trigger)
     const modelOption = screen.getByRole('option', { name: 'GPT-5.5' })
-    const reasoningOption = screen.getByRole('option', { name: 'Max' })
-    const contextOption = screen.getByRole('option', { name: /1M/ })
     expect((modelOption as HTMLButtonElement).disabled).toBe(true)
-    expect((reasoningOption as HTMLButtonElement).disabled).toBe(true)
-    expect((contextOption as HTMLButtonElement).disabled).toBe(true)
-
     fireEvent.click(modelOption)
+
+    openSubmenu('Effort')
+    const reasoningOption = screen.getByRole('option', { name: 'Max' })
+    expect((reasoningOption as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(reasoningOption)
+
+    openSubmenu('Context')
+    const contextOption = screen.getByRole('option', { name: /1M/ })
+    expect((contextOption as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(contextOption)
+
     expect(setSelectedModel).not.toHaveBeenCalled()
     expect(setModelReasoningEffort).not.toHaveBeenCalled()
     expect(setModelContextWindow).not.toHaveBeenCalled()
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('listbox', { name: '模型列表' })).toBeNull()
+    expect(screen.queryByTestId('model-picker-level1')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
 
@@ -809,5 +829,175 @@ describe('ModelPicker family grouping and route transition status', () => {
 
     expect(screen.getByText('当前 Key 未开通 Grok')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  })
+})
+
+describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip', () => {
+  const makeEntry = (
+    id: string,
+    displayName: string,
+    family: 'uncensored' | 'qwen' | 'openai',
+    channelId: string,
+  ): AgentModelSettingsCatalog['models'][number] => ({
+    id,
+    displayName,
+    description: `${family} model`,
+    hidden: false,
+    isDefault: false,
+    family,
+    route: { gatewayId: 'rightcode', channelId, modelId: id, family },
+    availability: { status: 'available' },
+    capabilities: mergeModelSettingsCapabilities({
+      model: id,
+      gatewayId: 'rightcode',
+      channelId,
+      supportedReasoningEfforts: [],
+    }),
+  })
+
+  it('默认隐藏全部 Uncensored 模型，即使当前选中的是开放模型也不会漏进列表', () => {
+    setPickerState({
+      selectedModelId: 'GLM-5.3-Uncensored',
+      uncensoredModelsEnabled: false,
+      modelSettingsCatalog: {
+        gatewayId: 'rightcode',
+        revision: 'uncensored-test-1',
+        source: 'mixed',
+        models: [
+          makeEntry('deepseek-v4.1-flash-abliterated-fast', 'DeepSeek V4.1 Flash Abliterated Fast', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('GLM-5.3-Uncensored', 'GLM 5.3 Uncensored', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('qwen4-35b-a3b-uncensored', 'Qwen 4 35B A3B Uncensored', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('ling-3.2-flash-abliterated', 'Ling 3.2 Flash Abliterated', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
+          makeEntry('gpt-5.5', 'GPT-5.5', 'openai', 'rightcode-standard'),
+        ],
+      },
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    expect(screen.queryByText('UNCENSORED')).toBeNull()
+    expect(screen.queryByRole('option', { name: /Abliterated|Uncensored/i })).toBeNull()
+    expect(screen.getByText('QWEN')).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'Qwen 4 Max' })).toBeTruthy()
+  })
+
+  it('开启 Uncensored 后按开放度顺序排在最顶部（高于 QWEN）且关闭后立刻隐藏', () => {
+    setPickerState({
+      selectedModelId: 'qwen4-max',
+      uncensoredModelsEnabled: true,
+      modelSettingsCatalog: {
+        gatewayId: 'rightcode',
+        revision: 'uncensored-test-2',
+        source: 'mixed',
+        models: [
+          makeEntry('deepseek-v4.1-flash-abliterated-fast', 'DeepSeek V4.1 Flash Abliterated Fast', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('DeepSeek-V4.1-Flash-1017-Uncensored', 'DeepSeek V4.1 Flash Uncensored', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('GLM-5.3-Uncensored', 'GLM 5.3 Uncensored', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('qwen4-35b-a3b-uncensored', 'Qwen 4 35B A3B Uncensored', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('ling-3.2-flash-abliterated', 'Ling 3.2 Flash Abliterated', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
+        ],
+      },
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    const follows = (before: HTMLElement, after: HTMLElement): boolean =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    const uncensoredHeader = screen.getByText('UNCENSORED')
+    const qwenHeader = screen.getByText('QWEN')
+    expect(follows(uncensoredHeader, qwenHeader)).toBe(true)
+
+    const first = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash Abliterated Fast' })
+    const second = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash Uncensored' })
+    const third = screen.getByRole('option', { name: 'GLM 5.3 Uncensored' })
+    const fourth = screen.getByRole('option', { name: 'Qwen 4 35B A3B Uncensored' })
+    const fifth = screen.getByRole('option', { name: 'Ling 3.2 Flash Abliterated' })
+    expect(follows(uncensoredHeader, first)).toBe(true)
+    expect(follows(first, second)).toBe(true)
+    expect(follows(second, third)).toBe(true)
+    expect(follows(third, fourth)).toBe(true)
+    expect(follows(fourth, fifth)).toBe(true)
+    expect(follows(fifth, qwenHeader)).toBe(true)
+
+    fireEvent.click(fourth)
+    expect(setSelectedModel).toHaveBeenCalledWith('qwen4-35b-a3b-uncensored')
+
+    // 关闭开关后，下次打开立刻彻底隐藏
+    act(() => {
+      useAgentChatStore.setState({ uncensoredModelsEnabled: false } as never)
+    })
+    openPicker()
+    expect(screen.queryByText('UNCENSORED')).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Qwen 4 35B A3B Uncensored' })).toBeNull()
+  })
+
+  it('在视口顶部附近自动向下翻转展开，并渲染在 document.body portal 的可滚动容器里', () => {
+    const origInnerWidth = window.innerWidth
+    const origInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({
+        top: 84,
+        bottom: 112,
+        left: 240,
+        right: 400,
+        width: 160,
+        height: 28,
+        x: 240,
+        y: 84,
+        toJSON: () => ({}),
+      }),
+    )
+
+    try {
+      const { container } = render(
+        <div style={{ overflow: 'hidden', height: 60 }}>
+          <ModelPicker />
+        </div>,
+      )
+      openPicker()
+
+      const dialog = screen.getByRole('dialog', { name: '模型选择器' })
+      // 弹层通过 portal 挂在 document.body，逃离父级 overflow:hidden / chat-scroll 裁切
+      expect(dialog.parentElement).toBe(document.body)
+      expect(container.contains(dialog)).toBe(false)
+      expect(dialog.getAttribute('data-direction')).toBe('down')
+
+      const listbox = screen.getByRole('listbox', { name: '模型列表' })
+      expect(listbox.className).toContain('overflow-y-auto')
+      expect(listbox.className).toContain('overscroll-contain')
+    } finally {
+      rectSpy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight })
+    }
+  })
+
+  it('支持二级菜单点击与悬停切换 (Model / Context / Effort)', () => {
+    vi.useFakeTimers()
+    try {
+      render(<ModelPicker />)
+      openPicker()
+
+      // 默认展开 Model 二级面板
+      expect(screen.getByTestId('model-picker-level2').getAttribute('data-submenu-panel')).toBe('model')
+
+      // 悬停到 Context 85ms 后切到 Context 二级面板
+      fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /^Context/ }))
+      act(() => { vi.advanceTimersByTime(100) })
+      expect(screen.getByTestId('model-picker-level2').getAttribute('data-submenu-panel')).toBe('context')
+      expect(screen.getByRole('listbox', { name: '模型上下文' })).toBeTruthy()
+
+      // 点击 Effort 立即切到 Effort 二级面板
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Effort/ }))
+      expect(screen.getByTestId('model-picker-level2').getAttribute('data-submenu-panel')).toBe('effort')
+      expect(screen.getByRole('listbox', { name: '推理强度' })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

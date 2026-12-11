@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { computePopoverPlacement } from '../popoverPlacement'
+import {
+  computeFloatingPopoverPlacement,
+  computePopoverPlacement,
+} from '../popoverPlacement'
 
 // 坐标都是视口坐标。返回的 left 是「相对触发按钮外壳」的偏移(弹层 absolute 定位在外壳里)。
 describe('computePopoverPlacement', () => {
@@ -50,5 +53,119 @@ describe('computePopoverPlacement', () => {
       left: 0,
       width: 300,
     })
+  })
+})
+
+describe('computeFloatingPopoverPlacement', () => {
+  it('空间充足时默认向上展开 (direction=up, side-by-side)', () => {
+    const p = computeFloatingPopoverPlacement({
+      anchorTop: 680,
+      anchorBottom: 708,
+      anchorLeft: 200,
+      anchorWidth: 160,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })
+    expect(p).not.toBeNull()
+    expect(p?.direction).toBe('up')
+    expect(p?.layout).toBe('side-by-side')
+    expect(p?.left).toBe(200)
+    expect(p?.bottom).toBe(800 - 680 + 8)
+    expect(p?.top).toBeUndefined()
+    expect(p?.maxHeight).toBe(400)
+  })
+
+  it('触发按钮靠近顶部时自动向下翻转 (修复编辑气泡顶部裁切 bug)', () => {
+    // 复现图 2：消息编辑态位于 .chat-scroll 顶部附近，上方空间只有 ~80px，下方空间充裕。
+    const p = computeFloatingPopoverPlacement({
+      anchorTop: 96,
+      anchorBottom: 124,
+      anchorLeft: 320,
+      anchorWidth: 160,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })
+    expect(p).not.toBeNull()
+    expect(p?.direction).toBe('down')
+    expect(p?.top).toBe(124 + 8)
+    expect(p?.bottom).toBeUndefined()
+    expect(p?.maxHeight).toBe(400)
+  })
+
+  it('上下空间都偏紧凑时选择空间更大的一侧并把 maxHeight 严格夹在视口内', () => {
+    // 视口总高 420，按钮在 160~188：上方空间 = 160 - 8 - 8 = 144，下方空间 = 420 - 188 - 8 - 8 = 216。
+    const p = computeFloatingPopoverPlacement({
+      anchorTop: 160,
+      anchorBottom: 188,
+      anchorLeft: 100,
+      anchorWidth: 140,
+      viewportWidth: 1280,
+      viewportHeight: 420,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })
+    expect(p).not.toBeNull()
+    expect(p?.direction).toBe('down')
+    expect(p?.maxHeight).toBe(216)
+  })
+
+  it('靠近右边缘时自动左移夹紧，永不冲出视口左右边界', () => {
+    const p = computeFloatingPopoverPlacement({
+      anchorTop: 680,
+      anchorBottom: 708,
+      anchorLeft: 1080,
+      anchorWidth: 160,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })
+    expect(p).not.toBeNull()
+    expect(p!.left).toBeGreaterThanOrEqual(8)
+    expect(p!.left + p!.width).toBeLessThanOrEqual(1280 - 8)
+  })
+
+  it('极窄视口下自动切换为 stacked 纵向堆叠布局且不超宽', () => {
+    const p = computeFloatingPopoverPlacement({
+      anchorTop: 500,
+      anchorBottom: 528,
+      anchorLeft: 20,
+      anchorWidth: 140,
+      viewportWidth: 360,
+      viewportHeight: 700,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })
+    expect(p).not.toBeNull()
+    expect(p?.layout).toBe('stacked')
+    expect(p!.left).toBeGreaterThanOrEqual(8)
+    expect(p!.left + p!.width).toBeLessThanOrEqual(360 - 8)
+  })
+
+  it('视口或锚点宽度为 0（如 jsdom 未布局）时返回 null', () => {
+    expect(computeFloatingPopoverPlacement({
+      anchorTop: 0,
+      anchorBottom: 0,
+      anchorLeft: 0,
+      anchorWidth: 0,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })).toBeNull()
+    expect(computeFloatingPopoverPlacement({
+      anchorTop: 100,
+      anchorBottom: 120,
+      anchorLeft: 100,
+      anchorWidth: 120,
+      viewportWidth: 0,
+      viewportHeight: 800,
+      preferredWidth: 504,
+      preferredHeight: 400,
+    })).toBeNull()
   })
 })

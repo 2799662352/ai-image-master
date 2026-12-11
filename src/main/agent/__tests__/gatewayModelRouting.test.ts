@@ -240,6 +240,7 @@ describe('gatewayModelRouting', () => {
       'apiyi-gemini-miau',
       'apiyi-glm-miau',
       'apiyi-minimax-miau',
+      'apiyi-uncensored-miau',
     ])
   })
 
@@ -522,6 +523,65 @@ describe('gatewayModelRouting', () => {
         channelId: 'custom:custom-studio',
         modelId: 'MiniMax/MiniMax-M4',
         family: 'minimax',
+      })
+    })
+  })
+
+  describe('Miau 上的 Uncensored 开放模型 (OriginTensor)', () => {
+    const UNCENSORED_SLUGS = [
+      'deepseek-v4.1-flash-abliterated-fast',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'deepseek-v4.1-flash-1017-abliterated',
+      'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+      'GLM-5.3-Uncensored',
+      'GLM-5.3-Flash-Uncensored',
+      'glm-5.3-flash-abliterated',
+      'qwen4-35b-a3b-uncensored',
+      'ling-3.2-flash-abliterated',
+    ]
+
+    it('全部 9 个开放模型在两个网关下都落各自的 Miau Uncensored 通道且自成 uncensored 族', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        for (const slug of UNCENSORED_SLUGS) {
+          expect(resolveGatewayModelRoute(gatewayId, slug), `${gatewayId} / ${slug}`).toEqual({
+            gatewayId,
+            channelId: `${gatewayId}-uncensored-miau`,
+            modelId: slug,
+            family: 'uncensored',
+          })
+        }
+      }
+    })
+
+    it('打 Miau、复用 Miau token 槽位、走 namespace 桥、记忆钉在便宜模型上', () => {
+      for (const gatewayId of ['apiyi', 'rightcode']) {
+        const channel = resolveProviderChannel(`${gatewayId}-uncensored-miau`)
+        expect(channel.name).toBe('Uncensored (Miau)')
+        expect(channel.baseUrl).toBe(MIAU_BASE_URL)
+        expect(channel.envKey).toBe('MIAU_API_KEY')
+        expect(channel.credentialId).toBe('qwen')
+        expect(channel.model).toBe('deepseek-v4.1-flash-abliterated-fast')
+        expect(channel.memoriesModel).toBe('qwen3.8-flash')
+        expect(channel.allowedModels).toEqual(UNCENSORED_SLUGS)
+        expect(channel.compatibilityPolicy).toBe('responses-namespace-bridge')
+      }
+    })
+
+    it('inferModelFamily 优先识别 Uncensored 而不被 deepseek/glm/qwen 前缀劫持', () => {
+      for (const slug of UNCENSORED_SLUGS) {
+        expect(inferModelFamily(slug), slug).toBe('uncensored')
+      }
+      expect(inferModelFamily('deepseek-flash')).toBe('deepseek')
+      expect(inferModelFamily('glm-5.4')).toBe('glm')
+      expect(inferModelFamily('qwen4-max')).toBe('qwen')
+      expect(resolveAuthorizedGatewayModelRoute({
+        source: 'model-catalog',
+        gatewayId: 'custom-studio',
+      }, 'GLM-5.3-Uncensored')).toEqual({
+        gatewayId: 'custom-studio',
+        channelId: 'custom:custom-studio',
+        modelId: 'GLM-5.3-Uncensored',
+        family: 'uncensored',
       })
     })
   })

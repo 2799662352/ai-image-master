@@ -48,6 +48,16 @@ describe('buildGatewayModelCatalog', () => {
       // （sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。
       'gpt-5.5',
       'gpt-5.5-openai-compact',
+      // Uncensored 开放模型(OriginTensor / Miau):按开放度从高到低排在 Qwen 组之前。
+      'deepseek-v4.1-flash-abliterated-fast',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'deepseek-v4.1-flash-1017-abliterated',
+      'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+      'GLM-5.3-Uncensored',
+      'GLM-5.3-Flash-Uncensored',
+      'glm-5.3-flash-abliterated',
+      'qwen4-35b-a3b-uncensored',
+      'ling-3.2-flash-abliterated',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
       // Qwen 4 Max(2026-11-17 加入):最新一代旗舰,排在 Qwen 组最前(3.7 两档是 pickerHidden,
@@ -395,6 +405,10 @@ describe('buildGatewayModelCatalog', () => {
     })
 
     expect(catalog.models.map((model) => model.id).sort()).toEqual([
+      'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'GLM-5.3-Flash-Uncensored',
+      'GLM-5.3-Uncensored',
       // Miau 上的 MiniMax M4 同样两个网关都挂(同一枚 Miau token;大写 M 在 ASCII 排序最前)。
       'MiniMax/MiniMax-M4',
       'claude-fable-5',
@@ -406,21 +420,26 @@ describe('buildGatewayModelCatalog', () => {
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
       'deepseek-v4-pro',
+      'deepseek-v4.1-flash-1017-abliterated',
+      'deepseek-v4.1-flash-abliterated-fast',
       // Miau 上的 Gemini 4 三档同样两个网关都挂(同一枚 Miau token)。
       'gemini-4-argon',
       'gemini-4-carbon',
       'gemini-4-neon',
+      'glm-5.3-flash-abliterated',
       // Miau 上的 GLM-5.4 同样两个网关都挂(同一枚 Miau token)。
       'glm-5.4',
       'gpt-5.5',
       'grok-4.5',
       // Miau 上的 Grok 4.7 同样两个网关都挂(同一枚 Miau token)。
       'grok-4.7',
+      'ling-3.2-flash-abliterated',
       'qwen3.7-max-dashscope',
       'qwen3.7-plus-dashscope',
       'qwen3.8-flash',
       'qwen3.8-max',
       'qwen3.8-omni-flash',
+      'qwen4-35b-a3b-uncensored',
       'qwen4-max',
     ])
   })

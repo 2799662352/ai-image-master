@@ -267,6 +267,7 @@ describe('AgentManager persisted Gateway/model startup routing', () => {
       'rightcode-gemini-miau',
       'rightcode-glm-miau',
       'rightcode-minimax-miau',
+      'rightcode-uncensored-miau',
     ])
   })
 

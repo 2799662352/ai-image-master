@@ -101,6 +101,7 @@ type Draft = Pick<
 export function CodexPermissionsPanel({ status, onApply, onReset, onResetMemory }: CodexPermissionsPanelProps) {
   const [draft, setDraft] = useState<Draft | undefined>(() => statusToDraft(status))
   const [applying, setApplying] = useState(false)
+  const [uncensoredBusy, setUncensoredBusy] = useState(false)
   const [persist, setPersist] = useState(false)
   const [memoryResetArmed, setMemoryResetArmed] = useState(false)
   const [memoryResetBusy, setMemoryResetBusy] = useState(false)
@@ -193,6 +194,17 @@ export function CodexPermissionsPanel({ status, onApply, onReset, onResetMemory 
       setPersist(false)
     } finally {
       setApplying(false)
+    }
+  }
+
+  const uncensoredEnabled = Boolean(status.uncensoredModelsEnabled)
+  async function toggleUncensored(): Promise<void> {
+    if (applying || uncensoredBusy) return
+    setUncensoredBusy(true)
+    try {
+      await onApply({ uncensoredModelsEnabled: !uncensoredEnabled }, { persist: true })
+    } finally {
+      setUncensoredBusy(false)
     }
   }
 
@@ -374,6 +386,47 @@ export function CodexPermissionsPanel({ status, onApply, onReset, onResetMemory 
           ) : null}
         </fieldset>
       </div>
+
+      <fieldset
+        className="mt-3 rounded-lg border border-zinc-800/80 bg-black/20 p-2.5"
+        data-testid="uncensored-models-section"
+      >
+        <legend className="px-1 text-[11px] font-medium text-zinc-400">
+          开放模型 <span className="font-mono text-[10px] text-zinc-600">Uncensored</span>
+        </legend>
+        <div className="mt-0.5 flex items-center justify-between gap-3 px-0.5">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-zinc-200">
+              显示 Uncensored 模型
+            </div>
+            <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">
+              开启后在模型选择器顶部（千问上方）显示去审查开放模型，按开放程度由高到低排列；关闭后隐藏，点击立即生效并自动保存。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={uncensoredEnabled}
+            aria-label="Uncensored 开放模型开关"
+            disabled={applying || uncensoredBusy}
+            onClick={() => void toggleUncensored()}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
+              uncensoredEnabled
+                ? 'border-cyan-300/60 bg-cyan-400/30'
+                : 'border-zinc-700 bg-zinc-800/90'
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform duration-200 ${
+                uncensoredEnabled
+                  ? 'translate-x-4 bg-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.65)]'
+                  : 'translate-x-0.5 bg-zinc-400'
+              }`}
+            />
+          </button>
+        </div>
+      </fieldset>
 
       <fieldset
         className="mt-3 rounded-lg border border-zinc-800/80 bg-black/20 p-2"

@@ -167,6 +167,11 @@ export function AgentChatPanel() {
     setMemoriesGloballyEnabled(codexStatus?.memoriesEnabled)
   }, [codexStatus?.memoriesEnabled, setMemoriesGloballyEnabled])
 
+  const setUncensoredModelsEnabled = useAgentChatStore((s) => s.setUncensoredModelsEnabled)
+  useEffect(() => {
+    setUncensoredModelsEnabled(Boolean(codexStatus?.uncensoredModelsEnabled))
+  }, [codexStatus?.uncensoredModelsEnabled, setUncensoredModelsEnabled])
+
   // Light-dismiss for the settings popover: clicking anywhere outside the
   // popover (and outside its toggle button, which handles its own toggling)
   // closes it.

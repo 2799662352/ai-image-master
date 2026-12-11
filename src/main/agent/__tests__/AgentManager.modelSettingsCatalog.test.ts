@@ -148,6 +148,16 @@ describe('AgentManager model settings catalog and snapshot', () => {
         source: 'mixed',
         models: [
           expect.objectContaining({ id: 'gpt-5.6-sol' }),
+          // Uncensored 开放模型(OriginTensor / Miau):按开放度排在 Qwen 组之前。
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1017-abliterated' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Heretic-Thinking' }),
+          expect.objectContaining({ id: 'GLM-5.3-Uncensored' }),
+          expect.objectContaining({ id: 'GLM-5.3-Flash-Uncensored' }),
+          expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
+          expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
+          expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
           // 不是组装顺序：qwen 因此落在 gpt 与 grok 之间，claude 也按 canonical
           // 排（sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。
@@ -231,6 +241,15 @@ describe('AgentManager model settings catalog and snapshot', () => {
         models: [
           expect.objectContaining({ id: 'rightcode-model' }),
           expect.objectContaining({ id: 'gpt-5.5-openai-compact' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1017-abliterated' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Heretic-Thinking' }),
+          expect.objectContaining({ id: 'GLM-5.3-Uncensored' }),
+          expect.objectContaining({ id: 'GLM-5.3-Flash-Uncensored' }),
+          expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
+          expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
+          expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen3.7-plus-dashscope' }),
           expect.objectContaining({ id: 'qwen3.7-max-dashscope' }),
           expect.objectContaining({ id: 'qwen4-max' }),
@@ -336,6 +355,43 @@ describe('AgentManager model settings catalog and snapshot', () => {
               provider: 'rightcode',
               supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
             }),
+          }),
+          // Uncensored 开放模型走本网关下的 Miau Uncensored 渠道（可吃平台余额）。
+          expect.objectContaining({
+            id: 'deepseek-v4.1-flash-abliterated-fast',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'deepseek-v4.1-flash-1017-abliterated',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'GLM-5.3-Uncensored',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'GLM-5.3-Flash-Uncensored',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'glm-5.3-flash-abliterated',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'qwen4-35b-a3b-uncensored',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'ling-3.2-flash-abliterated',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
           }),
           // qwen 走本网关下的 Miau 渠道（端点与 Key 都是 Miau 自己的）。
           expect.objectContaining({
@@ -457,6 +513,15 @@ describe('AgentManager model settings catalog and snapshot', () => {
       // 且 claude 内部也按 canonical（sonnet 在 opus 前）。
       'gpt-5.5-openai-compact',
       'gpt-5.6-sol',
+      'deepseek-v4.1-flash-abliterated-fast',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'deepseek-v4.1-flash-1017-abliterated',
+      'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+      'GLM-5.3-Uncensored',
+      'GLM-5.3-Flash-Uncensored',
+      'glm-5.3-flash-abliterated',
+      'qwen4-35b-a3b-uncensored',
+      'ling-3.2-flash-abliterated',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
       'qwen4-max',
@@ -499,6 +564,16 @@ describe('AgentManager model settings catalog and snapshot', () => {
         source: 'mixed',
         models: [
           expect.objectContaining({ id: 'gpt-5.6-sol' }),
+          // Uncensored 开放模型(OriginTensor / Miau):按开放度排在 Qwen 组之前。
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1017-abliterated' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Heretic-Thinking' }),
+          expect.objectContaining({ id: 'GLM-5.3-Uncensored' }),
+          expect.objectContaining({ id: 'GLM-5.3-Flash-Uncensored' }),
+          expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
+          expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
+          expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
           // 不是组装顺序：qwen 因此落在 gpt 与 grok 之间，claude 也按 canonical
           // 排（sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。

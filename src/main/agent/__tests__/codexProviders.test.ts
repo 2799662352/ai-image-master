@@ -70,6 +70,9 @@ describe('codexProviders', () => {
       // Miau 上的 MiniMax M4,同样两个网关各一次。
       'apiyi-minimax-miau',
       'rightcode-minimax-miau',
+      // Miau 上的 Uncensored 开放模型(OriginTensor),同样两个网关各一次。
+      'apiyi-uncensored-miau',
+      'rightcode-uncensored-miau',
     ])
 
     const claude = resolveProviderChannel('rightcode-claude')
@@ -229,6 +232,7 @@ describe('codexProviders', () => {
       'rightcode-gemini-miau',
       'rightcode-glm-miau',
       'rightcode-minimax-miau',
+      'rightcode-uncensored-miau',
     ])
   })
 

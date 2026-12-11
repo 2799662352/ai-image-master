@@ -184,23 +184,29 @@ describe('MentionInput 工具栏窄屏:形状不变、按钮不丢', () => {
     expect(model.getAttribute('title')).toBeTruthy()
   })
 
-  it('模型弹层同样夹在输入框内:面板比弹层窄时,弹层宽度跟着输入框、不冲出右边界', () => {
-    render(<MentionInput />)
-    const model = screen.getByRole('button', { name: /^选择模型：/ })
-    const anchor = model.parentElement
-    const form = model.closest('form')
-    const rect = (left: number, width: number) =>
-      ({ left, right: left + width, top: 0, bottom: 20, width, height: 20, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      if (this === form) return rect(100, 300)
-      if (this === anchor) return rect(250, 90)
-      return rect(0, 0)
-    })
-    fireEvent.click(model)
-    const popover = screen.getByRole('listbox', { name: '模型列表' }).parentElement as HTMLElement
-    expect(popover.style.width).toBe('300px')
-    expect(popover.style.left).toBe(`${100 - 250}px`)
-    expect(popover.className).not.toMatch(/w-\[360px\]/)
+  it('模型弹层夹在视口内:窄视口下自动收窄并切换堆叠布局、不冲出右边界', () => {
+    const origWidth = window.innerWidth
+    const origHeight = window.innerHeight
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 324 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    try {
+      render(<MentionInput />)
+      const model = screen.getByRole('button', { name: /^选择模型：/ })
+      const rect = (left: number, width: number) =>
+        ({ left, right: left + width, top: 600, bottom: 624, width, height: 24, x: left, y: 600, toJSON: () => ({}) }) as DOMRect
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this === model) return rect(220, 90)
+        return rect(0, 0)
+      })
+      fireEvent.click(model)
+      const popover = screen.getByTestId('model-picker-popover')
+      expect(popover.style.width).toBe('308px')
+      expect(popover.style.left).toBe('8px')
+      expect(popover.getAttribute('data-layout')).toBe('stacked')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origHeight })
+    }
   })
 
   it('c2 级:协作模式文字 / 待机语音字样靠 group 变体收起,按钮本身保留', () => {
