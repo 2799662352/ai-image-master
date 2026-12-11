@@ -37,3 +37,100 @@ export function computePopoverPlacement(input: PopoverPlacementInput): PopoverPl
   const left = Math.max(boundsLeft, Math.min(anchorLeft, rightMostLeft))
   return { left: left - anchorLeft, width }
 }
+
+/**
+ * 视口级浮动弹层（如 Cursor 风格的二级模型选择器）的自动上下翻转 + 左右夹紧计算。
+ *
+ * 解决行内编辑（EDITING）靠近聊天滚动区顶部时，写死 `bottom-full` 向上弹出导致顶部被裁切的 bug：
+ * 根据触发按钮上方与下方的真实视口剩余空间决定 `up` 还是 `down`，并给出精确的 `maxHeight`
+ * 让内层列表自动出现滚轮而不越界。
+ */
+export interface FloatingPopoverPlacementInput {
+  anchorTop: number
+  anchorBottom: number
+  anchorLeft: number
+  anchorWidth: number
+  viewportWidth: number
+  viewportHeight: number
+  preferredWidth: number
+  preferredHeight: number
+  /** 左右双栏（一级菜单 + 二级面板）所需的最小可用宽度，低于此值切为上下堆叠 */
+  sideBySideMinWidth?: number
+  gap?: number
+  margin?: number
+  preferredDirection?: 'up' | 'down'
+}
+
+export interface FloatingPopoverPlacement {
+  direction: 'up' | 'down'
+  left: number
+  top?: number
+  bottom?: number
+  width: number
+  maxHeight: number
+  layout: 'side-by-side' | 'stacked'
+}
+
+export function computeFloatingPopoverPlacement(
+  input: FloatingPopoverPlacementInput,
+): FloatingPopoverPlacement | null {
+  const {
+    anchorTop,
+    anchorBottom,
+    anchorLeft,
+    anchorWidth,
+    viewportWidth,
+    viewportHeight,
+    preferredWidth,
+    preferredHeight,
+    sideBySideMinWidth = 420,
+    gap = 8,
+    margin = 8,
+    preferredDirection = 'up',
+  } = input
+
+  if (
+    !(viewportWidth > 0)
+    || !(viewportHeight > 0)
+    || !(anchorWidth > 0)
+    || anchorBottom < anchorTop
+  ) {
+    return null
+  }
+
+  const spaceAbove = Math.max(0, anchorTop - margin - gap)
+  const spaceBelow = Math.max(0, viewportHeight - anchorBottom - margin - gap)
+
+  let direction: 'up' | 'down'
+  if (preferredDirection === 'up') {
+    direction = spaceAbove >= preferredHeight
+      ? 'up'
+      : spaceBelow > spaceAbove
+        ? 'down'
+        : 'up'
+  } else {
+    direction = spaceBelow >= preferredHeight
+      ? 'down'
+      : spaceAbove > spaceBelow
+        ? 'up'
+        : 'down'
+  }
+
+  const availableHeight = direction === 'up' ? spaceAbove : spaceBelow
+  const maxHeight = Math.max(80, Math.min(preferredHeight, availableHeight))
+
+  const maxAllowedWidth = Math.max(200, viewportWidth - margin * 2)
+  const layout: 'side-by-side' | 'stacked' =
+    maxAllowedWidth >= sideBySideMinWidth ? 'side-by-side' : 'stacked'
+  const targetWidth = layout === 'side-by-side' ? preferredWidth : Math.min(340, preferredWidth)
+  const width = Math.min(targetWidth, maxAllowedWidth)
+  const rightMostLeft = viewportWidth - margin - width
+  const left = Math.max(margin, Math.min(anchorLeft, rightMostLeft))
+
+  if (direction === 'up') {
+    const bottom = Math.max(margin, viewportHeight - anchorTop + gap)
+    return { direction, left, bottom, width, maxHeight, layout }
+  }
+  const top = Math.max(margin, anchorBottom + gap)
+  return { direction, left, top, width, maxHeight, layout }
+}

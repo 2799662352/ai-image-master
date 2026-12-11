@@ -11,6 +11,7 @@ import {
   isModelContextWindowSupported,
   isModelReasoningEffort,
   isPickerHiddenModel,
+  isUncensoredModel,
   mergeModelSettingsCapabilities,
   migrateLegacyModelSelection,
   modelAutoCompactTokenLimit,
@@ -18,6 +19,7 @@ import {
   modelContextPinsEqual,
   resolveModelContextPin,
   supportedReasoningEfforts,
+  UNCENSORED_MODEL_IDS,
 } from '../modelSettings'
 
 describe('model settings capabilities', () => {
@@ -141,10 +143,59 @@ describe('model settings capabilities', () => {
     })
   })
 
+  describe('Uncensored 开放模型 (OriginTensor / Miau)', () => {
+    const EXPECTED_ORDER = [
+      'deepseek-v4.1-flash-abliterated-fast',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'deepseek-v4.1-flash-1017-abliterated',
+      'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+      'GLM-5.3-Uncensored',
+      'GLM-5.3-Flash-Uncensored',
+      'glm-5.3-flash-abliterated',
+      'qwen4-35b-a3b-uncensored',
+      'ling-3.2-flash-abliterated',
+    ]
+
+    it('按开放度从高到低排在最前(Qwen 组之前),共 9 行且均非默认', () => {
+      expect(UNCENSORED_MODEL_IDS).toEqual(EXPECTED_ORDER)
+      const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((row) => row.id)
+      const firstQwenIdx = ids.indexOf('qwen3.7-plus-dashscope')
+      expect(firstQwenIdx).toBeGreaterThan(-1)
+      const firstUncensoredIdx = ids.indexOf(EXPECTED_ORDER[0])
+      expect(ids.slice(firstUncensoredIdx, firstUncensoredIdx + EXPECTED_ORDER.length))
+        .toEqual(EXPECTED_ORDER)
+      expect(firstUncensoredIdx + EXPECTED_ORDER.length).toBeLessThanOrEqual(firstQwenIdx)
+
+      for (const id of EXPECTED_ORDER) {
+        const row = CANONICAL_MODEL_SETTINGS_ROWS.find((entry) => entry.id === id)
+        expect(row, id).toBeDefined()
+        expect(row?.isDefault, id).toBe(false)
+        expect(isPickerHiddenModel(id), id).toBe(false)
+        expect(isUncensoredModel(id), id).toBe(true)
+      }
+      expect(isUncensoredModel('  glm-5.3-uncensored ')).toBe(true)
+      expect(isUncensoredModel('qwen4-max')).toBe(false)
+      expect(isUncensoredModel('deepseek-flash')).toBe(false)
+      expect(isUncensoredModel('glm-5.4')).toBe(false)
+    })
+
+    it.each([
+      ['apiyi', 'apiyi-uncensored-miau'],
+      ['rightcode', 'rightcode-uncensored-miau'],
+    ])('走保守默认上下文窗口(%s/%s)', (gatewayId, channelId) => {
+      for (const id of EXPECTED_ORDER) {
+        expect(defaultContextWindowForModel(id, gatewayId, channelId), id)
+          .toBe(UNKNOWN_MODEL_CONTEXT_WINDOW)
+        expect(modelContextOptions(id, gatewayId, channelId).map((option) => option.value), id)
+          .toEqual([UNKNOWN_MODEL_CONTEXT_WINDOW, EXPERIMENTAL_CONTEXT_WINDOW])
+      }
+    })
+  })
+
   describe('Qwen 4 Max (Miau)', () => {
     const qwenIds = (): string[] => CANONICAL_MODEL_SETTINGS_ROWS
       .map((row) => row.id)
-      .filter((id) => id.startsWith('qwen'))
+      .filter((id) => id.startsWith('qwen') && !isUncensoredModel(id))
 
     it('是 canonical 行:Extra High 档、选择器里可见,不是默认模型', () => {
       expect(CANONICAL_MODEL_SETTINGS_ROWS.find((row) => row.id === 'qwen4-max'))
@@ -271,7 +322,7 @@ describe('model settings capabilities', () => {
   it('DeepSeek 组只剩 Miau 的四行:火山方舟两个在前,官方渠道两个在后(v4-pro 先于 flash)', () => {
     const deepseekIds = CANONICAL_MODEL_SETTINGS_ROWS
       .map((row) => row.id)
-      .filter((id) => id.startsWith('deepseek'))
+      .filter((id) => id.startsWith('deepseek') && !isUncensoredModel(id))
     expect(deepseekIds).toEqual([
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
@@ -284,7 +335,7 @@ describe('model settings capabilities', () => {
     }
     // 显示名必须分得开,否则选择器里是两行一模一样的字。
     const names = CANONICAL_MODEL_SETTINGS_ROWS
-      .filter((row) => row.id.startsWith('deepseek'))
+      .filter((row) => row.id.startsWith('deepseek') && !isUncensoredModel(row.id))
       .map((row) => row.displayName)
     expect(new Set(names).size).toBe(names.length)
   })

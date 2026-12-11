@@ -110,6 +110,17 @@ describe('validateSessionConfigPatch', () => {
     expect(() => validateSessionConfigPatch({ grokCodeInterpreter: null }, [])).toThrow(/grokCodeInterpreter/)
   })
 
+  it('accepts uncensoredModelsEnabled boolean and rejects non-boolean values', () => {
+    expect(validateSessionConfigPatch({ uncensoredModelsEnabled: true }, []))
+      .toEqual({ uncensoredModelsEnabled: true })
+    expect(validateSessionConfigPatch({ uncensoredModelsEnabled: false }, []))
+      .toEqual({ uncensoredModelsEnabled: false })
+    expect(() => validateSessionConfigPatch({ uncensoredModelsEnabled: 'yes' }, []))
+      .toThrow(/uncensoredModelsEnabled/i)
+    expect(() => validateSessionConfigPatch({ uncensoredModelsEnabled: 1 }, []))
+      .toThrow(/uncensoredModelsEnabled/i)
+  })
+
   it('accepts a valid remote MCP list (and an empty one to clear it)', () => {
     const list = [{ label: 'deepwiki', url: ' https://mcp.deepwiki.com/mcp ' }]
     expect(validateSessionConfigPatch({ grokRemoteMcp: list }, []))

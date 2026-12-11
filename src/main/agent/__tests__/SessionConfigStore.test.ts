@@ -62,6 +62,18 @@ describe('SessionConfigStore', () => {
     })
   })
 
+  it('persists uncensoredModelsEnabled=true and removes it when toggled back to false', () => {
+    const store = new SessionConfigStore(tmpDir)
+    store.saveSync(fullConfig({ uncensoredModelsEnabled: true }))
+    expect(new SessionConfigStore(tmpDir).loadSync()).toEqual({
+      uncensoredModelsEnabled: true,
+    })
+
+    store.saveSync(fullConfig({ uncensoredModelsEnabled: false }))
+    expect(existsSync(storePath())).toBe(false)
+    expect(new SessionConfigStore(tmpDir).loadSync()).toEqual({})
+  })
+
   it('persists the remote MCP list and round-trips it', () => {
     const grokRemoteMcp = [
       { label: 'deepwiki', url: 'https://mcp.deepwiki.com/mcp' },

@@ -243,6 +243,7 @@ export interface CodexModelContextConfig {
  * 与归在 `other` 时一样（见 `FAMILY_CHANNEL_SUFFIX`）。
  */
 export type AgentModelFamily =
+  | 'uncensored'
   | 'openai'
   | 'xai'
   | 'anthropic'
@@ -528,6 +529,8 @@ export interface CodexSessionConfig {
   grokCodeInterpreter: boolean
   /** Remote MCP:由 xAI 服务端直连的公网 https MCP 服务器(最多 5 个,自动审批)。 */
   grokRemoteMcp: GrokRemoteMcpServer[]
+  /** 是否在 Codex 模型选择器顶部(千问上方)显示去审查开放模型(OriginTensor via Miau)。默认关闭。 */
+  uncensoredModelsEnabled: boolean
   writableRoots: string[]
 }
 
@@ -557,6 +560,8 @@ export interface CodexSessionStatus {
   grokXSearch?: boolean
   grokCodeInterpreter?: boolean
   grokRemoteMcp?: GrokRemoteMcpServer[]
+  /** 是否显示 Uncensored 开放模型分组(见 {@link CodexSessionConfig.uncensoredModelsEnabled});旧主进程不带时按关闭处理。 */
+  uncensoredModelsEnabled?: boolean
   /**
    * True when the CURRENT defaults come from a user-saved snapshot
    * (electron-store persistence). Lets the settings panel show a

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CodexSessionConfig, CodexSessionStatus } from '../../../../types/agent'
 import { getAgentApi } from '../../utils/agentBridge'
 import { CodexPermissionsPanel } from '../agent-chat/CodexPermissionsPanel'
+import { useAgentChatStore } from '../agent-chat/store'
 
 export function PermissionsSection() {
   const [status, setStatus] = useState<CodexSessionStatus>()
@@ -23,6 +24,9 @@ export function PermissionsSection() {
         const nextStatus = await api.getSessionStatus()
         if (mountedRef.current) {
           setStatus(nextStatus)
+          useAgentChatStore
+            .getState()
+            .setUncensoredModelsEnabled(Boolean(nextStatus?.uncensoredModelsEnabled))
           setError(undefined)
         }
       } catch (reason) {
@@ -54,6 +58,9 @@ export function PermissionsSection() {
       const resolvedStatus = nextStatus ?? (await api.getSessionStatus())
       if (mountedRef.current) {
         setStatus(resolvedStatus)
+        useAgentChatStore
+          .getState()
+          .setUncensoredModelsEnabled(Boolean(resolvedStatus?.uncensoredModelsEnabled))
         setError(undefined)
       }
     } catch (reason) {
@@ -84,7 +91,12 @@ export function PermissionsSection() {
       const nextStatus = await api.resetSessionConfig()
       const resolvedStatus = nextStatus ?? (await api.getSessionStatus?.())
       if (mountedRef.current) {
-        if (resolvedStatus) setStatus(resolvedStatus)
+        if (resolvedStatus) {
+          setStatus(resolvedStatus)
+          useAgentChatStore
+            .getState()
+            .setUncensoredModelsEnabled(Boolean(resolvedStatus.uncensoredModelsEnabled))
+        }
         setError(undefined)
       }
     } catch (reason) {

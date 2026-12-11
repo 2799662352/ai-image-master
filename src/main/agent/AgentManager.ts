@@ -1579,6 +1579,7 @@ export class AgentManager {
       grokXSearch: this.sessionConfig.grokXSearch,
       grokCodeInterpreter: this.sessionConfig.grokCodeInterpreter,
       grokRemoteMcp: this.sessionConfig.grokRemoteMcp.map((server) => ({ ...server })),
+      uncensoredModelsEnabled: this.sessionConfig.uncensoredModelsEnabled,
       persistedDefaults: this.sessionConfigPersisted,
       writableRoots: [...this.sessionConfig.writableRoots],
     }

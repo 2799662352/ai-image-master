@@ -141,6 +141,13 @@ export function validateSessionConfigPatch(
     patch.grokRemoteMcp = validateRemoteMcpServers(source.grokRemoteMcp)
   }
 
+  if ('uncensoredModelsEnabled' in source) {
+    if (typeof source.uncensoredModelsEnabled !== 'boolean') {
+      throw new Error('invalid uncensoredModelsEnabled')
+    }
+    patch.uncensoredModelsEnabled = source.uncensoredModelsEnabled
+  }
+
   if ('writableRoots' in source) {
     if (!Array.isArray(source.writableRoots)) {
       throw new Error('writableRoots must be a string array')

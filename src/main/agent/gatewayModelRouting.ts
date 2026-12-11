@@ -9,6 +9,7 @@ import type {
 } from './codexLaunch'
 import type { ProviderPreset } from './codexProviders'
 import { MIAU_BASE_URL } from '../../shared/miau'
+import { isUncensoredModel, UNCENSORED_MODEL_IDS } from '../../shared/modelSettings'
 
 /** User-facing gateway card with its internal channel ids. */
 export interface GatewayPreset extends AgentGatewayRecord {
@@ -468,6 +469,38 @@ const MINIMAX_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   minimaxMiauChannel('rightcode'),
 ])
 
+/**
+ * Miau 上的去审查开放模型(2026-12-11 加入,OriginTensor 经 Miau 网关)。
+ * 复用 `credentialId: 'qwen'`(存的是 Miau token),baseUrl 指向 Miau 因此平台余额自动生效。
+ * 9 个 slug 已在测试服(ch#44)与生产(ch#47)上架并核对公开 `/api/pricing`;
+ * 默认在模型选择器隐藏,由「Codex 设置」里的 Uncensored 开关控制显示/隐藏。
+ */
+const UNCENSORED_MIAU_MODELS: readonly string[] = UNCENSORED_MODEL_IDS
+
+const UNCENSORED_MIAU_MEMORIES_MODEL = 'qwen3.8-flash'
+
+function uncensoredMiauChannel(gatewayId: 'apiyi' | 'rightcode'): ProviderChannelPreset {
+  return Object.freeze({
+    id: `${gatewayId}-uncensored-miau`,
+    gatewayId,
+    name: 'Uncensored (Miau)',
+    // ⚠️ 必须是生产常量,不能在这个文件里做环境覆盖 —— 理由见 `qwenChannel`。
+    baseUrl: MIAU_BASE_URL,
+    envKey: 'MIAU_API_KEY',
+    credentialId: 'qwen',
+    model: 'deepseek-v4.1-flash-abliterated-fast',
+    memoriesModel: UNCENSORED_MIAU_MEMORIES_MODEL,
+    allowedModels: UNCENSORED_MIAU_MODELS,
+    // OriginTensor 是标准 OpenAI Responses 端点,需要本机兼容桥摊平 MCP namespace 工具。
+    compatibilityPolicy: 'responses-namespace-bridge',
+  })
+}
+
+const UNCENSORED_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
+  uncensoredMiauChannel('apiyi'),
+  uncensoredMiauChannel('rightcode'),
+])
+
 const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
   Object.freeze({
     id: 'apiyi',
@@ -475,7 +508,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'API易 Responses 网关',
     credentialId: 'apiyi',
     defaultChannelId: 'apiyi-standard',
-    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau', 'apiyi-minimax-miau'],
+    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau', 'apiyi-minimax-miau', 'apiyi-uncensored-miau'],
   }),
   Object.freeze({
     id: 'rightcode',
@@ -483,7 +516,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'Right.Codes Codex 与 Grok 网关',
     credentialId: 'rightcode',
     defaultChannelId: 'rightcode-standard',
-    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau', 'rightcode-minimax-miau'],
+    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau', 'rightcode-minimax-miau', 'rightcode-uncensored-miau'],
   }),
 ])
 
@@ -662,10 +695,12 @@ const BUILTIN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   ...GEMINI_MIAU_CHANNELS,
   ...GLM_MIAU_CHANNELS,
   ...MINIMAX_MIAU_CHANNELS,
+  ...UNCENSORED_MIAU_CHANNELS,
 ])
 
 /** Maps a model slug to its provider family for channel routing. */
 export function inferModelFamily(modelId: string): AgentModelFamily {
+  if (isUncensoredModel(modelId)) return 'uncensored'
   const normalized = modelId.trim().toLowerCase()
   if (normalized.startsWith('grok')) return 'xai'
   if (normalized.startsWith('claude')) return 'anthropic'
@@ -689,7 +724,7 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
  * channel: it is the OpenAI-compatible Responses endpoint, which is the only
  * safe guess for a model we cannot classify.
  *
- * `gemini` / `glm` / `minimax` keep that same fallback on purpose. Those slugs were `other`
+ * `gemini` / `glm` / `minimax` / `uncensored` keep that same fallback on purpose. Those slugs were `other`
  * until their families were split out for picker grouping, and splitting them
  * must not change where an unlisted slug goes (pointing it at `*-miau` would
  * turn every such slug into "unavailable in gateway", because that channel only
@@ -698,6 +733,7 @@ export function inferModelFamily(modelId: string): AgentModelFamily {
  */
 const FAMILY_CHANNEL_SUFFIX: Readonly<Record<AgentModelFamily, string>> =
   Object.freeze({
+    uncensored: 'standard',
     openai: 'standard',
     other: 'standard',
     gemini: 'standard',

@@ -433,3 +433,51 @@ describe('CodexPermissionsPanel · Grok 服务端工具', () => {
     expect(applyButton().disabled).toBe(true)
   })
 })
+
+describe('CodexPermissionsPanel · Uncensored 开放模型开关', () => {
+  const uncensoredSwitch = (): HTMLButtonElement =>
+    screen.getByRole('switch', { name: 'Uncensored 开放模型开关' }) as HTMLButtonElement
+
+  it('默认关闭（status 未携带该字段时也关）', () => {
+    render(<CodexPermissionsPanel status={baseStatus} onApply={vi.fn()} />)
+    expect(uncensoredSwitch().getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('从 status 快照同步已开启状态', () => {
+    render(
+      <CodexPermissionsPanel
+        status={{ ...baseStatus, uncensoredModelsEnabled: true }}
+        onApply={vi.fn()}
+      />,
+    )
+    expect(uncensoredSwitch().getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('点击开关立即应用并持久化，不覆盖其它未保存草稿', () => {
+    const onApply = vi.fn()
+    render(<CodexPermissionsPanel status={baseStatus} onApply={onApply} />)
+
+    // 先做一项未保存改动
+    fireEvent.click(screen.getByRole('radio', { name: /disabled/ }))
+    expect(screen.getByRole('button', { name: /应用设置/ })).toHaveProperty('disabled', false)
+
+    // 再拨动 Uncensored 开关：只提交 uncensoredModelsEnabled 且带 persist:true
+    fireEvent.click(uncensoredSwitch())
+    expect(onApply).toHaveBeenCalledWith({ uncensoredModelsEnabled: true }, { persist: true })
+    // 未保存的 webSearch 改动必须还在
+    expect(screen.getByRole('radio', { name: /disabled/ })).toHaveProperty('checked', true)
+  })
+
+  it('开启状态下再次点击立即关闭并持久化', () => {
+    const onApply = vi.fn()
+    render(
+      <CodexPermissionsPanel
+        status={{ ...baseStatus, uncensoredModelsEnabled: true }}
+        onApply={onApply}
+      />,
+    )
+
+    fireEvent.click(uncensoredSwitch())
+    expect(onApply).toHaveBeenCalledWith({ uncensoredModelsEnabled: false }, { persist: true })
+  })
+})

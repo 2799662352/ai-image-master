@@ -35,6 +35,7 @@ const PERSISTABLE_KEYS = [
   'grokXSearch',
   'grokCodeInterpreter',
   'grokRemoteMcp',
+  'uncensoredModelsEnabled',
 ] as const
 
 type PersistableKey = (typeof PERSISTABLE_KEYS)[number]

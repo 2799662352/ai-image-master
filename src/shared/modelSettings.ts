@@ -123,6 +123,72 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     description: 'Latest frontier agentic coding model (Codex 0.144 catalog).',
     isDefault: false,
   },
+  // Uncensored 开放模型组(2026-12-11 加入,OriginTensor 经 Miau 网关,可用平台余额结算):
+  // 默认在选择器里隐藏,用户在「Codex 设置」打开 Uncensored 开关后显示在最顶部(千问上方),
+  // 组内按实测开放程度从高到低排列。上下文与思考档位未做超长报错实测,走未知模型保守默认。
+  {
+    id: 'deepseek-v4.1-flash-abliterated-fast',
+    displayName: 'DeepSeek V4.1 Flash Abliterated Fast',
+    tier: 'Fast',
+    description: '去审查极速版 DeepSeek V4.1 Flash（Miau 网关）。开放度最高、响应最快，完整支持视觉、工具调用与联网搜索，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+    displayName: 'DeepSeek V4.1 Flash Uncensored',
+    tier: 'High',
+    description: '去审查标准版 DeepSeek V4.1 Flash（Miau 网关）。直出不规避，支持视觉与工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'deepseek-v4.1-flash-1017-abliterated',
+    displayName: 'DeepSeek V4.1 Flash Abliterated',
+    tier: 'High',
+    description: '消融版 DeepSeek V4.1 Flash（Miau 网关）。支持深度思考与工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+    displayName: 'DeepSeek V4.1 Flash Heretic',
+    tier: 'Extra High',
+    description: 'Heretic 深度思考去审查版 DeepSeek V4.1 Flash（Miau 网关）。长思维链推理与工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'GLM-5.3-Uncensored',
+    displayName: 'GLM-5.3 Uncensored',
+    tier: 'Extra High',
+    description: '去审查旗舰版 GLM-5.3（Miau 网关）。文笔与指令遵循更强，适合高质量创作与复杂对话，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'GLM-5.3-Flash-Uncensored',
+    displayName: 'GLM-5.3 Flash Uncensored',
+    tier: 'Fast',
+    description: '去审查轻量版 GLM-5.3 Flash（Miau 网关）。高性价比，支持视觉、工具调用与联网搜索，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'glm-5.3-flash-abliterated',
+    displayName: 'GLM-5.3 Flash Abliterated',
+    tier: 'Fast',
+    description: '消融轻量版 GLM-5.3 Flash（Miau 网关）。低成本快速响应，支持视觉、工具调用与联网搜索，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'qwen4-35b-a3b-uncensored',
+    displayName: 'Qwen 4 35B Uncensored',
+    tier: 'Medium',
+    description: '去审查版 Qwen 4 35B-A3B（Miau 网关）。轻量 MoE 架构，极低成本日常创作与对话，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'ling-3.2-flash-abliterated',
+    displayName: 'Ling 3.2 Flash Abliterated',
+    tier: 'Medium',
+    description: '消融版 Ling 3.2 Flash（Miau 网关）。文风偏克制文学化，支持工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
   // 通义千问五档（Miau / new-api 网关，完整 OpenAI 兼容 Responses）。这些 slug
   // 之前只在后台跑（qwen 子代理 + MCP 理解工具），现在也能当主对话模型选。
   //
@@ -315,6 +381,27 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     isDefault: false,
   },
 ] as const
+
+export const UNCENSORED_MODEL_IDS = Object.freeze([
+  'deepseek-v4.1-flash-abliterated-fast',
+  'DeepSeek-V4.1-Flash-1017-Uncensored',
+  'deepseek-v4.1-flash-1017-abliterated',
+  'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
+  'GLM-5.3-Uncensored',
+  'GLM-5.3-Flash-Uncensored',
+  'glm-5.3-flash-abliterated',
+  'qwen4-35b-a3b-uncensored',
+  'ling-3.2-flash-abliterated',
+] as const)
+
+const UNCENSORED_MODEL_ID_SET: ReadonlySet<string> = new Set(
+  UNCENSORED_MODEL_IDS.map((id) => id.toLowerCase()),
+)
+
+/** 是否属于「Codex 设置 → Uncensored」开关控制的去审查开放模型。 */
+export function isUncensoredModel(modelId: string): boolean {
+  return UNCENSORED_MODEL_ID_SET.has(modelId.trim().toLowerCase())
+}
 
 export interface LegacyModelSelection {
   model: string

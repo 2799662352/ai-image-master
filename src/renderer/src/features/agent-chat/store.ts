@@ -1024,6 +1024,13 @@ interface AgentChatState extends ModelRoutingSlice {
    */
   memoriesGloballyEnabled?: boolean
   setMemoriesGloballyEnabled: (enabled: boolean | undefined) => void
+  /**
+   * Mirror of `CodexSessionConfig.uncensoredModelsEnabled`. Default `false`:
+   * hides the `uncensored` model family from `ModelPicker`; turning it ON in
+   * Codex Settings reveals those 9 models at the top above `QWEN`.
+   */
+  uncensoredModelsEnabled: boolean
+  setUncensoredModelsEnabled: (enabled: boolean) => void
 }
 
 export { formatContextApplyError } from './modelRoutingSlice'
@@ -4057,6 +4064,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   },
 
   setMemoriesGloballyEnabled: (enabled) => set({ memoriesGloballyEnabled: enabled }),
+  uncensoredModelsEnabled: false,
+  setUncensoredModelsEnabled: (enabled) => set({ uncensoredModelsEnabled: enabled }),
 
   setThreadMemoryMode: async (threadId, mode) => {
     if (!threadId) return { ok: false, error: '会话尚未创建' }

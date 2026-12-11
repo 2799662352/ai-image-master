@@ -45,6 +45,7 @@ export const DEFAULT_CODEX_SESSION_CONFIG: CodexSessionConfig = {
   grokXSearch: false,
   grokCodeInterpreter: false,
   grokRemoteMcp: [],
+  uncensoredModelsEnabled: false,
   writableRoots: [],
 }
 
@@ -373,6 +374,7 @@ export function resolveCodexSessionConfig(input?: Partial<CodexSessionConfig>): 
     grokCodeInterpreter: input?.grokCodeInterpreter ?? DEFAULT_CODEX_SESSION_CONFIG.grokCodeInterpreter,
     grokRemoteMcp: (input?.grokRemoteMcp ?? DEFAULT_CODEX_SESSION_CONFIG.grokRemoteMcp)
       .map((server) => ({ ...server })),
+    uncensoredModelsEnabled: input?.uncensoredModelsEnabled ?? DEFAULT_CODEX_SESSION_CONFIG.uncensoredModelsEnabled,
     writableRoots: [...(input?.writableRoots ?? DEFAULT_CODEX_SESSION_CONFIG.writableRoots)],
   }
 }

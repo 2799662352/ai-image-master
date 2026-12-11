@@ -1,5 +1,10 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
-import { computePopoverPlacement, type PopoverPlacement } from './popoverPlacement'
+import {
+  computeFloatingPopoverPlacement,
+  computePopoverPlacement,
+  type FloatingPopoverPlacement,
+  type PopoverPlacement,
+} from './popoverPlacement'
 
 /**
  * 输入框工具条里向上弹出的面板(模型 / 出图渠道)的左右位置。
@@ -34,6 +39,63 @@ export function usePopoverPlacement(
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [isOpen, maxWidth, rootRef])
+
+  return placement
+}
+
+/**
+ * Portal 浮动弹层定位 Hook：实时测量触发器视口坐标，在上方空间不足时自动翻转向下展开，
+ * 并根据可用空间计算 maxHeight 供滚轮列表使用。滚动发生在弹层内部时忽略，避免滚轮抖动。
+ */
+export function useFloatingPopoverPlacement(
+  anchorRef: RefObject<HTMLElement | null>,
+  popoverRef: RefObject<HTMLElement | null>,
+  isOpen: boolean,
+  options: {
+    preferredWidth: number
+    preferredHeight: number
+    preferredDirection?: 'up' | 'down'
+  },
+): FloatingPopoverPlacement | null {
+  const { preferredWidth, preferredHeight, preferredDirection = 'up' } = options
+  const [placement, setPlacement] = useState<FloatingPopoverPlacement | null>(null)
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setPlacement(null)
+      return undefined
+    }
+    const measure = (): void => {
+      const anchor = anchorRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
+      setPlacement(
+        computeFloatingPopoverPlacement({
+          anchorTop: rect.top,
+          anchorBottom: rect.bottom,
+          anchorLeft: rect.left,
+          anchorWidth: rect.width,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          preferredWidth,
+          preferredHeight,
+          preferredDirection,
+        }),
+      )
+    }
+    const onScroll = (event: Event): void => {
+      const target = event.target
+      if (target instanceof Node && popoverRef.current?.contains(target)) return
+      measure()
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [anchorRef, popoverRef, isOpen, preferredWidth, preferredHeight, preferredDirection])
 
   return placement
 }
