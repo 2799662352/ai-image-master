@@ -14,7 +14,7 @@ import {
 } from './imageChannels'
 import { gifSvgUnsupportedReason, nb3UnsupportedReason } from '../../../../shared/imageModelParams'
 import { recordCodexArtifact } from './codexArtifactPersistence'
-import { buildLightArtifacts } from './buildLightArtifacts'
+import { buildLightArtifacts, deriveArtifactFileName } from './buildLightArtifacts'
 import {
   DETACHED_OUTPUT_THREAD_ID,
   openGenerationBubble,
@@ -1688,7 +1688,7 @@ export class AgentToolExecutor {
     }
 
     // Settle the bubble with the finished images (thumbnail + lightbox).
-    bubble.resolve(this.toArtifacts(images))
+    bubble.resolve(this.toArtifacts(images, request.prompt))
 
     // THE SUCCESS CRITERION ENDS HERE. The image is rendered and on screen, so
     // the tool call is a success no matter what happens to the bookkeeping
@@ -1896,13 +1896,14 @@ export class AgentToolExecutor {
     }
   }
 
-  private toArtifacts(images: string[]): AttachmentRef[] {
+  private toArtifacts(images: string[], prompt?: string): AttachmentRef[] {
+    const now = Date.now()
     return images.map((uri, i) => {
       const isSvg = /^data:image\/svg\+xml/i.test(uri) || /\.svg(?:[?#]|$)/i.test(uri)
       return {
-        id: `codex-img-${Date.now()}-${i}`,
+        id: `codex-img-${now}-${i}`,
         kind: 'image' as const,
-        name: `codex-image-${i + 1}.${isSvg ? 'svg' : 'png'}`,
+        name: deriveArtifactFileName(uri, 'image', i, { prompt, now, isSvg }),
         mime: isSvg ? 'image/svg+xml' : 'image/png',
         size: uri.startsWith('data:') ? uri.length : 0,
         uri,

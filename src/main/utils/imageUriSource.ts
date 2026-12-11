@@ -116,9 +116,69 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/gif': '.gif',
   'image/avif': '.avif',
   'image/bmp': '.bmp',
+  'image/svg+xml': '.svg',
   'video/mp4': '.mp4',
   'video/quicktime': '.mov',
   'video/webm': '.webm',
+}
+
+const GENERIC_MEDIA_NAME_RE =
+  /^(?:(?:codex-(?:image|video)-\d{1,4})|(?:image(?:[-_\s]?\d{1,4})?)|(?:result(?:[-_\s]?\d{1,4}))|图层分离底图)(?:\.[a-z0-9]{2,5})?$/i
+
+/**
+ * 判断一个建议文件名是否只是界面占位名（如 `codex-image-1.png`、`image.png`、`Result 1`）。
+ * 命中时「下载 / 另存为」不应拿它覆盖真实文件路径或远端 URL 里的唯一文件名，
+ * 避免每保存一张新图都默认叫 `codex-image-1.png` 互相覆盖。
+ */
+export function isGenericMediaPlaceholderName(name: string | null | undefined): boolean {
+  if (typeof name !== 'string') return true
+  const trimmed = name.trim()
+  if (!trimmed) return true
+  return GENERIC_MEDIA_NAME_RE.test(trimmed)
+}
+
+function safeDecodeSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg)
+  } catch {
+    return seg
+  }
+}
+
+/**
+ * 从 http(s) URL 的 pathname 末段提取有意义的文件名（忽略空段、目录段或占位名）。
+ */
+export function extractFileNameFromHttpUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url)
+    const parts = parsed.pathname.split('/').filter(Boolean)
+    const raw = parts[parts.length - 1]
+    if (!raw) return null
+    const decoded = safeDecodeSegment(raw).replace(/[\\/:*?"<>|]+/g, '_').trim()
+    if (!decoded || decoded === '.' || decoded === '..') return null
+    if (isGenericMediaPlaceholderName(decoded)) return null
+    return decoded
+  } catch {
+    return null
+  }
+}
+
+function formatCompactTimestamp(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number, len = 2) => String(n).padStart(len, '0')
+  return (
+    `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
+    `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}` +
+    `-${pad(d.getMilliseconds(), 3)}`
+  )
+}
+
+/** 兜底的唯一时间戳文件名（用于 data: 或无文件名的 URL）。 */
+export function buildUniqueMediaFallbackName(mime?: string, now: number = Date.now()): string {
+  const isVideo = typeof mime === 'string' && mime.toLowerCase().startsWith('video/')
+  const prefix = isVideo ? 'video' : 'image'
+  const ext = mime ? EXT_BY_MIME[mime.toLowerCase()] : undefined
+  return `${prefix}-${formatCompactTimestamp(now)}${ext ?? (isVideo ? '.mp4' : '.png')}`
 }
 
 /**
@@ -130,6 +190,46 @@ export function suggestImageFileName(name: string, mime?: string): string {
   if (/\.[A-Za-z0-9]{2,5}$/.test(base)) return base
   const ext = mime ? EXT_BY_MIME[mime.toLowerCase()] : undefined
   return ext ? base + ext : base
+}
+
+/**
+ * 为「下载 / 另存为」统一决定默认文件名：
+ *  1. 调用方给了有意义的非占位名 → 优先沿用（缺扩展名时从路径或 mime 补全）；
+ *  2. 未给名字或只是 `codex-image-1.png` / `image.png` / `Result 1` 这类占位名 →
+ *     优先取本地文件真实 basename 或 http(s) URL 里的真实文件名；
+ *  3. 都没有（如 `data:`）→ 生成带毫秒时间戳的唯一文件名，不再撞名。
+ */
+export function resolveSaveFileName(
+  source: ImageSource,
+  suggestedName: string | null | undefined,
+  options?: { basename?: (p: string) => string; mime?: string; now?: number },
+): string {
+  const trimmed = typeof suggestedName === 'string' ? suggestedName.trim() : ''
+  const pathName =
+    source.kind === 'path' && options?.basename ? options.basename(source.path).trim() : ''
+  const pathExtMatch = /(\.[A-Za-z0-9]{2,5})$/.exec(pathName)
+
+  if (trimmed && !isGenericMediaPlaceholderName(trimmed)) {
+    let resolved = suggestImageFileName(trimmed, options?.mime)
+    if (pathExtMatch && !/\.[A-Za-z0-9]{2,5}$/.test(resolved)) {
+      resolved += pathExtMatch[1]
+    }
+    return resolved
+  }
+
+  if (source.kind === 'path' && pathName && !isGenericMediaPlaceholderName(pathName)) {
+    return suggestImageFileName(pathName, options?.mime)
+  }
+
+  if (source.kind === 'http') {
+    const urlName = extractFileNameFromHttpUrl(source.url)
+    if (urlName) {
+      return suggestImageFileName(urlName, options?.mime)
+    }
+  }
+
+  const effectiveMime = options?.mime ?? (source.kind === 'data' ? source.mime : undefined)
+  return buildUniqueMediaFallbackName(effectiveMime, options?.now)
 }
 
 export type OpResult = { success: true; path?: string; canceled?: true } | { success: false; error: string }
@@ -178,6 +278,8 @@ export interface SaveImageDeps {
   writeFile(to: string, bytes: Buffer): Promise<void>
   /** 路径来源的默认文件名取 basename。 */
   basename(p: string): string
+  /** 可选时钟注入，供单测固定兜底时间戳。 */
+  now?: () => number
 }
 
 /** `shell:save-as` 的全部逻辑。 */
@@ -186,7 +288,11 @@ export async function saveImageUri(uri: unknown, suggestedName: string | undefin
   if (!parsed.ok) return { success: false, error: parsed.error }
 
   if (parsed.source.kind === 'path') {
-    const target = await deps.pickSavePath(suggestedName || deps.basename(parsed.source.path))
+    const defaultName = resolveSaveFileName(parsed.source, suggestedName, {
+      basename: deps.basename,
+      now: deps.now?.(),
+    })
+    const target = await deps.pickSavePath(defaultName)
     if (!target) return { success: true, canceled: true }
     await deps.copyFile(parsed.source.path, target)
     return { success: true, path: target }
@@ -195,7 +301,11 @@ export async function saveImageUri(uri: unknown, suggestedName: string | undefin
   // 先取字节、再弹框:下载失败时直接报错,不要让用户先选了位置才发现存不了。
   const bytes = await readRemoteOrInlineBytes(parsed.source, { fetch: deps.fetch, maxBytes: deps.maxBytes })
   if (!bytes.ok) return { success: false, error: bytes.error }
-  const target = await deps.pickSavePath(suggestImageFileName(suggestedName || 'image', bytes.mime))
+  const defaultName = resolveSaveFileName(parsed.source, suggestedName, {
+    mime: bytes.mime,
+    now: deps.now?.(),
+  })
+  const target = await deps.pickSavePath(defaultName)
   if (!target) return { success: true, canceled: true }
   await deps.writeFile(target, bytes.bytes)
   return { success: true, path: target }

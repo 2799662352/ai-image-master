@@ -61,6 +61,7 @@ describe('codexArtifactPersistence', () => {
     if (item.type === 'artifact') {
       expect(item.status).toBe('done')
       expect(item.artifacts[0].uri).toBe('https://cdn.example/cat.png')
+      expect(item.artifacts[0].name).toBe('cat.png')
       expect(item.prompt).toBe('orange cat')
     }
   })

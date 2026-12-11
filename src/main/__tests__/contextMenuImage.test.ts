@@ -227,4 +227,43 @@ describe('saveContextMenuImage', () => {
     expect(writeFile).toHaveBeenCalledWith('D:\\Downloads\\hero.webp', Buffer.from([9, 8, 7]))
     expect(res).toEqual({ success: true, path: 'D:\\Downloads\\hero.webp' })
   })
+
+  it('ignores generic placeholder suggestedName (codex-image-1.png) and uses real local or remote filename', async () => {
+    const pickSavePathLocal = vi.fn(async (name: string) => `D:\\Downloads\\${name}`)
+    await saveContextMenuImage(
+      ['local-file:///C:/uploads/6244594616df771421907fee53ab.png'],
+      'codex-image-1.png',
+      {
+        platform: 'win32',
+        fetch: vi.fn(),
+        fileExists: vi.fn(async () => true),
+        pickSavePath: pickSavePathLocal,
+        copyFile: vi.fn(async () => undefined),
+        writeFile: vi.fn(),
+        basename: (p) => p.split(/[\\/]/).pop() ?? p,
+      },
+    )
+    expect(pickSavePathLocal).toHaveBeenCalledWith('6244594616df771421907fee53ab.png')
+
+    const pickSavePathRemote = vi.fn(async (name: string) => `D:\\Downloads\\${name}`)
+    await saveContextMenuImage(
+      ['https://assets.catimation.com/image-history/1796945566413-d60b3940.webp'],
+      'codex-image-1.png',
+      {
+        platform: 'win32',
+        fetch: vi.fn(async () => ({
+          ok: true,
+          status: 200,
+          headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? 'image/webp' : null) },
+          arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+        })),
+        fileExists: vi.fn(async () => false),
+        pickSavePath: pickSavePathRemote,
+        copyFile: vi.fn(),
+        writeFile: vi.fn(async () => undefined),
+        basename: (p) => p.split(/[\\/]/).pop() ?? p,
+      },
+    )
+    expect(pickSavePathRemote).toHaveBeenCalledWith('1796945566413-d60b3940.webp')
+  })
 })

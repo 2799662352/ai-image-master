@@ -556,6 +556,7 @@ export function Lightbox(): JSX.Element | null {
             src={resolvedSrc}
             alt={current.name}
             data-original-src={rawSrc}
+            data-original-fallbacks={current.fallbackUris?.length ? JSON.stringify(current.fallbackUris) : undefined}
             data-original-name={current.name}
             draggable={false}
             className={[
