@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url'
 
 import JSZip from 'jszip'
 
+import { extractSkillDescription } from './lib/skill-architecture-validator.mjs'
 import {
   loadSkillRenames,
   renamedFromByCurrentName,
@@ -107,16 +108,6 @@ if (useLegacyCos) {
 // zip byte-stable — jszip stamps additional internal fields — but at least
 // the listed mtimes are reproducible.)
 const ZIP_FIXED_DATE = new Date('1980-01-01T00:00:00Z')
-
-function extractDescription(skillMd) {
-  const fm = skillMd.match(/^---\s*\n([\s\S]*?)\n---/)
-  if (!fm) return ''
-  // Frontmatter `description:` may span a single line OR a folded/blocked
-  // YAML value. For our bundled skills we always emit a single line so this
-  // simple regex suffices.
-  const m = fm[1].match(/^description:\s*(.+)$/m)
-  return m ? m[1].trim() : ''
-}
 
 async function walkSkillFiles(skillDir) {
   const results = []
@@ -219,7 +210,12 @@ async function main() {
       console.warn(`  ⚠ ${skillName} — no SKILL.md found, skipping`)
       continue
     }
-    const description = extractDescription(skillMd)
+    const description = extractSkillDescription(skillMd, skillMdPath)
+    if (!description || /^[>|][+-]?$/.test(description)) {
+      throw new Error(
+        `Skill "${skillName}" has empty or malformed frontmatter description (${JSON.stringify(description)})`,
+      )
+    }
     const zipBuf = await buildSkillZip(skillDir)
     const digest = sha256(zipBuf)
     const size = zipBuf.length
