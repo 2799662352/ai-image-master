@@ -69,6 +69,10 @@ beforeEach(() => {
   }
   useFileExplorerStore.setState({
     workspaceRoot: 'D:/proj',
+    expandedPaths: {
+      'D:/proj': true,
+      'D:/proj/角色': true,
+    },
     workspaceTree: [
       {
         path: 'D:/proj',
