@@ -7,7 +7,7 @@
 import { BILLING_MARKER_HEADER, BILLING_MARKER_VALUE } from '../../../../types/authApi'
 import { setCustomGatewaySelected } from '../../stores/effectiveBilling'
 import { useQuotaStore } from '../../stores/useQuotaStore'
-import { getAgentApi, notifyModelCatalogInvalidated } from '../../utils/agentBridge'
+import { getAgentApi } from '../../utils/agentBridge'
 import { normalizeModelKey } from '../../utils/modelKeyAliases'
 import { wantsInlineBase64ForModel } from '../../utils/refImageStrategy'
 import { ensureLayerSplitInputFormat } from '../../utils/layerSplitInput'
@@ -2702,7 +2702,6 @@ export class ApiService {
   private currentModel: string
   private apiKey: string | null
   private visionApiKey: string | null
-  private lastPushedMiauToken: string | undefined
 
   constructor() {
     this.customSites = this.loadCustomSites()
@@ -5796,10 +5795,6 @@ export class ApiService {
       const agent = getAgentApi()
       if (agent?.setProviderApiKey) {
         await agent.setProviderApiKey('qwen', token)
-        if (token !== this.lastPushedMiauToken) {
-          this.lastPushedMiauToken = token
-          notifyModelCatalogInvalidated()
-        }
       }
     } catch {
       // best-effort; never block image-gen on the Path B bridge.
@@ -5834,13 +5829,10 @@ export class ApiService {
       const agent = getAgentApi()
       if (!agent?.setCustomGateway) return
       await this.pushMiauTokenToMain()
-      const res = await agent.setCustomGateway({
+      await agent.setCustomGateway({
         active: this.isCustomGatewaySelected(),
         url: this.isCustomGatewaySelected() ? this.customGatewayUrl : '',
       })
-      if (res?.ok && res.changed) {
-        notifyModelCatalogInvalidated()
-      }
     } catch {
       // best-effort
     }

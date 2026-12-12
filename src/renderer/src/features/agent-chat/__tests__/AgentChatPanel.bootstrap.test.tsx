@@ -373,30 +373,43 @@ describe('AgentChatPanel + sidebar integration', () => {
     expect(useAgentChatStore.getState().uncensoredModelsEnabled).toBe(true)
   })
 
-  it('收到 MODEL_CATALOG_INVALIDATED_EVENT 后静默强制重拉模型目录', async () => {
-    const loadModelSettingsCatalog = vi.fn().mockResolvedValue(undefined)
+  it('收到主进程经 agent:event 推送的 model_catalog_updated 后（即使面板收起）直接更新目录，不额外回拉 IPC', () => {
+    let onEventHandler: ((event: unknown) => void) | undefined
+    fakeAgent.onEvent.mockImplementationOnce(((handler: (event: unknown) => void) => {
+      onEventHandler = handler
+      return () => {
+        onEventHandler = undefined
+      }
+    }) as typeof fakeAgent.onEvent)
+
+    const initialCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'rev-1',
+      source: 'fallback',
+      models: [],
+    }
+    const pushedCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'rev-2-pushed',
+      source: 'mixed',
+      models: [],
+    }
+
     useAgentChatStore.setState({
-      isOpen: true,
-      loadModelSettingsCatalog: loadModelSettingsCatalog as never,
-      modelSettingsCatalog: {
-        gatewayId: 'rightcode',
-        revision: 'rev-1',
-        source: 'mixed',
-        models: [],
-      },
+      isOpen: false,
+      modelSettingsCatalog: initialCatalog,
     })
     render(<AgentChatPanel />)
-    loadModelSettingsCatalog.mockClear()
+    fakeAgent.getModelSettingsCatalog.mockClear()
 
-    const { notifyModelCatalogInvalidated } = await import('../../../utils/agentBridge')
     act(() => {
-      notifyModelCatalogInvalidated()
+      onEventHandler?.({
+        type: 'model_catalog_updated',
+        catalog: pushedCatalog,
+      })
     })
 
-    expect(loadModelSettingsCatalog).toHaveBeenCalledTimes(1)
-    expect(loadModelSettingsCatalog).toHaveBeenCalledWith(undefined, {
-      silent: true,
-      force: true,
-    })
+    expect(useAgentChatStore.getState().modelSettingsCatalog).toEqual(pushedCatalog)
+    expect(fakeAgent.getModelSettingsCatalog).not.toHaveBeenCalled()
   })
 })

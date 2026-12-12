@@ -26,7 +26,7 @@ import { FileExplorerPanel } from '../file-explorer/FileExplorerPanel'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { FileTreeIcon } from '../file-explorer/icons'
 import { useTabStore } from '../../stores/useTabStore'
-import { getAgentApi, MODEL_CATALOG_INVALIDATED_EVENT } from '../../utils/agentBridge'
+import { getAgentApi } from '../../utils/agentBridge'
 import { CODEX_REQUEST_USER_INPUT_METHOD } from '../../../../types/agent'
 import type {
   AgentStreamEvent,
@@ -152,20 +152,6 @@ export function AgentChatPanel() {
     const agent = getAgentApi()
     void agent?.getSessionStatus?.().then(setCodexStatus).catch(() => undefined)
   }, [isOpen])
-
-  // 当设置页更新了 Miau (`qwen`) Key 或「自定义网关」开关/地址并落到主进程后，
-  // 静默重拉模型目录，确保渲染端的 `catalogRevision` 与 `availability` 不会滞后锁死选择器。
-  useEffect(() => {
-    function onCatalogInvalidated(): void {
-      if (!getAgentApi()?.getModelSettingsCatalog) return
-      const hasCatalog = useAgentChatStore.getState().modelSettingsCatalog !== undefined
-      void loadModelSettingsCatalog(undefined, { silent: hasCatalog, force: true })
-    }
-    window.addEventListener(MODEL_CATALOG_INVALIDATED_EVENT, onCatalogInvalidated)
-    return () => {
-      window.removeEventListener(MODEL_CATALOG_INVALIDATED_EVENT, onCatalogInvalidated)
-    }
-  }, [loadModelSettingsCatalog])
 
   // Re-read the status whenever the gear popover opens so the draft reflects
   // changes applied elsewhere (e.g. the Agent Workspace Permissions tab).

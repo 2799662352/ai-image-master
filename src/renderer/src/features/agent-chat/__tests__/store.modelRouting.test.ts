@@ -676,4 +676,50 @@ describe('useAgentChatStore model routing transactions', () => {
     expect(getModelSettingsCatalog).toHaveBeenCalledTimes(2)
     expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-2')
   })
+
+  it('applies main-pushed model_catalog_updated events immediately and blocks older in-flight RPCs from clobbering them', async () => {
+    const rpcCatalogGate = deferred<{ ok: true; data: AgentModelSettingsCatalog }>()
+    const rpcSnapGate = deferred<{ ok: true; data: { modelContextWindow: number; modelAutoCompactTokenLimit: number; recoveryRequired: boolean } }>()
+    const oldRpcCatalog: AgentModelSettingsCatalog = {
+      ...routingCatalog(),
+      revision: 'catalog-old-rpc',
+    }
+    const pushedCatalog: AgentModelSettingsCatalog = {
+      ...routingCatalog(),
+      revision: 'catalog-pushed-newer',
+      source: 'mixed',
+    }
+
+    const getModelSettingsCatalog = vi.fn(() => rpcCatalogGate.promise)
+    const getModelContextConfig = vi.fn(() => rpcSnapGate.promise)
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        getModelSettingsCatalog,
+        getModelContextConfig,
+      },
+    }
+
+    const store = await loadFreshStore()
+    // 1. 先发起一个较慢的目录拉取 RPC
+    const slowLoad = store.getState().loadModelSettingsCatalog()
+    expect(getModelSettingsCatalog).toHaveBeenCalledTimes(1)
+
+    // 2. 在 RPC 返回前，主进程通过 agent:event 推送更新后的目录
+    store.getState().applyEvent({
+      type: 'model_catalog_updated',
+      catalog: pushedCatalog,
+    })
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-pushed-newer')
+
+    // 3. 较早发出的 RPC 随后返回旧 revision，不得覆写已推送的新目录
+    rpcCatalogGate.resolve({ ok: true, data: oldRpcCatalog })
+    rpcSnapGate.resolve({
+      ok: true,
+      data: { modelContextWindow: 272_000, modelAutoCompactTokenLimit: 244_800, recoveryRequired: false },
+    })
+    await slowLoad
+
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-pushed-newer')
+    expect(store.getState().modelSettingsCatalog?.source).toBe('mixed')
+  })
 })

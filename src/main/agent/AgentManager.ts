@@ -28,13 +28,19 @@ import {
   type ProviderPreset,
 } from './codexProviders'
 import { buildChannelIdentityInstructions } from './channelIdentity'
-import { buildGatewayModelCatalog } from './gatewayModelCatalog'
+import {
+  buildGatewayModelCatalog,
+  type GatewayModelCatalogDynamicRow,
+} from './gatewayModelCatalog'
 import {
   channelsForGateway,
   resolveGatewayModelRoute,
   resolveProviderChannel,
 } from './gatewayModelRouting'
-import { getActivePoolToken } from '../services/auth/gatewayToken'
+import {
+  getActivePoolToken,
+  onActivePoolTokenChanged,
+} from '../services/auth/gatewayToken'
 import {
   applyCustomGatewayState,
   isCustomGatewayActive,
@@ -406,6 +412,17 @@ export class AgentManager {
   private readonly channelController: ProviderChannelController
   /** Current catalog is the revision authority for route admission. */
   private currentModelCatalog: AgentModelSettingsCatalog
+  /**
+   * Latest live Codex `model/list` rows for `activeGatewayId`. Kept so
+   * credential/gateway/pool updates can rebuild `currentModelCatalog` with
+   * updated availability/revision WITHOUT downgrading a live `mixed` catalog
+   * back to `fallback`. Cleared whenever `activeGatewayId` switches.
+   */
+  private lastCodexDynamicModels: {
+    gatewayId: string
+    models: readonly GatewayModelCatalogDynamicRow[]
+  } | null = null
+  private unsubscribePoolTokenChanged?: () => void
   /** Owns atomic Gateway/model/context selection and compensation. */
   private readonly modelSelectionCoordinator: AgentModelSelectionCoordinator
   private codexApiKey = ''
@@ -870,6 +887,15 @@ export class AgentManager {
     if (this.store) {
       this.titleGenerator = new ThreadTitleGenerator(this.store, this.backend)
     }
+    // 订阅主进程平台计费池凭据切换（登录 arm 池 / 登出清盘 / 启动读盘）：
+    // 只要平台余额可用性变化，就原地重算并推送 `model_catalog_updated`，
+    // 避免 Miau / Uncensored 行停留在旧 `needs-key` 或旧 `catalogRevision`。
+    this.unsubscribePoolTokenChanged =
+      typeof onActivePoolTokenChanged === 'function'
+        ? onActivePoolTokenChanged(() => {
+            this.rebuildAndPublishCurrentModelCatalog()
+          })
+        : undefined
     // Kick off async legacy migration in the background — the sync load above
     // already covered the v4.3 file; this finishes the codex-agent.json →
     // codex-providers.json one-way migration the first time the manager
@@ -1112,22 +1138,46 @@ export class AgentManager {
   setCustomGateway(raw: unknown): ApplyCustomGatewayResult {
     const result = applyCustomGatewayState(raw)
     if (result.ok && result.changed) {
-      this.refreshCurrentModelCatalogForCredentialChange()
+      this.rebuildAndPublishCurrentModelCatalog()
       void this.queueBackendRestart('custom gateway change')
     }
     return result
   }
 
   /**
-   * 同步刷新主进程内存里的 `currentModelCatalog`（如 `qwen` 凭据槽或自定义网关开关变动后），
-   * 让 Miau / Uncensored 行的 `availability` 与 `revision` 立即反映最新凭据状态，避免
-   * 渲染端仍卡在旧 `needs-key` 或旧 `catalogRevision` 上。
+   * 基于当前网关、最新凭据状态与已缓存的 live Codex `model/list` 行重建模型目录。
+   * 只要同一网关已经拉到过 live Codex 行，就保留 `source: 'mixed'` 与实时推理能力，
+   * 不因凭据 / 自定义网关 / 平台登录态变化而退回 `fallback`。
    */
-  private refreshCurrentModelCatalogForCredentialChange(): void {
+  private buildCurrentModelCatalog(
+    gatewayId: string,
+    customProviders: readonly ProviderPreset[],
+  ): AgentModelSettingsCatalog {
+    if (this.lastCodexDynamicModels?.gatewayId === gatewayId) {
+      return buildGatewayModelCatalog({
+        gatewayId,
+        dynamicSource: 'codex',
+        dynamicModels: this.lastCodexDynamicModels.models,
+        customProviders,
+        hasCredential: (credentialId) => this.hasCredentialFor(credentialId),
+        availabilityByModel: this.modelAvailabilityByGateway.get(gatewayId)
+          ?? new Map(),
+      })
+    }
+    return this.fallbackModelSettingsCatalog(gatewayId, customProviders)
+  }
+
+  /**
+   * 同步重算主进程内存里的 `currentModelCatalog` 并经 `agent:event` 广播给渲染端，
+   * 保证 Miau / Uncensored 行的 `availability` 与 `revision` 实时一致。
+   */
+  private rebuildAndPublishCurrentModelCatalog(): void {
     const persisted = this.providerStore.loadSync()
-    this.currentModelCatalog = this.fallbackModelSettingsCatalog(
-      this.activeGatewayId,
-      persisted.customProviders,
+    this.publishModelSettingsCatalog(
+      this.buildCurrentModelCatalog(
+        this.activeGatewayId,
+        persisted.customProviders,
+      ),
     )
   }
 
@@ -1213,11 +1263,16 @@ export class AgentManager {
           }
         }
 
+        if (restoredProvider.gatewayId !== previousActiveGatewayId) {
+          this.lastCodexDynamicModels = null
+        }
         this.activeGatewayId = restoredProvider.gatewayId
         this.codexApiKey = nextKey
-        this.currentModelCatalog = this.fallbackModelSettingsCatalog(
-          restoredProvider.gatewayId,
-          persisted.customProviders,
+        this.publishModelSettingsCatalog(
+          this.buildCurrentModelCatalog(
+            restoredProvider.gatewayId,
+            persisted.customProviders,
+          ),
         )
         capabilityReady = true
         return {
@@ -1425,7 +1480,7 @@ export class AgentManager {
       const changed = next !== this.miauToken
       this.miauToken = next
       if (changed) {
-        this.refreshCurrentModelCatalogForCredentialChange()
+        this.rebuildAndPublishCurrentModelCatalog()
       }
       // 平时这把 Key 只在下一次拉起 codex 时才被读到;但「自定义网关」生效期间它就是用户填在
       // 那个地址上的凭据,换了而不重启会让对话继续拿旧 Key(或空 Key)打新地址。
@@ -1746,20 +1801,23 @@ export class AgentManager {
       }
       if (!ownerStillCurrent()) continue
 
+      const dynamicModels: GatewayModelCatalogDynamicRow[] = response.data.map((row) => ({
+        id: row.id,
+        displayName: row.displayName,
+        description: row.description,
+        hidden: row.hidden,
+        isDefault: row.isDefault,
+        defaultReasoningEffort: row.defaultReasoningEffort,
+        supportedReasoningEfforts: row.supportedReasoningEfforts.map(
+          (effort) => effort.reasoningEffort,
+        ),
+      }))
+      this.lastCodexDynamicModels = { gatewayId, models: dynamicModels }
+
       const catalog = buildGatewayModelCatalog({
         gatewayId,
         dynamicSource: 'codex',
-        dynamicModels: response.data.map((row) => ({
-          id: row.id,
-          displayName: row.displayName,
-          description: row.description,
-          hidden: row.hidden,
-          isDefault: row.isDefault,
-          defaultReasoningEffort: row.defaultReasoningEffort,
-          supportedReasoningEfforts: row.supportedReasoningEfforts.map(
-            (effort) => effort.reasoningEffort,
-          ),
-        })),
+        dynamicModels,
         customProviders,
         hasCredential: (credentialId) => this.hasCredentialFor(credentialId),
         availabilityByModel: this.modelAvailabilityByGateway.get(gatewayId)
@@ -1784,7 +1842,14 @@ export class AgentManager {
     catalog: AgentModelSettingsCatalog,
   ): AgentModelSettingsCatalog {
     if (catalog.gatewayId === this.activeGatewayId) {
+      const previous = this.currentModelCatalog
       this.currentModelCatalog = catalog
+      if (
+        previous.gatewayId !== catalog.gatewayId
+        || previous.revision !== catalog.revision
+      ) {
+        this.emitEvent({ type: 'model_catalog_updated', catalog })
+      }
     }
     return catalog
   }
@@ -2173,8 +2238,8 @@ export class AgentManager {
         `Recovery context window ${String(snapshot.contextWindow)} is not supported for model ${snapshot.modelId}`,
       )
     }
-    this.currentModelCatalog = catalog.data
-    return { catalogRevision: catalog.data.revision }
+    const published = this.publishModelSettingsCatalog(catalog.data)
+    return { catalogRevision: published.revision }
   }
 
   private async resumeSelectedThread(
@@ -3037,6 +3102,8 @@ export class AgentManager {
   }
 
   async stop(): Promise<void> {
+    this.unsubscribePoolTokenChanged?.()
+    this.unsubscribePoolTokenChanged = undefined
     await this.backend.stop()
   }
 

@@ -60,6 +60,12 @@ export interface ModelRoutingSliceActions {
     options?: LoadModelSettingsCatalogOptions,
   ) => Promise<void>
   /**
+   * Apply an authoritative `model_catalog_updated` push from the main process.
+   * Advances `catalogPushVersion` so any older in-flight catalog RPC cannot
+   * clobber a newer pushed revision.
+   */
+  applyPushedModelSettingsCatalog: (catalog: AgentModelSettingsCatalog) => void
+  /**
    * Ask the main process to atomically apply a Gateway/model/context
    * selection. State commits ONLY after main confirms; on failure the old
    * model is kept and the intent is retryable. Resolves `true` when the
@@ -179,6 +185,13 @@ export function updateModelSettingsPersistenceWarning(
 let modelSettingsLoadInflight:
   | { generation: number; promise: Promise<void> }
   | undefined
+
+/**
+ * Monotonic version bumped on every main-pushed `model_catalog_updated` event.
+ * Prevents an older in-flight `getModelSettingsCatalog` RPC from overwriting
+ * a newer catalog pushed over `agent:event`.
+ */
+let catalogPushVersion = 0
 
 interface ModelContextIntent {
   get: ModelRoutingGet
@@ -514,6 +527,7 @@ function createCatalogLoader(
           return { ok: false, error: errorMessage(error) }
         }
       }
+      const pushVersionAtStart = catalogPushVersion
       const [catalogResult, snapshotResult] = await Promise.all([
         safeInvoke(agent?.getModelSettingsCatalog, 'Model settings catalog'),
         safeInvoke(agent?.getModelContextConfig, 'Model context snapshot'),
@@ -544,7 +558,7 @@ function createCatalogLoader(
             errors.push(
               `模型目录 Gateway 不匹配：期望 ${gatewayId}，收到 ${catalogResult.value.data.gatewayId}`,
             )
-          } else {
+          } else if (catalogPushVersion === pushVersionAtStart) {
             modelSettingsCatalog = catalogResult.value.data
           }
         }
@@ -888,6 +902,18 @@ export function createModelRoutingSlice(
     },
 
     loadModelSettingsCatalog: createCatalogLoader(set, get),
+    applyPushedModelSettingsCatalog: (catalog) => {
+      catalogPushVersion += 1
+      set((state) => {
+        if (
+          state.modelSettingsCatalog?.gatewayId === catalog.gatewayId
+          && state.modelSettingsCatalog?.revision === catalog.revision
+        ) {
+          return {}
+        }
+        return { modelSettingsCatalog: catalog }
+      })
+    },
     setModelContextWindow: createContextApplier(set, get),
   }
 }

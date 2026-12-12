@@ -945,6 +945,13 @@ export type AgentStreamEvent =
   | { type: 'mcp_status_updated'; name: string; status: string; error: string | null; durationMs?: number | null }
   | { type: 'mcp_oauth_completed'; name: string; success: boolean; error: string | null }
   | { type: 'skills_changed' }
+  /**
+   * Authoritative main-process model catalog push (e.g. after `qwen` key,
+   * custom gateway, platform login/logout, provider switch, or live Codex
+   * `model/list` refresh). Keeps renderer's `catalogRevision` and availability
+   * synchronized without polling or renderer-only invalidation relays.
+   */
+  | { type: 'model_catalog_updated'; catalog: AgentModelSettingsCatalog }
   // Native `/goal`: thread-scoped, turn-independent objective updates. Routed
   // out-of-band (like the mcp_* events) to a dedicated side channel, not the
   // per-turn queue, so goal status stays live even between turns.

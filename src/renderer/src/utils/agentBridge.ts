@@ -22,15 +22,3 @@ export function getAgentApi(): AgentApiBridge | undefined {
   if (typeof window === 'undefined') return undefined
   return (window as Window & { electronAPI?: { agent?: AgentApiBridge } }).electronAPI?.agent
 }
-
-/**
- * 渲染端跨模块通知：Miau 凭据（`qwen` 槽）或「自定义网关」开关/地址已落到主进程，
- * 聊天面板应静默重拉模型目录，避免手里的旧 `catalogRevision` / `needs-key` 状态把
- * 模型选择器锁死。
- */
-export const MODEL_CATALOG_INVALIDATED_EVENT = 'catimation:model-catalog-invalidated'
-
-export function notifyModelCatalogInvalidated(): void {
-  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
-  window.dispatchEvent(new CustomEvent(MODEL_CATALOG_INVALIDATED_EVENT))
-}
