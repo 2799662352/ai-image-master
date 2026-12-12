@@ -10,6 +10,11 @@
 import { ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
 import type { AssetStorageRegion } from '../shared/assetStorageRegion'
 import type {
+  DisplayPreferencesPatch,
+  DisplayPreferencesSnapshot,
+  ZoomStepDirection,
+} from '../shared/displayPreferences'
+import type {
   SplitSubmitPayload,
   SplitConfig,
   SplitProgressEvent,
@@ -233,6 +238,14 @@ const IPC_CHANNELS = {
   SYSTEM: {
     NATIVE_THEME_CHANGED: 'native-theme-changed'
   },
+  // 显示比例 / 字号 / 顶部横幅偏好
+  DISPLAY: {
+    GET_PREFERENCES: 'display:get-preferences',
+    SET_PREFERENCES: 'display:set-preferences',
+    STEP_ZOOM: 'display:step-zoom',
+    CHANGED: 'display:changed',
+  },
+  DISPLAY_EVENTS: ['display:changed'] as const,
   // AI Skills
   SKILLS: {
     LOAD_ALL: 'load-skills',
@@ -647,6 +660,13 @@ export interface ElectronAPI {
     saveAs: (uri: string, suggestedName: string) => Promise<IpcResponse>
     showItemInFolder: (p: string) => Promise<void>
     openExternal: (url: string) => Promise<IpcResponse>
+  }
+  // 界面比例（Electron 原生缩放）/ 正文字号 / 顶部横幅偏好
+  display: {
+    getPreferences: () => Promise<DisplayPreferencesSnapshot>
+    setPreferences: (patch: DisplayPreferencesPatch) => Promise<DisplayPreferencesSnapshot>
+    stepZoom: (direction: ZoomStepDirection) => Promise<DisplayPreferencesSnapshot>
+    onChanged: (handler: (snapshot: DisplayPreferencesSnapshot) => void) => () => void
   }
   // 音频作品库存储(AudioPage):方案 A 本地文件 + 方案 B COS 桶备份
   audioHistory: {
@@ -2039,6 +2059,22 @@ const electronAPI: ElectronAPI = {
 
   removeNativeThemeListener: () => {
     ipcRenderer.removeAllListeners(IPC_CHANNELS.SYSTEM.NATIVE_THEME_CHANGED)
+  },
+
+  // ============ 界面比例 / 字号 / 顶部横幅偏好 ============
+  display: {
+    getPreferences: () =>
+      safeInvoke<DisplayPreferencesSnapshot>(IPC_CHANNELS.DISPLAY.GET_PREFERENCES),
+    setPreferences: (patch: DisplayPreferencesPatch) =>
+      safeInvoke<DisplayPreferencesSnapshot>(IPC_CHANNELS.DISPLAY.SET_PREFERENCES, patch),
+    stepZoom: (direction: ZoomStepDirection) =>
+      safeInvoke<DisplayPreferencesSnapshot>(IPC_CHANNELS.DISPLAY.STEP_ZOOM, direction),
+    onChanged: (handler: (snapshot: DisplayPreferencesSnapshot) => void) =>
+      safeOnWithCleanup<DisplayPreferencesSnapshot>(
+        IPC_CHANNELS.DISPLAY.CHANGED,
+        handler,
+        IPC_CHANNELS.DISPLAY_EVENTS,
+      ),
   },
 
   // ============ 宫格拆图 ============

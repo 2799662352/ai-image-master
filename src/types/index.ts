@@ -234,6 +234,18 @@ export interface ElectronAPI {
   }
   pets?: PetsApi
   voice?: VoiceApi
+  display?: {
+    getPreferences: () => Promise<import('../shared/displayPreferences').DisplayPreferencesSnapshot>
+    setPreferences: (
+      patch: import('../shared/displayPreferences').DisplayPreferencesPatch,
+    ) => Promise<import('../shared/displayPreferences').DisplayPreferencesSnapshot>
+    stepZoom: (
+      direction: import('../shared/displayPreferences').ZoomStepDirection,
+    ) => Promise<import('../shared/displayPreferences').DisplayPreferencesSnapshot>
+    onChanged: (
+      handler: (snapshot: import('../shared/displayPreferences').DisplayPreferencesSnapshot) => void,
+    ) => () => void
+  }
 }
 
 // ==================== IPC 通道定义 ====================

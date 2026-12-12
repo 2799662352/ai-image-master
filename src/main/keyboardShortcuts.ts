@@ -22,6 +22,9 @@ export type ShortcutAction =
   | { type: 'reload' }
   | { type: 'reloadIgnoringCache' }
   | { type: 'toggleFullScreen' }
+  | { type: 'zoomIn' }
+  | { type: 'zoomOut' }
+  | { type: 'zoomReset' }
 
 // 跟 Electron `Input` 的子集,只取我们需要判定的字段。不直接 import
 // `electron.Input` 因为这个模块需要在不依赖 electron 运行时的环境下测试。
@@ -31,6 +34,7 @@ export interface ShortcutInput {
   control: boolean
   meta: boolean
   shift: boolean
+  alt?: boolean
 }
 
 export function resolveMainWindowShortcut(input: ShortcutInput): ShortcutAction | null {
@@ -43,6 +47,18 @@ export function resolveMainWindowShortcut(input: ShortcutInput): ShortcutAction 
   }
   if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
     return { type: 'reload' }
+  }
+  // 恢复因 Menu.setApplicationMenu(null) 丢失的缩放快捷键（排除 AltGr 组合）
+  if ((input.control || input.meta) && !input.alt) {
+    if (input.key === '=' || input.key === '+' || input.key === 'Add') {
+      return { type: 'zoomIn' }
+    }
+    if (input.key === '-' || input.key === '_' || input.key === 'Subtract') {
+      return { type: 'zoomOut' }
+    }
+    if (input.key === '0' && !input.shift) {
+      return { type: 'zoomReset' }
+    }
   }
   if (input.key === 'F5') return { type: 'reload' }
   if (input.key === 'F11') return { type: 'toggleFullScreen' }

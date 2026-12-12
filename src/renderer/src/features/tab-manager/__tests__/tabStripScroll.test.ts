@@ -168,6 +168,25 @@ describe('initTabStripScroll', () => {
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -104, behavior: 'smooth' })
   })
 
+  it('切到收拢在「辅助功能」下拉菜单内的页签时，把辅助功能触发按钮滚进可视区', () => {
+    const { strip, scroller, scrollBy } = mountStrip()
+    const auxBtn = document.createElement('button')
+    auxBtn.className = 'tab-btn tab-btn--aux'
+    auxBtn.dataset.auxTrigger = 'true'
+    scroller.appendChild(auxBtn)
+
+    const dropdown = document.createElement('div')
+    dropdown.innerHTML = '<button class="aux-menu-item" data-tab="smartErase"></button>'
+    strip.appendChild(dropdown)
+
+    const instance = start(strip)
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, VIEW))
+    vi.spyOn(auxBtn, 'getBoundingClientRect').mockReturnValue(rect(460, 540))
+
+    instance.revealTab('smartErase')
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 164, behavior: 'smooth' })
+  })
+
   it('destroy 后移除轨道,滚轮不再拦截', () => {
     const { strip, scroller } = mountStrip()
     start(strip).destroy()

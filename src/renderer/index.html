@@ -569,6 +569,8 @@
                      账号是第 1 节同一个理由。空容器不占位,React 未挂载前这排按钮不变形。 -->
                 <div id="account-badge-mount"></div>
                 <span class="nav-divider" aria-hidden="true"></span>
+                <!-- 界面比例 / 正文字号快捷入口（React 岛，位于设置按钮左侧） -->
+                <div id="display-scale-mount"></div>
                 <button id="settingsBtn" data-action="open-settings" class="nav-ctl nav-ctl--icon"
                         title="API设置" data-i18n-attr="title:nav.settingsTitle" aria-label="设置">
                     <i class="fas fa-cog"></i>
@@ -703,8 +705,8 @@
         </div>
     </nav>
 
-        <!-- 主要内容区域 -->
-        <main id="main-content" class="container mx-auto px-4 pt-4 pb-8" role="main" aria-label="AI图片生成工具主要功能区域" data-i18n-attr="aria-label:nav.mainContentArea">
+        <!-- 主要内容区域（全宽 24px 留白，与 D6 顶栏严格对齐，消除不同分辨率下 container 断点锁宽割裂） -->
+        <main id="main-content" class="w-full px-4 md:px-6 pt-2 pb-8" role="main" aria-label="AI图片生成工具主要功能区域" data-i18n-attr="aria-label:nav.mainContentArea">
 
         <!-- 项目说明模态框 -->
         <div id="aboutModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-[50000] flex items-center justify-center p-4">
@@ -1082,115 +1084,137 @@
             </div>
         </div>
 
-        <!-- Kinetic Typography - 统计 Marquee -->
-        <div class="marquee-container full-bleed bg-[#FCE300] py-4 mb-6 border-y-4 border-black" aria-label="CYBERPUNK STATS">
+        <!-- Kinetic Typography - 统计 Marquee（D6 紧凑版 ~40px，保留黄底黑字 + 右侧可收起） -->
+        <div class="marquee-container marquee-compact full-bleed bg-[#FCE300] py-1.5 mb-3 border-y-2 border-black" aria-label="CYBERPUNK STATS">
             <div class="marquee-content marquee-medium">
                 <!-- 第一组内容 - CYBERPUNK 2077 STYLE -->
-                <span class="marquee-item text-black font-black text-2xl md:text-4xl uppercase tracking-widest">
+                <span class="marquee-item text-black font-black text-sm md:text-lg uppercase tracking-widest">
                     CYBERPUNK CIIA CATIMATION INTEGRATED INTELLIGENT AGENT
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">10K+</span> USERS ONLINE
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">10K+</span> USERS ONLINE
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">100K+</span> IMAGES GENERATED
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">100K+</span> IMAGES GENERATED
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">24/7</span> NEURAL LINK ACTIVE
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">24/7</span> NEURAL LINK ACTIVE
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
                     WAKE UP SAMURAI — WE HAVE A CITY TO BURN
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
                 <!-- 重复内容以确保无缝滚动 -->
-                <span class="marquee-item text-black font-black text-2xl md:text-4xl uppercase tracking-widest">
+                <span class="marquee-item text-black font-black text-sm md:text-lg uppercase tracking-widest">
                     CYBERPUNK CIIA CATIMATION INTEGRATED INTELLIGENT AGENT
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">10K+</span> USERS ONLINE
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">10K+</span> USERS ONLINE
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">100K+</span> IMAGES GENERATED
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">100K+</span> IMAGES GENERATED
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
-                    <span class="text-3xl md:text-5xl font-black">24/7</span> NEURAL LINK ACTIVE
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
+                    <span class="text-base md:text-xl font-black">24/7</span> NEURAL LINK ACTIVE
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
-                <span class="marquee-item text-black font-black text-xl md:text-3xl uppercase tracking-wide">
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
+                <span class="marquee-item text-black font-black text-sm md:text-base uppercase tracking-wide">
                     WAKE UP SAMURAI — WE HAVE A CITY TO BURN
                 </span>
-                <span class="marquee-separator text-black mx-6">///</span>
+                <span class="marquee-separator text-black mx-5 text-sm">///</span>
             </div>
+            <button id="marqueeCollapseBtn" type="button" class="marquee-collapse-btn"
+                    title="收起顶部横幅（可在比例菜单或设置中恢复）" aria-label="收起顶部横幅">
+                <i class="fas fa-times" aria-hidden="true"></i>
+            </button>
         </div>
 
-        <!-- 功能导航标签 -->
-        <div class="tab-strip flex justify-center mb-6 mt-2">
+        <!-- 功能导航标签（7 个核心标签 + 1 个「辅助功能」下拉菜单，常见分辨率一屏完整呈现不裁切） -->
+        <div class="tab-strip flex justify-center mb-4 mt-1">
             <div class="tab-strip-scroller flex border-b-2 border-[#3F3F46]">
-                <button class="tab-btn active flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="generate">
+                <button class="tab-btn active flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="generate">
                     <i class="fas fa-magic text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.generateImage">图片编辑</span>
                     <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.generateImageShort">出图</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="batch">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="batch">
                     <!-- 抽卡角标 -->
                     <span class="tab-btn-badge" data-i18n="nav.badge.lottery">抽卡</span>
                     <i class="fas fa-layer-group text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.batchGenerate">批量生成</span>
                     <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.batchShort">批量</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="audio">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="audio">
                     <span class="tab-btn-badge" data-i18n="nav.badge.new">NEW</span>
                     <i class="fas fa-music text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.audioGenerate">音频生成</span>
                     <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.audioShort">音频</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="history">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="history">
                     <i class="fas fa-history text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.historyRecords">历史记录</span>
                     <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.historyShort">记录</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="videoWorkbench">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap relative" data-tab="videoWorkbench">
                     <span class="tab-btn-badge" data-i18n="nav.badge.new">NEW</span>
                     <i class="fas fa-video text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.videoWorkbench">生成视频</span>
                     <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.videoWorkbenchShort">视频</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="director">
-                    <i class="fas fa-film text-sm"></i>
-                    <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.director">导演模式</span>
-                    <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.directorShort">导演</span>
+                <button id="auxToolsTabBtn" type="button" class="tab-btn tab-btn--aux flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-aux-trigger="true" aria-haspopup="menu" aria-expanded="false" aria-controls="auxToolsDropdown" title="辅助功能：导演模式 · 图像理解 · 分镜切图 · 智能去字幕 / 高清">
+                    <i class="fas fa-th-large text-sm" data-aux-icon="true"></i>
+                    <span class="text-base whitespace-nowrap desktop-text font-bold" data-aux-label="true">辅助功能</span>
+                    <span class="text-sm whitespace-nowrap mobile-text" data-aux-mobile-label="true">辅助</span>
+                    <i class="fas fa-chevron-down text-xs opacity-75 aux-caret" aria-hidden="true"></i>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="understand">
-                    <i class="fas fa-eye text-sm"></i>
-                    <span class="text-base whitespace-nowrap desktop-text font-bold" data-i18n="nav.imageUnderstand">图像理解</span>
-                    <span class="text-sm whitespace-nowrap mobile-text" data-i18n="nav.understandShort">识图</span>
-                </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="storyboardSplit">
-                    <i class="fas fa-th text-sm"></i>
-                    <span class="text-base whitespace-nowrap desktop-text font-bold">分镜切图</span>
-                    <span class="text-sm whitespace-nowrap mobile-text">切图</span>
-                </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="smartErase">
-                    <i class="fas fa-eraser text-sm"></i>
-                    <span class="text-base whitespace-nowrap desktop-text font-bold">智能去字幕 / 高清</span>
-                    <span class="text-sm whitespace-nowrap mobile-text">去字幕·高清</span>
-                </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="portraitLibrary">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="portraitLibrary">
                     <i class="fas fa-user text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold">人像库</span>
                     <span class="text-sm whitespace-nowrap mobile-text">人像</span>
                 </button>
-                <button class="tab-btn flex-1 px-4 md:px-8 py-3 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="agentWorkspace">
+                <button class="tab-btn flex-1 px-3 md:px-5 py-2.5 text-center font-medium transition-all duration-300 flex items-center justify-center space-x-1 md:space-x-2 whitespace-nowrap" data-tab="agentWorkspace">
                     <i class="fas fa-robot text-sm"></i>
                     <span class="text-base whitespace-nowrap desktop-text font-bold">Agent</span>
                     <span class="text-sm whitespace-nowrap mobile-text">Agent</span>
+                </button>
+            </div>
+
+            <!-- 辅助功能下拉菜单（位于 .tab-strip-scroller 之外，避免 overflow-y:hidden 裁切） -->
+            <div id="auxToolsDropdown" class="aux-tools-dropdown hidden" role="menu" aria-labelledby="auxToolsTabBtn">
+                <button type="button" class="aux-menu-item" role="menuitem" data-tab="director" data-aux-short="导演模式" data-aux-icon-class="fas fa-film">
+                    <span class="aux-menu-item__icon"><i class="fas fa-film"></i></span>
+                    <span class="aux-menu-item__body">
+                        <span class="aux-menu-item__title" data-i18n="nav.director">导演模式</span>
+                        <span class="aux-menu-item__desc">分镜剧作与导演编排</span>
+                    </span>
+                </button>
+                <button type="button" class="aux-menu-item" role="menuitem" data-tab="understand" data-aux-short="图像理解" data-aux-icon-class="fas fa-eye">
+                    <span class="aux-menu-item__icon"><i class="fas fa-eye"></i></span>
+                    <span class="aux-menu-item__body">
+                        <span class="aux-menu-item__title" data-i18n="nav.imageUnderstand">图像理解</span>
+                        <span class="aux-menu-item__desc">视觉分析与提示词反推</span>
+                    </span>
+                </button>
+                <button type="button" class="aux-menu-item" role="menuitem" data-tab="storyboardSplit" data-aux-short="分镜切图" data-aux-icon-class="fas fa-th">
+                    <span class="aux-menu-item__icon"><i class="fas fa-th"></i></span>
+                    <span class="aux-menu-item__body">
+                        <span class="aux-menu-item__title">分镜切图</span>
+                        <span class="aux-menu-item__desc">宫格分镜自动拆切导出</span>
+                    </span>
+                </button>
+                <button type="button" class="aux-menu-item" role="menuitem" data-tab="smartErase" data-aux-short="去字幕·高清" data-aux-icon-class="fas fa-eraser">
+                    <span class="aux-menu-item__icon"><i class="fas fa-eraser"></i></span>
+                    <span class="aux-menu-item__body">
+                        <span class="aux-menu-item__title">智能去字幕 / 高清</span>
+                        <span class="aux-menu-item__desc">视频字幕擦除与画质增强</span>
+                    </span>
                 </button>
             </div>
         </div>
@@ -1929,17 +1953,17 @@
         </div>
 
         <!-- Agent Workspace 面板 -->
-        <div id="agentWorkspacePanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - 180px);">
+        <div id="agentWorkspacePanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - var(--app-chrome-offset, 162px));">
             <div id="agent-workspace-react-root" class="h-full"></div>
         </div>
 
         <!-- Skill 商城面板 (v4.3.7) -->
-        <div id="marketplacePanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - 180px);">
+        <div id="marketplacePanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - var(--app-chrome-offset, 162px));">
             <div id="marketplace-react-root" class="h-full"></div>
         </div>
 
         <!-- 人像库面板 (Seedance 素材库, 视频参考图入库/选择) -->
-        <div id="portraitLibraryPanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - 180px);">
+        <div id="portraitLibraryPanel" class="tab-panel hidden relative p-0 bg-transparent border-0" style="height: calc(100vh - var(--app-chrome-offset, 162px));">
             <div id="portrait-library-react-root" class="h-full"></div>
         </div>
 

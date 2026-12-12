@@ -83,8 +83,12 @@ export function initTabStripScroll(strip: HTMLElement): TabStripScroll | null {
   }
 
   const revealTab = (tabName: string): void => {
-    const button = Array.from(scroller.querySelectorAll<HTMLElement>('.tab-btn'))
-      .find(btn => btn.dataset.tab === tabName)
+    const buttons = Array.from(scroller.querySelectorAll<HTMLElement>('.tab-btn'))
+    let button = buttons.find(btn => btn.dataset.tab === tabName)
+    // 若目标页签收拢在「辅助功能」下拉菜单内，把辅助功能触发按钮滚入可视区
+    if (!button && document.querySelector(`.aux-menu-item[data-tab="${tabName}"]`)) {
+      button = buttons.find(btn => btn.dataset.auxTrigger === 'true')
+    }
     if (!button) return
     const view = scroller.getBoundingClientRect()
     const rect = button.getBoundingClientRect()

@@ -22,6 +22,35 @@
   /* NEON GLOW EFFECTS */
   --neon-glow: 0 0 10px currentColor;
   --neon-glow-strong: 0 0 10px currentColor, 0 0 20px currentColor, 0 0 40px currentColor;
+  /* 界面显示偏好：正文字号与顶部 Chrome 占位高度 */
+  --content-font-size: 14px;
+  --app-chrome-offset: 162px;
+}
+
+html[data-font-size="small"] {
+  font-size: 14.5px;
+  --content-font-size: 13px;
+}
+
+html[data-font-size="normal"] {
+  font-size: 16px;
+  --content-font-size: 14px;
+}
+
+html[data-font-size="large"] {
+  font-size: 17.5px;
+  --content-font-size: 16px;
+}
+
+html[data-marquee-collapsed="true"] {
+  --app-chrome-offset: 118px;
+}
+
+html[data-font-size="small"] .tab-panel textarea,
+html[data-font-size="large"] .tab-panel textarea,
+html[data-font-size="small"] .tab-panel .markdown-body,
+html[data-font-size="large"] .tab-panel .markdown-body {
+  font-size: var(--content-font-size);
 }
 
 /* 全局字体设置 - CYBERPUNK STYLE */

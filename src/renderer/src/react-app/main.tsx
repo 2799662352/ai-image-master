@@ -10,6 +10,7 @@ import StoryboardSplitPage from '../pages-react/StoryboardSplitPage'
 import SmartErasePage from '../pages-react/SmartErasePage'
 import VideoWorkbenchPage from '../pages-react/VideoWorkbenchPage'
 import { AccountBadge } from '../features/account/AccountBadge'
+import { DisplayScaleControl } from '../features/display/DisplayScaleControl'
 import { ToastContainer } from '../components/Toast'
 import { GenerateTokenBridge } from './components/GenerateTokenBridge'
 import { GeneratePromptHelperBar } from './components/GeneratePromptHelperBar'
@@ -34,6 +35,7 @@ let marketplaceRoot: Root | null = null
 let portraitLibraryRoot: Root | null = null
 let desktopLoginRoot: Root | null = null
 let accountBadgeRoot: Root | null = null
+let displayScaleRoot: Root | null = null
 let toastRoot: Root | null = null
 let generateTokenRoot: Root | null = null
 let generateTemplateRoot: Root | null = null
@@ -512,6 +514,23 @@ export function mountAccountBadge(): void {
     accountBadgeRoot = createRoot(container)
     accountBadgeRoot.render(<AccountBadge />)
     console.log('[React] AccountBadge mounted')
+  }
+}
+
+/**
+ * 顶栏系统组「界面比例 / 字号」快捷控件（位置：⚙ 设置按钮左侧）。
+ * 与 AccountBadge 一样常驻，不随标签页卸载。
+ */
+export function mountDisplayScaleControl(): void {
+  const container = document.getElementById('display-scale-mount')
+  if (!container) {
+    console.warn('[React] display-scale-mount not found')
+    return
+  }
+  if (!displayScaleRoot) {
+    displayScaleRoot = createRoot(container)
+    displayScaleRoot.render(<DisplayScaleControl />)
+    console.log('[React] DisplayScaleControl mounted')
   }
 }
 

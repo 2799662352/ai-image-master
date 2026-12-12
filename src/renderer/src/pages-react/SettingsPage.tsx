@@ -9,6 +9,7 @@ import { CodexProviderManager } from './settings/CodexProviderManager'
 import { AccountSection } from './settings/AccountSection'
 import { CustomGatewayUrlField } from './settings/CustomGatewayUrlField'
 import { AssetStorageRegionField } from './settings/AssetStorageRegionField'
+import { DisplayPrefsSection } from './settings/DisplayPrefsSection'
 import { getAgentApi } from '../utils/agentBridge'
 import {
   CINEMATOGRAPHY_KB_MCP_PROVIDER_ID,
@@ -460,10 +461,11 @@ export default function SettingsPage() {
       <section className="space-y-3 pt-4 border-t border-zinc-700">
         <div className="flex items-center gap-2">
           <span className="w-6 h-6 bg-cyberpunk-yellow text-cyberpunk-black flex items-center justify-center text-sm font-bold">
-            ⚙
+            <i className="fas fa-sliders-h" aria-hidden="true" />
           </span>
           <span className="font-bold text-white uppercase tracking-tight">界面偏好</span>
         </div>
+        <DisplayPrefsSection />
         <label className="flex items-center justify-between gap-4 cursor-pointer">
           <div>
             <div className="text-sm text-white font-medium">图片编辑工具条</div>
