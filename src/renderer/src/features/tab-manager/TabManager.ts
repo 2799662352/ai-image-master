@@ -204,14 +204,40 @@ export class TabManager {
    * 更新标签 UI
    */
   private updateTabUI(tabName: string): void {
-    // 更新标签按钮状态
-    document.querySelectorAll('.tab-btn').forEach(btn => {
+    // 清除顶层标签与辅助功能下拉项的激活态
+    document.querySelectorAll('.tab-btn[data-tab], .aux-menu-item[data-tab]').forEach(btn => {
       const element = btn as HTMLElement
       element.classList.remove('active')
       if (element.dataset.tab === tabName) {
         element.classList.add('active')
       }
     })
+
+    // 若目标页签收拢在「辅助功能」下拉菜单内，同步点亮触发按钮并显示当前子功能名
+    const auxTrigger = document.querySelector<HTMLElement>('[data-aux-trigger="true"]')
+    if (auxTrigger) {
+      const activeAuxItem = document.querySelector<HTMLElement>(`.aux-menu-item[data-tab="${tabName}"]`)
+      const labelEl = auxTrigger.querySelector<HTMLElement>('[data-aux-label="true"]')
+      const mobileLabelEl = auxTrigger.querySelector<HTMLElement>('[data-aux-mobile-label="true"]')
+      const iconEl = auxTrigger.querySelector<HTMLElement>('[data-aux-icon="true"]')
+
+      if (activeAuxItem) {
+        auxTrigger.classList.add('active')
+        const shortLabel = activeAuxItem.dataset.auxShort || activeAuxItem.textContent?.trim() || '辅助功能'
+        const iconClass = activeAuxItem.dataset.auxIconClass || 'fas fa-th-large'
+        if (labelEl) labelEl.textContent = shortLabel
+        if (mobileLabelEl) mobileLabelEl.textContent = shortLabel
+        if (iconEl) iconEl.className = `${iconClass} text-sm`
+      } else {
+        auxTrigger.classList.remove('active')
+        if (labelEl) labelEl.textContent = '辅助功能'
+        if (mobileLabelEl) mobileLabelEl.textContent = '辅助'
+        if (iconEl) iconEl.className = 'fas fa-th-large text-sm'
+      }
+    }
+
+    // 切换任何标签时自动收起辅助功能下拉菜单
+    this.closeAuxDropdown()
 
     // 隐藏所有面板
     document.querySelectorAll('.tab-panel').forEach(panel => {
@@ -223,6 +249,31 @@ export class TabManager {
     if (targetPanel) {
       targetPanel.classList.remove('hidden')
     }
+  }
+
+  private closeAuxDropdown(): void {
+    const dropdown = document.getElementById('auxToolsDropdown')
+    const trigger = document.querySelector<HTMLElement>('[data-aux-trigger="true"]')
+    if (dropdown) dropdown.classList.add('hidden')
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false')
+      trigger.classList.remove('is-open')
+    }
+  }
+
+  private positionAuxDropdown(): void {
+    const dropdown = document.getElementById('auxToolsDropdown')
+    const trigger = document.querySelector<HTMLElement>('[data-aux-trigger="true"]')
+    const strip = trigger?.closest<HTMLElement>('.tab-strip')
+    if (!dropdown || !trigger || !strip) return
+
+    const stripRect = strip.getBoundingClientRect()
+    const triggerRect = trigger.getBoundingClientRect()
+    const menuWidth = dropdown.offsetWidth || 260
+    const rawLeft = triggerRect.left - stripRect.left
+    const maxLeft = Math.max(0, stripRect.width - menuWidth)
+    const clampedLeft = Math.min(Math.max(0, rawLeft), maxLeft)
+    dropdown.style.left = `${Math.round(clampedLeft)}px`
   }
 
   /**
@@ -295,11 +346,15 @@ export class TabManager {
     }
   }
 
+  private auxOutsideClickHandler: ((e: MouseEvent) => void) | null = null
+  private auxKeydownHandler: ((e: KeyboardEvent) => void) | null = null
+  private auxResizeHandler: (() => void) | null = null
+
   /**
-   * 绑定标签按钮点击事件
+   * 绑定标签按钮点击事件（含「辅助功能」下拉菜单）
    */
   bindTabButtons(): void {
-    document.querySelectorAll('.tab-btn').forEach(btn => {
+    document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const target = e.currentTarget as HTMLElement
         const tabName = target.dataset.tab
@@ -311,6 +366,58 @@ export class TabManager {
         }
       })
     })
+
+    const auxTrigger = document.querySelector<HTMLElement>('[data-aux-trigger="true"]')
+    const auxDropdown = document.getElementById('auxToolsDropdown')
+    if (auxTrigger && auxDropdown) {
+      auxTrigger.addEventListener('click', (e) => {
+        e.stopPropagation()
+        const willOpen = auxDropdown.classList.contains('hidden')
+        if (willOpen) {
+          auxDropdown.classList.remove('hidden')
+          auxTrigger.setAttribute('aria-expanded', 'true')
+          auxTrigger.classList.add('is-open')
+          this.positionAuxDropdown()
+        } else {
+          this.closeAuxDropdown()
+        }
+      })
+
+      auxDropdown.querySelectorAll<HTMLElement>('.aux-menu-item[data-tab]').forEach(item => {
+        item.addEventListener('click', (e) => {
+          e.stopPropagation()
+          const tabName = (e.currentTarget as HTMLElement).dataset.tab
+          if (tabName) {
+            this.switchTab(tabName, true)
+          }
+          this.closeAuxDropdown()
+        })
+      })
+
+      this.auxOutsideClickHandler = (e: MouseEvent) => {
+        const target = e.target as Node | null
+        if (!target) return
+        if (!auxTrigger.contains(target) && !auxDropdown.contains(target)) {
+          this.closeAuxDropdown()
+        }
+      }
+      this.auxKeydownHandler = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          this.closeAuxDropdown()
+        }
+      }
+      this.auxResizeHandler = () => {
+        if (!auxDropdown.classList.contains('hidden')) {
+          this.positionAuxDropdown()
+        }
+      }
+
+      document.addEventListener('click', this.auxOutsideClickHandler)
+      document.addEventListener('keydown', this.auxKeydownHandler)
+      window.addEventListener('resize', this.auxResizeHandler)
+      const scroller = auxTrigger.closest('.tab-strip-scroller')
+      scroller?.addEventListener('scroll', this.auxResizeHandler, { passive: true })
+    }
   }
 
   /**
@@ -318,6 +425,18 @@ export class TabManager {
    */
   destroy(): void {
     this.cancelPendingTransition()
+    if (this.auxOutsideClickHandler) {
+      document.removeEventListener('click', this.auxOutsideClickHandler)
+      this.auxOutsideClickHandler = null
+    }
+    if (this.auxKeydownHandler) {
+      document.removeEventListener('keydown', this.auxKeydownHandler)
+      this.auxKeydownHandler = null
+    }
+    if (this.auxResizeHandler) {
+      window.removeEventListener('resize', this.auxResizeHandler)
+      this.auxResizeHandler = null
+    }
     this.tabChangeCallbacks = []
     this.pages = {}
   }

@@ -1,5 +1,5 @@
 // src/main/index.ts - Electron 主进程 (TypeScript)
-import { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, net, clipboard, ClipboardItem, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme, net, clipboard, ClipboardItem, nativeImage, screen } from 'electron'
 import * as path from 'path'
 import * as fs from 'fs'
 import { randomBytes } from 'node:crypto'
@@ -92,6 +92,20 @@ import {
   initAssetStorageRegion,
   setAssetStorageRegion,
 } from './services/assetStorageRegion'
+import {
+  getDisplayPreferencesSnapshot,
+  initDisplayPreferences,
+  onDisplayPreferencesChange,
+  stepDisplayZoom,
+  updateDisplayPreferences,
+} from './services/displayPreferences'
+import {
+  computeInitialWindowBounds,
+  type DisplayPreferencesPatch,
+  type DisplayPreferencesSnapshot,
+  type ScreenWorkArea,
+  type ZoomStepDirection,
+} from '../shared/displayPreferences'
 import { initSeedanceRuntime, registerSeedanceRendererIpc } from './services/seedance/runtime'
 import { getCatimationBridgeEntryPath } from './mcp/bridge'
 import type { CatimationMcpLaunchInfo } from './agent/codexLaunch'
@@ -487,14 +501,54 @@ function setupNativeThemeListenerOnce(): void {
   })
 }
 
+function getWindowWorkArea(win?: BrowserWindow | null): ScreenWorkArea {
+  try {
+    if (win && !win.isDestroyed()) {
+      const display = screen.getDisplayMatching(win.getBounds())
+      return display.workAreaSize
+    }
+    return screen.getPrimaryDisplay().workAreaSize
+  } catch {
+    return { width: 1440, height: 900 }
+  }
+}
+
+function applyDisplaySnapshotToWindows(snapshot: DisplayPreferencesSnapshot): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed()) continue
+    try {
+      w.webContents.setZoomFactor(snapshot.effectiveZoomFactor)
+    } catch {
+      /* ignore */
+    }
+    try {
+      w.webContents.send('display:changed', snapshot)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+let displayListenerWired = false
+function wireDisplayPreferencesListenerOnce(): void {
+  if (displayListenerWired) return
+  displayListenerWired = true
+  onDisplayPreferencesChange((snapshot) => {
+    applyDisplaySnapshotToWindows(snapshot)
+  })
+}
+
 function createWindow(): void {
   console.log(`[Performance] Window created: ${Date.now() - startTime}ms`)
 
+  const primaryWorkArea = getWindowWorkArea(null)
+  const initialBounds = computeInitialWindowBounds(primaryWorkArea)
+
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 1000,
-    minHeight: 700,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    minWidth: initialBounds.minWidth,
+    minHeight: initialBounds.minHeight,
     title: 'CATIMATION-Cyberpunk Master',
     icon: path.join(__dirname, '../../build/icon.png'),
     show: false,
@@ -564,6 +618,7 @@ function createWindow(): void {
       control: input.control,
       meta: input.meta,
       shift: input.shift,
+      alt: input.alt,
     })
     if (!action || !mainWindow) return
     switch (action.type) {
@@ -578,6 +633,15 @@ function createWindow(): void {
         break
       case 'toggleFullScreen':
         mainWindow.setFullScreen(!mainWindow.isFullScreen())
+        break
+      case 'zoomIn':
+        void stepDisplayZoom('in', getWindowWorkArea(mainWindow))
+        break
+      case 'zoomOut':
+        void stepDisplayZoom('out', getWindowWorkArea(mainWindow))
+        break
+      case 'zoomReset':
+        void stepDisplayZoom('reset', getWindowWorkArea(mainWindow))
         break
     }
     event.preventDefault()
@@ -623,8 +687,26 @@ function createWindow(): void {
     mainWindow.webContents.openDevTools()
   }
 
+  mainWindow.webContents.on('dom-ready', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    const snap = getDisplayPreferencesSnapshot(getWindowWorkArea(mainWindow))
+    try {
+      mainWindow.webContents.setZoomFactor(snap.effectiveZoomFactor)
+    } catch {
+      /* ignore */
+    }
+  })
+
   mainWindow.webContents.on('did-finish-load', () => {
     console.log(`[Performance] Page loaded: ${Date.now() - startTime}ms`)
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    const snap = getDisplayPreferencesSnapshot(getWindowWorkArea(mainWindow))
+    try {
+      mainWindow.webContents.setZoomFactor(snap.effectiveZoomFactor)
+      mainWindow.webContents.send('display:changed', snap)
+    } catch {
+      /* ignore */
+    }
   })
 
   // ───────────────────────────────────────────────────────────────
@@ -1411,6 +1493,9 @@ app.whenReady().then(async () => {
   initCustomGateway(app.getPath('userData'))
   // 设置页「存储线路」(国内 COS / 国外 R2), 赶在商城与后台上传前读盘。
   initAssetStorageRegion(app.getPath('userData'))
+  // 界面比例 / 字号 / 横幅偏好，赶在 createWindow 前读盘以应用初始缩放。
+  initDisplayPreferences(app.getPath('userData'))
+  wireDisplayPreferencesListenerOnce()
 
   // Register agent IPC handlers BEFORE the window starts loading so the
   // renderer's mount-time calls (e.g. `agent:list-threads`) always hit a
@@ -2352,6 +2437,29 @@ ipcMain.handle('cos:get-asset-storage-region', async () => {
 
 ipcMain.handle('cos:set-asset-storage-region', async (_event, region: unknown) => {
   return setAssetStorageRegion(region)
+})
+
+ipcMain.handle('display:get-preferences', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  return getDisplayPreferencesSnapshot(getWindowWorkArea(win))
+})
+
+ipcMain.handle('display:set-preferences', async (event, patch: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  const safePatch =
+    patch && typeof patch === 'object' ? (patch as DisplayPreferencesPatch) : {}
+  const snap = await updateDisplayPreferences(safePatch, getWindowWorkArea(win))
+  applyDisplaySnapshotToWindows(snap)
+  return snap
+})
+
+ipcMain.handle('display:step-zoom', async (event, direction: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  const dir: ZoomStepDirection =
+    direction === 'in' || direction === 'out' || direction === 'reset' ? direction : 'reset'
+  const snap = await stepDisplayZoom(dir, getWindowWorkArea(win))
+  applyDisplaySnapshotToWindows(snap)
+  return snap
 })
 
 // Shell helpers (clipboard / save dialog) — used by the Codex Agent Lightbox.

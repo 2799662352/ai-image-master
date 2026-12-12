@@ -57,4 +57,23 @@ describe('resolveMainWindowShortcut', () => {
     expect(resolveMainWindowShortcut(keyDown({ key: 'Enter' }))).toBeNull()
     expect(resolveMainWindowShortcut(keyDown({ key: 'F10' }))).toBeNull()
   })
+
+  it('Ctrl/Cmd + = / + / - / 0 resolve to zoom actions', () => {
+    expect(resolveMainWindowShortcut(keyDown({ key: '=', control: true }))).toEqual({ type: 'zoomIn' })
+    expect(resolveMainWindowShortcut(keyDown({ key: '+', control: true, shift: true }))).toEqual({ type: 'zoomIn' })
+    expect(resolveMainWindowShortcut(keyDown({ key: 'Add', meta: true }))).toEqual({ type: 'zoomIn' })
+    expect(resolveMainWindowShortcut(keyDown({ key: '-', control: true }))).toEqual({ type: 'zoomOut' })
+    expect(resolveMainWindowShortcut(keyDown({ key: 'Subtract', meta: true }))).toEqual({ type: 'zoomOut' })
+    expect(resolveMainWindowShortcut(keyDown({ key: '0', control: true }))).toEqual({ type: 'zoomReset' })
+    expect(resolveMainWindowShortcut(keyDown({ key: '0', meta: true }))).toEqual({ type: 'zoomReset' })
+  })
+
+  it('ignores zoom keys without Ctrl/Cmd or with Alt (AltGr) / Shift+0', () => {
+    expect(resolveMainWindowShortcut(keyDown({ key: '=' }))).toBeNull()
+    expect(resolveMainWindowShortcut(keyDown({ key: '-' }))).toBeNull()
+    expect(resolveMainWindowShortcut(keyDown({ key: '0' }))).toBeNull()
+    expect(resolveMainWindowShortcut(keyDown({ key: '=', control: true, alt: true }))).toBeNull()
+    expect(resolveMainWindowShortcut(keyDown({ key: '0', control: true, shift: true }))).toBeNull()
+    expect(resolveMainWindowShortcut({ ...keyDown({ key: '=', control: true }), type: 'keyUp' })).toBeNull()
+  })
 })
