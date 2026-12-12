@@ -667,6 +667,15 @@ export function buildCodexLaunchArgs(options?: CodexLaunchOptions): string[] {
     // explicitly (never omitted) so a future default flip in either direction
     // can't change what users see.
     '-c', 'tools.update_plan.enabled=true',
+    // Codex 0.176.0 (openai/codex#65812) promoted `omit_skill_descriptions` to
+    // stable + default-on, stripping every skill's YAML `description` from the
+    // model-facing `<skills>` catalog (leaving only bare names and file paths).
+    // CATIMATION's 59+ domain skills (catimation-image, catimation-video,
+    // sd25-pe, nano-banana-3-pe, storyboard-*, director-*) rely on those
+    // bilingual trigger descriptions for progressive-disclosure routing. Pin
+    // `false` explicitly so descriptions stay visible on 0.176+ (verified live
+    // against real codex.exe 0.177.1).
+    '-c', 'features.omit_skill_descriptions=false',
   ]
 
   // Assistant personality (session tuning). 'default' means "let codex

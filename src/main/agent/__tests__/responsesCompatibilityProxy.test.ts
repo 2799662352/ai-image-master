@@ -102,6 +102,119 @@ describe('Responses namespace compatibility', () => {
     expect(request.tools[1]).toHaveProperty('type', 'namespace')
   })
 
+  it('flattens and restores Codex 0.176+ message_user and goals tool namespaces', () => {
+    const request = {
+      model: 'qwen4-max',
+      input: [
+        {
+          type: 'function_call',
+          call_id: 'call-goal-1',
+          namespace: 'goals',
+          name: 'create_goal',
+          arguments: '{"title":"Draft"}',
+        },
+      ],
+      tools: [
+        {
+          type: 'namespace',
+          name: 'message_user',
+          description: 'Ask the user clarifying questions.',
+          tools: [
+            {
+              type: 'function',
+              name: 'request_user_input',
+              description: 'Prompt the user.',
+              parameters: { type: 'object' },
+            },
+          ],
+        },
+        {
+          type: 'namespace',
+          name: 'goals',
+          description: 'Manage thread goals.',
+          tools: [
+            {
+              type: 'function',
+              name: 'create_goal',
+              description: 'Create a goal.',
+              parameters: { type: 'object' },
+            },
+            {
+              type: 'function',
+              name: 'get_goal',
+              description: 'Get the current goal.',
+              parameters: { type: 'object' },
+            },
+          ],
+        },
+      ],
+    }
+
+    const flattened = flattenNamespaceTools(request)
+    expect(flattened.body.tools).toEqual([
+      {
+        type: 'function',
+        name: 'message_user__request_user_input',
+        description: 'Prompt the user.',
+        parameters: { type: 'object' },
+      },
+      {
+        type: 'function',
+        name: 'goals__create_goal',
+        description: 'Create a goal.',
+        parameters: { type: 'object' },
+      },
+      {
+        type: 'function',
+        name: 'goals__get_goal',
+        description: 'Get the current goal.',
+        parameters: { type: 'object' },
+      },
+    ])
+    expect(flattened.body.input[0]).toEqual({
+      type: 'function_call',
+      call_id: 'call-goal-1',
+      name: 'goals__create_goal',
+      arguments: '{"title":"Draft"}',
+    })
+
+    const restored = restoreNamespaceToolCalls(
+      {
+        output: [
+          {
+            type: 'function_call',
+            call_id: 'call-ask-1',
+            name: 'message_user__request_user_input',
+            arguments: '{}',
+          },
+          {
+            type: 'function_call',
+            call_id: 'call-goal-2',
+            name: 'goals__get_goal',
+            arguments: '{}',
+          },
+        ],
+      },
+      flattened.bindings,
+    )
+    expect(restored.output).toEqual([
+      {
+        type: 'function_call',
+        call_id: 'call-ask-1',
+        namespace: 'message_user',
+        name: 'request_user_input',
+        arguments: '{}',
+      },
+      {
+        type: 'function_call',
+        call_id: 'call-goal-2',
+        namespace: 'goals',
+        name: 'get_goal',
+        arguments: '{}',
+      },
+    ])
+  })
+
   it('strips null-valued fields from replayed input items (xAI 422 regression)', () => {
     // Codex serializes replayed reasoning history as `"content": null` /
     // `"encrypted_content": null`. xAI's untagged ModelInput enum rejects
