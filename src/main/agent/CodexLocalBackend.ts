@@ -29,7 +29,7 @@ import { gatewayPlatformHeaders, getActivePoolToken } from '../services/auth/gat
 import { notePlatformSpend } from '../services/auth/platformSpend'
 import { customGatewayBaseUrl, isCustomGatewayActive } from '../services/customGateway'
 
-/** 进程共享的 R2 内容寻址内联图片无损转存器（跨代理重启复用 12 小时去重缓存）。 */
+/** 进程共享的 R2 内容寻址内联图片无损转存器（跨代理重启复用 7 天去重缓存）。 */
 const sharedR2InlineImageOffloader = createR2InlineImageOffloader()
 
 /**
