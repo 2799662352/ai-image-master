@@ -410,4 +410,316 @@ describe('useAgentChatStore model routing transactions', () => {
     await store.getState().send()
     expect(sendMessage).toHaveBeenCalledTimes(1)
   })
+
+  it('refreshes the catalog and retries once automatically when main rejects a stale catalogRevision', async () => {
+    const staleCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'catalog-stale-1',
+      source: 'fallback',
+      models: [
+        catalogEntry('qwen4-max', { family: 'qwen', channelId: 'rightcode-qwen' }),
+        catalogEntry('deepseek-v4.1-flash-abliterated-fast', {
+          family: 'uncensored',
+          channelId: 'rightcode-uncensored-miau',
+        }),
+      ],
+    }
+    const freshCatalog: AgentModelSettingsCatalog = {
+      ...staleCatalog,
+      revision: 'catalog-fresh-2',
+      source: 'mixed',
+    }
+
+    const callOrder: string[] = []
+    const applyModelSelection = vi.fn(async (
+      payload: AgentModelSelectionApplyPayload,
+    ): Promise<AgentModelSelectionApplyResult> => {
+      callOrder.push(`apply:${payload.catalogRevision}`)
+      if (payload.catalogRevision === 'catalog-stale-1') {
+        return {
+          ok: false,
+          error: '模型目录已更新，请重新选择。',
+          kind: 'configuration',
+          stage: 'catalog',
+          retryable: false,
+          recoveryRequired: false,
+          requestVersion: payload.requestVersion,
+          previous: selectionSnapshot({
+            channelId: 'rightcode-qwen',
+            modelId: 'qwen4-max',
+            catalogRevision: 'catalog-fresh-2',
+          }),
+          rollback: {
+            ok: true,
+            snapshot: selectionSnapshot({
+              channelId: 'rightcode-qwen',
+              modelId: 'qwen4-max',
+              catalogRevision: 'catalog-fresh-2',
+            }),
+          },
+        }
+      }
+      return {
+        ok: true,
+        data: {
+          ...selectionSnapshot({
+            channelId: 'rightcode-uncensored-miau',
+            modelId: payload.modelId,
+            contextWindow: payload.contextWindow,
+            catalogRevision: payload.catalogRevision,
+          }),
+          requestVersion: payload.requestVersion,
+        },
+      }
+    })
+    const getModelSettingsCatalog = vi.fn(async () => {
+      callOrder.push('catalog')
+      return {
+        ok: true as const,
+        data: freshCatalog,
+      }
+    })
+    const getModelContextConfig = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        modelContextWindow: 200_000,
+        modelAutoCompactTokenLimit: 180_000,
+        recoveryRequired: false,
+      },
+    }))
+
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        applyModelSelection,
+        getModelSettingsCatalog,
+        getModelContextConfig,
+      },
+    }
+    const store = await loadFreshStore()
+    store.setState({
+      selectedModelId: 'qwen4-max',
+      activeModelContextWindow: 200_000,
+      modelContextWindowByModel: {},
+      modelSettingsCatalog: staleCatalog,
+    } as never)
+
+    await expect(
+      store.getState().setSelectedModel('deepseek-v4.1-flash-abliterated-fast'),
+    ).resolves.toBe(true)
+
+    expect(callOrder.slice(0, 3)).toEqual([
+      'apply:catalog-stale-1',
+      'catalog',
+      'apply:catalog-fresh-2',
+    ])
+    expect(applyModelSelection).toHaveBeenCalledTimes(2)
+    expect(applyModelSelection.mock.calls[0]?.[0].catalogRevision).toBe('catalog-stale-1')
+    expect(applyModelSelection.mock.calls[1]?.[0].catalogRevision).toBe('catalog-fresh-2')
+    expect(store.getState().selectedModelId).toBe('deepseek-v4.1-flash-abliterated-fast')
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-fresh-2')
+    expect(store.getState().modelSelectionError).toBeUndefined()
+  })
+
+  it('stops without retrying when refreshed catalog marks the model unavailable', async () => {
+    const staleCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'catalog-stale-1',
+      source: 'mixed',
+      models: [
+        catalogEntry('qwen4-max', { family: 'qwen', channelId: 'rightcode-qwen' }),
+        catalogEntry('deepseek-v4.1-flash-abliterated-fast', {
+          family: 'uncensored',
+          channelId: 'rightcode-uncensored-miau',
+        }),
+      ],
+    }
+    const lockedCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'catalog-fresh-2',
+      source: 'mixed',
+      models: [
+        catalogEntry('qwen4-max', { family: 'qwen', channelId: 'rightcode-qwen' }),
+        catalogEntry('deepseek-v4.1-flash-abliterated-fast', {
+          family: 'uncensored',
+          channelId: 'rightcode-uncensored-miau',
+          availability: { status: 'needs-key', reason: '请先配置 Miau API Key' },
+        }),
+      ],
+    }
+
+    const applyModelSelection = vi.fn(async (
+      payload: AgentModelSelectionApplyPayload,
+    ): Promise<AgentModelSelectionApplyResult> => ({
+      ok: false,
+      error: '模型目录已更新，请重新选择。',
+      kind: 'configuration',
+      stage: 'catalog',
+      retryable: false,
+      recoveryRequired: false,
+      requestVersion: payload.requestVersion,
+      previous: selectionSnapshot({ modelId: 'qwen4-max', catalogRevision: 'catalog-fresh-2' }),
+      rollback: {
+        ok: true,
+        snapshot: selectionSnapshot({ modelId: 'qwen4-max', catalogRevision: 'catalog-fresh-2' }),
+      },
+    }))
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        applyModelSelection,
+        getModelSettingsCatalog: vi.fn(async () => ({ ok: true as const, data: lockedCatalog })),
+        getModelContextConfig: vi.fn(async () => ({
+          ok: true as const,
+          data: { modelContextWindow: 200_000, modelAutoCompactTokenLimit: 180_000, recoveryRequired: false },
+        })),
+      },
+    }
+    const store = await loadFreshStore()
+    store.setState({
+      selectedModelId: 'qwen4-max',
+      activeModelContextWindow: 200_000,
+      modelContextWindowByModel: {},
+      modelSettingsCatalog: staleCatalog,
+    } as never)
+
+    await expect(
+      store.getState().setSelectedModel('deepseek-v4.1-flash-abliterated-fast'),
+    ).resolves.toBe(false)
+
+    expect(applyModelSelection).toHaveBeenCalledTimes(1)
+    expect(store.getState().selectedModelId).toBe('qwen4-max')
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-fresh-2')
+    expect(store.getState().modelSelectionError?.message).toBe('请先配置 Miau API Key')
+  })
+
+  it('caps stale-catalog automatic retries at 1 and surfaces the error if retry also fails', async () => {
+    const staleCatalog = routingCatalog()
+    const freshCatalog: AgentModelSettingsCatalog = {
+      ...staleCatalog,
+      revision: 'catalog-2',
+    }
+    const applyModelSelection = vi.fn(async (
+      payload: AgentModelSelectionApplyPayload,
+    ): Promise<AgentModelSelectionApplyResult> => ({
+      ok: false,
+      error: '模型目录在运行时切换期间发生变化。',
+      kind: 'configuration',
+      stage: 'catalog',
+      retryable: false,
+      recoveryRequired: false,
+      requestVersion: payload.requestVersion,
+      previous: selectionSnapshot({ catalogRevision: 'catalog-3' }),
+      rollback: { ok: true, snapshot: selectionSnapshot({ catalogRevision: 'catalog-3' }) },
+    }))
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        applyModelSelection,
+        getModelSettingsCatalog: vi.fn(async () => ({ ok: true as const, data: freshCatalog })),
+        getModelContextConfig: vi.fn(async () => ({
+          ok: true as const,
+          data: { modelContextWindow: 272_000, modelAutoCompactTokenLimit: 244_800, recoveryRequired: false },
+        })),
+      },
+    }
+    const store = await loadFreshStore()
+    store.setState({
+      selectedModelId: 'gpt-5.5',
+      activeModelContextWindow: 272_000,
+      modelContextWindowByModel: {},
+      modelSettingsCatalog: staleCatalog,
+    } as never)
+
+    await expect(store.getState().setSelectedModel('grok-4.5')).resolves.toBe(false)
+    expect(applyModelSelection).toHaveBeenCalledTimes(2)
+    expect(store.getState().modelSelectionError?.message).toBe('模型目录在运行时切换期间发生变化。')
+  })
+
+  it('supports silent background catalog refresh and forced fresh reads past older inflight loads', async () => {
+    const firstCatalogGate = deferred<{ ok: true; data: AgentModelSettingsCatalog }>()
+    const firstSnapGate = deferred<{ ok: true; data: { modelContextWindow: number; modelAutoCompactTokenLimit: number; recoveryRequired: boolean } }>()
+    const catalog1 = routingCatalog()
+    const catalog2: AgentModelSettingsCatalog = { ...catalog1, revision: 'catalog-2' }
+
+    const getModelSettingsCatalog = vi.fn()
+      .mockReturnValueOnce(firstCatalogGate.promise)
+      .mockResolvedValueOnce({ ok: true as const, data: catalog2 })
+    const getModelContextConfig = vi.fn()
+      .mockReturnValueOnce(firstSnapGate.promise)
+      .mockResolvedValueOnce({
+        ok: true as const,
+        data: { modelContextWindow: 272_000, modelAutoCompactTokenLimit: 244_800, recoveryRequired: false },
+      })
+
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        getModelSettingsCatalog,
+        getModelContextConfig,
+      },
+    }
+    const store = await loadFreshStore()
+    store.setState({ modelSettingsCatalog: catalog1 } as never)
+
+    const silentLoad = store.getState().loadModelSettingsCatalog(undefined, { silent: true })
+    // Silent refresh with existing catalog must NOT flash modelSettingsLoading=true
+    expect(store.getState().modelSettingsLoading).toBe(false)
+
+    // Forced refresh waits for the older in-flight load and then issues a fresh IPC read
+    const forcedLoad = store.getState().loadModelSettingsCatalog(undefined, { silent: true, force: true })
+    expect(getModelSettingsCatalog).toHaveBeenCalledTimes(1)
+
+    firstCatalogGate.resolve({ ok: true, data: catalog1 })
+    firstSnapGate.resolve({
+      ok: true,
+      data: { modelContextWindow: 272_000, modelAutoCompactTokenLimit: 244_800, recoveryRequired: false },
+    })
+
+    await Promise.all([silentLoad, forcedLoad])
+    expect(getModelSettingsCatalog).toHaveBeenCalledTimes(2)
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-2')
+  })
+
+  it('applies main-pushed model_catalog_updated events immediately and blocks older in-flight RPCs from clobbering them', async () => {
+    const rpcCatalogGate = deferred<{ ok: true; data: AgentModelSettingsCatalog }>()
+    const rpcSnapGate = deferred<{ ok: true; data: { modelContextWindow: number; modelAutoCompactTokenLimit: number; recoveryRequired: boolean } }>()
+    const oldRpcCatalog: AgentModelSettingsCatalog = {
+      ...routingCatalog(),
+      revision: 'catalog-old-rpc',
+    }
+    const pushedCatalog: AgentModelSettingsCatalog = {
+      ...routingCatalog(),
+      revision: 'catalog-pushed-newer',
+      source: 'mixed',
+    }
+
+    const getModelSettingsCatalog = vi.fn(() => rpcCatalogGate.promise)
+    const getModelContextConfig = vi.fn(() => rpcSnapGate.promise)
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      agent: {
+        getModelSettingsCatalog,
+        getModelContextConfig,
+      },
+    }
+
+    const store = await loadFreshStore()
+    // 1. 先发起一个较慢的目录拉取 RPC
+    const slowLoad = store.getState().loadModelSettingsCatalog()
+    expect(getModelSettingsCatalog).toHaveBeenCalledTimes(1)
+
+    // 2. 在 RPC 返回前，主进程通过 agent:event 推送更新后的目录
+    store.getState().applyEvent({
+      type: 'model_catalog_updated',
+      catalog: pushedCatalog,
+    })
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-pushed-newer')
+
+    // 3. 较早发出的 RPC 随后返回旧 revision，不得覆写已推送的新目录
+    rpcCatalogGate.resolve({ ok: true, data: oldRpcCatalog })
+    rpcSnapGate.resolve({
+      ok: true,
+      data: { modelContextWindow: 272_000, modelAutoCompactTokenLimit: 244_800, recoveryRequired: false },
+    })
+    await slowLoad
+
+    expect(store.getState().modelSettingsCatalog?.revision).toBe('catalog-pushed-newer')
+    expect(store.getState().modelSettingsCatalog?.source).toBe('mixed')
+  })
 })

@@ -32,6 +32,7 @@ import { findModel } from './models'
 import { formatContextWindow } from './ModelSettingsPanel'
 import { useAgentChatStore } from './store'
 import { useFloatingPopoverPlacement } from './usePopoverPlacement'
+import { getAgentApi } from '../../utils/agentBridge'
 
 // UNCENSORED 排在最顶部（千问上方），仅在「Codex 设置」打开 Uncensored 开关时显示；
 // 组内按实测开放程度从高到低排列（见 CANONICAL_MODEL_SETTINGS_ROWS）。
@@ -287,6 +288,9 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
   const setModelContextWindow = useAgentChatStore(
     (state) => state.setModelContextWindow,
   )
+  const loadModelSettingsCatalog = useAgentChatStore(
+    (state) => state.loadModelSettingsCatalog,
+  )
   const retryModelSelection = useAgentChatStore(
     (state) => state.retryModelSelection,
   )
@@ -313,6 +317,7 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
   const effortRefs = useRef<Array<HTMLButtonElement | null>>([])
   const focusFrameRef = useRef<number | null>(null)
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const selectionPendingRef = useRef(false)
 
   const floatingPlacement = useFloatingPopoverPlacement(
     triggerRef,
@@ -537,6 +542,13 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
   }, [isOpen])
 
   useEffect(() => {
+    if (!isOpen) return
+    if (!getAgentApi()?.getModelSettingsCatalog) return
+    const hasCatalog = useAgentChatStore.getState().modelSettingsCatalog !== undefined
+    void loadModelSettingsCatalog(undefined, { silent: hasCatalog })
+  }, [isOpen, loadModelSettingsCatalog])
+
+  useEffect(() => {
     if (controlsDisabled && isOpen && !modelSelectionPending) closePicker(false)
   }, [controlsDisabled, isOpen, modelSelectionPending])
 
@@ -544,12 +556,14 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
     if (settingsInteractionsDisabled || id === selectedModelId) return
     const target = availableModels.find((model) => model.id === id)
     if (target && target.availability.status !== 'available') return
+    selectionPendingRef.current = true
     setModelSelectionPending(true)
     let selectionApplied = false
     try {
       selectionApplied = (await setSelectedModel(id)) === true
         || useAgentChatStore.getState().selectedModelId === id
     } finally {
+      selectionPendingRef.current = false
       setModelSelectionPending(false)
     }
     if (selectionApplied) closePicker(true, true)
@@ -568,6 +582,20 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
   function handleRootBlur(event: ReactFocusEvent<HTMLDivElement>): void {
     const nextTarget = event.relatedTarget
     if (nextTarget instanceof Node && isNodeInsidePicker(nextTarget)) return
+    // Clicking an option disables the focused button while switching models/context
+    // or refreshing the catalog; Chromium emits blur with `relatedTarget === null`.
+    // Keep the popover open so pending progress and any error banner stay visible.
+    if (
+      nextTarget === null
+      && (
+        selectionPendingRef.current
+        || modelSelectionPending
+        || modelContextPending !== undefined
+        || modelSettingsLoading
+      )
+    ) {
+      return
+    }
     closePicker(false)
   }
 

@@ -145,8 +145,10 @@ export function AgentChatPanel() {
     void loadModelSettingsCatalog()
   }, [isOpen, bootstrap, loadModelSettingsCatalog])
 
+  const hasLoadedCodexStatusRef = useRef(false)
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen && hasLoadedCodexStatusRef.current) return
+    hasLoadedCodexStatusRef.current = true
     const agent = getAgentApi()
     void agent?.getSessionStatus?.().then(setCodexStatus).catch(() => undefined)
   }, [isOpen])
@@ -169,8 +171,9 @@ export function AgentChatPanel() {
 
   const setUncensoredModelsEnabled = useAgentChatStore((s) => s.setUncensoredModelsEnabled)
   useEffect(() => {
-    setUncensoredModelsEnabled(Boolean(codexStatus?.uncensoredModelsEnabled))
-  }, [codexStatus?.uncensoredModelsEnabled, setUncensoredModelsEnabled])
+    if (!codexStatus) return
+    setUncensoredModelsEnabled(Boolean(codexStatus.uncensoredModelsEnabled))
+  }, [codexStatus, setUncensoredModelsEnabled])
 
   // Light-dismiss for the settings popover: clicking anywhere outside the
   // popover (and outside its toggle button, which handles its own toggling)

@@ -45,9 +45,26 @@ export interface ModelRoutingSliceState {
   modelSelectionRequestSequence: number
 }
 
+/** Options for {@link ModelRoutingSliceActions.loadModelSettingsCatalog}. */
+export interface LoadModelSettingsCatalogOptions {
+  /** Keep existing catalog interactive without flashing loading/disabled state. */
+  silent?: boolean
+  /** Wait past any older in-flight load and issue a fresh IPC read from main. */
+  force?: boolean
+}
+
 /** Actions owned by the model routing slice. */
 export interface ModelRoutingSliceActions {
-  loadModelSettingsCatalog: (gatewayId?: string) => Promise<void>
+  loadModelSettingsCatalog: (
+    gatewayId?: string,
+    options?: LoadModelSettingsCatalogOptions,
+  ) => Promise<void>
+  /**
+   * Apply an authoritative `model_catalog_updated` push from the main process.
+   * Advances `catalogPushVersion` so any older in-flight catalog RPC cannot
+   * clobber a newer pushed revision.
+   */
+  applyPushedModelSettingsCatalog: (catalog: AgentModelSettingsCatalog) => void
   /**
    * Ask the main process to atomically apply a Gateway/model/context
    * selection. State commits ONLY after main confirms; on failure the old
@@ -168,6 +185,13 @@ export function updateModelSettingsPersistenceWarning(
 let modelSettingsLoadInflight:
   | { generation: number; promise: Promise<void> }
   | undefined
+
+/**
+ * Monotonic version bumped on every main-pushed `model_catalog_updated` event.
+ * Prevents an older in-flight `getModelSettingsCatalog` RPC from overwriting
+ * a newer catalog pushed over `agent:event`.
+ */
+let catalogPushVersion = 0
 
 interface ModelContextIntent {
   get: ModelRoutingGet
@@ -454,20 +478,36 @@ function createCatalogLoader(
   set: ModelRoutingSet,
   get: ModelRoutingGet,
 ): ModelRoutingSliceActions['loadModelSettingsCatalog'] {
-  return (gatewayId) => {
+  return (gatewayId, options) => {
     const loadOwner = get()
     const generation = loadOwner.modelSettingsLoadGeneration
     const contextRequestSequence = loadOwner.modelContextRequestSequence
     const contextPendingAtLoad = loadOwner.modelContextPending?.requestVersion
-    if (modelSettingsLoadInflight?.generation === generation) {
-      return modelSettingsLoadInflight.promise
+    const existingInflight =
+      modelSettingsLoadInflight?.generation === generation
+        ? modelSettingsLoadInflight.promise
+        : undefined
+    if (existingInflight && !options?.force) {
+      return existingInflight
     }
 
+    const silent = options?.silent === true && loadOwner.modelSettingsCatalog !== undefined
+
     const promise = (async () => {
-      set((state) =>
-        state.modelSettingsLoadGeneration === generation
-          ? { modelSettingsLoading: true }
-          : {})
+      if (existingInflight) {
+        try {
+          await existingInflight
+        } catch {
+          // Proceed to a fresh authoritative read after an older failed load.
+        }
+        if (get().modelSettingsLoadGeneration !== generation) return
+      }
+      if (!silent) {
+        set((state) =>
+          state.modelSettingsLoadGeneration === generation
+            ? { modelSettingsLoading: true }
+            : {})
+      }
       const agent = getAgentApi()
       const invoke = <T>(operation: (() => Promise<T>) | undefined, label: string): Promise<T> => {
         if (!operation) return Promise.reject(new Error(`${label} API unavailable`))
@@ -487,6 +527,7 @@ function createCatalogLoader(
           return { ok: false, error: errorMessage(error) }
         }
       }
+      const pushVersionAtStart = catalogPushVersion
       const [catalogResult, snapshotResult] = await Promise.all([
         safeInvoke(agent?.getModelSettingsCatalog, 'Model settings catalog'),
         safeInvoke(agent?.getModelContextConfig, 'Model context snapshot'),
@@ -517,7 +558,7 @@ function createCatalogLoader(
             errors.push(
               `模型目录 Gateway 不匹配：期望 ${gatewayId}，收到 ${catalogResult.value.data.gatewayId}`,
             )
-          } else {
+          } else if (catalogPushVersion === pushVersionAtStart) {
             modelSettingsCatalog = catalogResult.value.data
           }
         }
@@ -657,26 +698,33 @@ export function createModelRoutingSlice(
 
       const ownerGeneration = before.modelSettingsLoadGeneration
       const requestVersion = before.modelSelectionRequestSequence + 1
-      const supportsWindow = (value: number | undefined): value is number =>
-        value !== undefined
-        && row.capabilities.contextOptions.some(
-          (option) => option.value === value,
-        )
-      // Preserve the active Context when the target model supports it,
-      // else fall back to the validated per-model memory, else the default.
-      const contextWindow = supportsWindow(before.activeModelContextWindow)
-        ? before.activeModelContextWindow
-        : supportsWindow(before.modelContextWindowByModel[modelId])
-          ? before.modelContextWindowByModel[modelId]
-          : row.capabilities.defaultContextWindow
-      const payload: AgentModelSelectionApplyPayload = {
-        gatewayId: catalog.gatewayId,
-        modelId,
-        contextWindow,
-        catalogRevision: catalog.revision,
-        ...(before.threadId ? { threadId: before.threadId } : {}),
-        requestVersion,
+      const buildPayload = (
+        state: ModelRoutingOwner,
+        targetCatalog: AgentModelSettingsCatalog,
+        targetRow: AgentModelSettingsCatalog['models'][number],
+      ): AgentModelSelectionApplyPayload => {
+        const supportsWindow = (value: number | undefined): value is number =>
+          value !== undefined
+          && targetRow.capabilities.contextOptions.some(
+            (option) => option.value === value,
+          )
+        // Preserve the active Context when the target model supports it,
+        // else fall back to the validated per-model memory, else the default.
+        const contextWindow = supportsWindow(state.activeModelContextWindow)
+          ? state.activeModelContextWindow
+          : supportsWindow(state.modelContextWindowByModel[modelId])
+            ? state.modelContextWindowByModel[modelId]
+            : targetRow.capabilities.defaultContextWindow
+        return {
+          gatewayId: targetCatalog.gatewayId,
+          modelId,
+          contextWindow,
+          catalogRevision: targetCatalog.revision,
+          ...(before.threadId ? { threadId: before.threadId } : {}),
+          requestVersion,
+        }
       }
+      let payload = buildPayload(before, catalog, row)
       set({
         modelSelectionPending: payload,
         modelSelectionFailedIntent: undefined,
@@ -732,6 +780,60 @@ export function createModelRoutingSlice(
             ? { modelSelectionPending: undefined }
             : {})
         return false
+      }
+      // When main's catalog revision drifted (e.g. fallback → live codex,
+      // provider/key sync, or recovery), pull the authoritative catalog right
+      // away and retry ONCE if the target model is still available under the
+      // new revision. Otherwise the user would stay locked on a stale revision
+      // until closing and reopening the panel.
+      if (!result.ok && result.stage === 'catalog') {
+        const staleRevision = payload.catalogRevision
+        await get().loadModelSettingsCatalog(undefined, {
+          silent: true,
+          force: true,
+        })
+        if (get().modelSelectionRequestSequence !== requestVersion) return false
+        if (get().modelSettingsLoadGeneration !== ownerGeneration) {
+          set((state) =>
+            state.modelSelectionPending?.requestVersion === requestVersion
+              ? { modelSelectionPending: undefined }
+              : {})
+          return false
+        }
+        const refreshedState = get()
+        const refreshedCatalog = refreshedState.modelSettingsCatalog
+        const refreshedRow = refreshedCatalog?.models.find(
+          (candidate) => candidate.id === modelId,
+        )
+        if (
+          !result.recoveryRequired
+          && refreshedCatalog
+          && refreshedCatalog.revision !== staleRevision
+          && refreshedRow?.availability?.status === 'available'
+        ) {
+          payload = buildPayload(refreshedState, refreshedCatalog, refreshedRow)
+          set({ modelSelectionPending: payload })
+          try {
+            result = await apply(payload)
+          } catch (error) {
+            return fail(errorMessage(error), 'transient', true)
+          }
+          if (get().modelSelectionRequestSequence !== requestVersion) return false
+          if (get().modelSettingsLoadGeneration !== ownerGeneration) {
+            set((state) =>
+              state.modelSelectionPending?.requestVersion === requestVersion
+                ? { modelSelectionPending: undefined }
+                : {})
+            return false
+          }
+        } else if (refreshedRow && refreshedRow.availability.status !== 'available') {
+          return fail(
+            refreshedRow.availability.reason,
+            'configuration',
+            false,
+            result.recoveryRequired,
+          )
+        }
       }
       if (!result.ok) {
         return fail(
@@ -800,6 +902,18 @@ export function createModelRoutingSlice(
     },
 
     loadModelSettingsCatalog: createCatalogLoader(set, get),
+    applyPushedModelSettingsCatalog: (catalog) => {
+      catalogPushVersion += 1
+      set((state) => {
+        if (
+          state.modelSettingsCatalog?.gatewayId === catalog.gatewayId
+          && state.modelSettingsCatalog?.revision === catalog.revision
+        ) {
+          return {}
+        }
+        return { modelSettingsCatalog: catalog }
+      })
+    },
     setModelContextWindow: createContextApplier(set, get),
   }
 }

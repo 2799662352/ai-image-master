@@ -1445,7 +1445,11 @@ export class CodexProtocolClient {
       this.options.onMcpNotification?.(event)
       return
     }
-    if (event.type === 'skills_changed' || event.type === 'notice') {
+    if (
+      event.type === 'skills_changed'
+      || event.type === 'notice'
+      || event.type === 'model_catalog_updated'
+    ) {
       // Not turn-scoped (no threadId); the router never produces these today.
       // Drop rather than wedge them into a per-turn queue they don't belong to.
       return

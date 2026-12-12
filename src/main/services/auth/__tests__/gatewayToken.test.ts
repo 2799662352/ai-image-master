@@ -740,4 +740,35 @@ describe('计费池随 token 一起落盘', () => {
     expect(mod.getActivePoolToken()).toBeNull()
     expect(fsMock.rm).toHaveBeenCalled()
   })
+
+  it('onActivePoolTokenChanged 只在当前池凭据有↔无翻转时触发，且退订后不再收到通知', async () => {
+    vi.resetModules()
+    const mod = await import('../gatewayToken')
+    const listener = vi.fn()
+    const unsubscribe = mod.onActivePoolTokenChanged(listener)
+
+    // 还没拉到 token 就置池：凭据仍为无（false -> false），不触发
+    mod.setActivePool(POOL)
+    expect(listener).not.toHaveBeenCalled()
+
+    // 拉到当前池 token：false -> true，触发 1 次
+    fetchMock.mockResolvedValueOnce(ok('sk-live'))
+    await mod.getGatewayToken(POOL)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // 幂等再置同一个池：仍是 true -> true，不重复触发
+    mod.setActivePool(POOL)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // 登出清盘：true -> false，再触发 1 次
+    await mod.clearGatewayTokens()
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    // 退订后再登录：不再触发
+    unsubscribe()
+    mod.setActivePool(POOL)
+    fetchMock.mockResolvedValueOnce(ok('sk-live-2'))
+    await mod.getGatewayToken(POOL)
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
 })

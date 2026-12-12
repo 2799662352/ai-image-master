@@ -3746,6 +3746,10 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       void get().loadAvailableSkills()
       return
     }
+    if (event.type === 'model_catalog_updated') {
+      get().applyPushedModelSettingsCatalog(event.catalog)
+      return
+    }
     if (event.type === 'notice') {
       // `steerFallback` means the main process converted a lost turn/steer
       // race into a FRESH turn on this thread (AgentManager.steer). Our

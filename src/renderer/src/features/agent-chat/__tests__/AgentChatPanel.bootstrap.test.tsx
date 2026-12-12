@@ -341,4 +341,75 @@ describe('AgentChatPanel + sidebar integration', () => {
     })
     expect(screen.queryByText(/request_permission/i)).toBeNull()
   })
+
+  it('挂载时尚未拉回 getSessionStatus 不会把已开启的 uncensoredModelsEnabled 覆盖为 false，且关闭态挂载也会预热该开关', async () => {
+    let resolveStatus!: (status: Record<string, unknown>) => void
+    fakeAgent.getSessionStatus.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+
+    useAgentChatStore.setState({ isOpen: false, uncensoredModelsEnabled: true })
+    render(<AgentChatPanel />)
+
+    // 异步状态返回前，不可把原本为 true 的开关重置为 false
+    expect(useAgentChatStore.getState().uncensoredModelsEnabled).toBe(true)
+
+    await act(async () => {
+      resolveStatus({
+        sandboxMode: 'workspace-write',
+        approvalPolicy: 'on-request',
+        networkAccess: true,
+        webSearch: 'live',
+        writableRoots: [],
+        memoriesEnabled: true,
+        uncensoredModelsEnabled: true,
+        configDirty: false,
+        running: false,
+      })
+      await Promise.resolve()
+    })
+    expect(useAgentChatStore.getState().uncensoredModelsEnabled).toBe(true)
+  })
+
+  it('收到主进程经 agent:event 推送的 model_catalog_updated 后（即使面板收起）直接更新目录，不额外回拉 IPC', () => {
+    let onEventHandler: ((event: unknown) => void) | undefined
+    fakeAgent.onEvent.mockImplementationOnce(((handler: (event: unknown) => void) => {
+      onEventHandler = handler
+      return () => {
+        onEventHandler = undefined
+      }
+    }) as typeof fakeAgent.onEvent)
+
+    const initialCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'rev-1',
+      source: 'fallback',
+      models: [],
+    }
+    const pushedCatalog: AgentModelSettingsCatalog = {
+      gatewayId: 'rightcode',
+      revision: 'rev-2-pushed',
+      source: 'mixed',
+      models: [],
+    }
+
+    useAgentChatStore.setState({
+      isOpen: false,
+      modelSettingsCatalog: initialCatalog,
+    })
+    render(<AgentChatPanel />)
+    fakeAgent.getModelSettingsCatalog.mockClear()
+
+    act(() => {
+      onEventHandler?.({
+        type: 'model_catalog_updated',
+        catalog: pushedCatalog,
+      })
+    })
+
+    expect(useAgentChatStore.getState().modelSettingsCatalog).toEqual(pushedCatalog)
+    expect(fakeAgent.getModelSettingsCatalog).not.toHaveBeenCalled()
+  })
 })

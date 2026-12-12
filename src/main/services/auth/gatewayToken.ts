@@ -43,6 +43,33 @@ let activePool: Pool | null = null
  * 盘上又躺回一枚永不过期、无法单独吊销的 token。
  */
 let generation = 0
+type PoolTokenChangeListener = () => void
+const poolTokenChangeListeners = new Set<PoolTokenChangeListener>()
+let lastNotifiedPoolTokenPresent = false
+
+function notifyActivePoolTokenChanged(): void {
+  const present = Boolean(getActivePoolToken())
+  if (present === lastNotifiedPoolTokenPresent) return
+  lastNotifiedPoolTokenPresent = present
+  for (const listener of [...poolTokenChangeListeners]) {
+    try {
+      listener()
+    } catch {
+      // Best-effort: pool token updates must never fail due to a subscriber.
+    }
+  }
+}
+
+/**
+ * 订阅主进程当前计费池凭据的「有 ↔ 无」切换（登录 arm 池、切池、启动读盘、登出清盘）。
+ * 只在 `Boolean(getActivePoolToken())` 真正翻转时触发，避免幂等刷新噪声。
+ */
+export function onActivePoolTokenChanged(listener: PoolTokenChangeListener): () => void {
+  poolTokenChangeListeners.add(listener)
+  return () => {
+    poolTokenChangeListeners.delete(listener)
+  }
+}
 
 /**
  * 置当前计费池,并把它一起落盘。
@@ -58,6 +85,7 @@ let generation = 0
  */
 export function setActivePool(pool: Pool | null): void {
   activePool = pool
+  notifyActivePoolTokenChanged()
   void persist(generation).catch(() => {})
 }
 
@@ -167,6 +195,7 @@ export async function getGatewayToken(pool: Pool): Promise<string> {
       // 文件原样填回去。
       if (gen !== generation) return token
       cache.set(key, token)
+      notifyActivePoolTokenChanged()
       // `gen` 要继续往下传:这道守卫只管到 `cache.set`,`persist()` 内部还隔着两个
       // await(可用性探测 + 加密),那两段里登出的话密文照样会被写回盘。
       await persist(gen).catch(() => {})
@@ -366,6 +395,7 @@ export async function loadPersisted(): Promise<void> {
     // 只在这一版的池确实解析出来时才置:v1 老文件没有池,保持 null(与升级前
     // 逐字节相同的行为),下一次 `setActivePool` 会把它补上并升级成 v2。
     if (pool) activePool = pool
+    notifyActivePoolTokenChanged()
   } catch {
     // 文件不存在 / 换了机器解不开 / 格式变了。都不是错误,重取即可。
   }
@@ -418,5 +448,6 @@ export async function clearGatewayTokens(): Promise<void> {
   activePool = null
   // 必须在 rm 之前:在途请求要靠它判断自己该不该继续写状态。
   generation += 1
+  notifyActivePoolTokenChanged()
   await fs.rm(storePath(), { force: true }).catch(() => {})
 }
