@@ -56,6 +56,9 @@ describe('buildCodexLaunchArgs', () => {
       '-c', 'features.memories=true',
       // Codex 0.152.0 made update_plan opt-in; PlanCard depends on it.
       '-c', 'tools.update_plan.enabled=true',
+      // Codex 0.176.0 (openai/codex#65812) omits skill descriptions by default;
+      // keep CATIMATION's progressive-disclosure skill triggers visible.
+      '-c', 'features.omit_skill_descriptions=false',
       '-c', 'mcp_servers.cinematography_kb.env.DASHVECTOR_ENDPOINT="vrs-cn-1zz4v38oq0001l.dashvector.cn-beijing.aliyuncs.com"',
     ])
   })
@@ -86,11 +89,25 @@ describe('buildCodexLaunchArgs', () => {
       '-c', 'project_doc_fallback_filenames=["CLAUDE.md", "GEMINI.md"]',
       '-c', 'features.memories=true',
       '-c', 'tools.update_plan.enabled=true',
+      '-c', 'features.omit_skill_descriptions=false',
       '-c', 'mcp_servers.cinematography_kb.env.DASHVECTOR_ENDPOINT="vrs-cn-1zz4v38oq0001l.dashvector.cn-beijing.aliyuncs.com"',
     ])
     const listenIdx = args.indexOf('--listen')
     const firstConfigIdx = args.indexOf('-c')
     expect(firstConfigIdx).toBeGreaterThan(listenIdx)
+  })
+
+  it('keeps skill descriptions in the model-facing catalog (Codex 0.176.0+ omit_skill_descriptions default flip)', () => {
+    // Codex 0.176.0 (openai/codex#65812) promoted `omit_skill_descriptions` to
+    // stable with default=true, stripping YAML `description` lines from `<skills>`.
+    // CATIMATION skills rely on those trigger descriptions for routing.
+    const args = buildCodexLaunchArgs()
+    expect(args).toContain('features.omit_skill_descriptions=false')
+    const withProvider = buildCodexLaunchArgs({
+      provider: { id: 'qwen', name: 'Qwen', baseUrl: 'https://miauapi.13797248455.xyz/v1', envKey: 'OPENAI_API_KEY' },
+      catimationMcp: { port: 7842, token: 'deadbeef' },
+    })
+    expect(withProvider).toContain('features.omit_skill_descriptions=false')
   })
 
   it('does not include the legacy `serve` subcommand', () => {
