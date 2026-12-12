@@ -6,9 +6,11 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   R2UploadError,
+  buildContentAddressedR2Key,
   isR2AssetsUrl,
   isR2MigratedBucket,
   uploadBufferToR2Assets,
+  uploadContentAddressedBufferToR2Assets,
   uploadFileToR2Assets,
 } from '../assetsUploadClient'
 import {
@@ -284,5 +286,78 @@ describe('r2/assetsUploadClient', () => {
     expect(err403).toBeInstanceOf(R2UploadError)
     expect(isRetryableCosError(err403)).toBe(false)
     expect(describeCosError(err403)).toContain('HTTP 403')
+  })
+
+  it('content-addressed upload skips PUT on HEAD 200 and sends If-None-Match: * on HEAD 404 (handling 412 race)', async () => {
+    const body = Buffer.from('lossless-png-payload-12345')
+    const key = buildContentAddressedR2Key(
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      'image/png',
+    )
+    expect(key).toBe('image-history/chat-media/sha256/0123456789abcdef0123456789abcdef.png')
+    expect(() => buildContentAddressedR2Key('not-a-hex-digest', 'image/png')).toThrow(R2UploadError)
+
+    // Case 1: HEAD 200 -> zero PUT
+    const headHitFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe('HEAD')
+      const urlKey = String(input).split('/upload/')[1]
+      return new Response(null, {
+        status: 200,
+        headers: { 'X-Public-Url': `https://assets.catimation.com/${urlKey}` },
+      })
+    })
+    const r1 = await uploadContentAddressedBufferToR2Assets(
+      { body, contentType: 'image/png' },
+      { fetchImpl: headHitFetch as unknown as typeof fetch },
+    )
+    expect(r1.deduplicated).toBe(true)
+    expect(r1.url).toBe(`https://assets.catimation.com/${r1.key}`)
+    expect(headHitFetch).toHaveBeenCalledTimes(1)
+
+    // Case 2: HEAD 404 -> PUT with If-None-Match: * -> 200
+    const calls2: Array<{ method: string; ifNoneMatch: string | null; bytes: number }> = []
+    const createFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers)
+      const bytes = init?.body instanceof Uint8Array ? init.body.byteLength : 0
+      calls2.push({ method: init?.method || 'GET', ifNoneMatch: headers.get('If-None-Match'), bytes })
+      if (init?.method === 'HEAD') return new Response(null, { status: 404 })
+      const urlKey = String(input).split('/upload/')[1]
+      return jsonResponse({ ok: true, key: urlKey, url: `https://assets.catimation.com/${urlKey}` }, 200)
+    })
+    const r2 = await uploadContentAddressedBufferToR2Assets(
+      { body, contentType: 'image/png' },
+      { fetchImpl: createFetch as unknown as typeof fetch },
+    )
+    expect(r2.deduplicated).toBe(false)
+    expect(calls2).toEqual([
+      { method: 'HEAD', ifNoneMatch: null, bytes: 0 },
+      { method: 'PUT', ifNoneMatch: '*', bytes: body.byteLength },
+    ])
+
+    // Case 3: HEAD 404 -> PUT race returns 412 -> treated as deduplicated success
+    const raceFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'HEAD') return new Response(null, { status: 404 })
+      const urlKey = String(input).split('/upload/')[1]
+      return jsonResponse({ ok: false, exists: true, key: urlKey, url: `https://assets.catimation.com/${urlKey}` }, 412)
+    })
+    const r3 = await uploadContentAddressedBufferToR2Assets(
+      { body, contentType: 'image/png' },
+      { fetchImpl: raceFetch as unknown as typeof fetch },
+    )
+    expect(r3.deduplicated).toBe(true)
+    expect(r3.url).toBe(`https://assets.catimation.com/${r3.key}`)
+
+    // Case 4: Legacy Worker returning HEAD 405 still falls through to PUT
+    const legacyFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'HEAD') return new Response(null, { status: 405 })
+      const urlKey = String(input).split('/upload/')[1]
+      return jsonResponse({ ok: true, key: urlKey, url: `https://assets.catimation.com/${urlKey}` }, 200)
+    })
+    const r4 = await uploadContentAddressedBufferToR2Assets(
+      { body, contentType: 'image/png' },
+      { fetchImpl: legacyFetch as unknown as typeof fetch },
+    )
+    expect(r4.deduplicated).toBe(false)
+    expect(legacyFetch).toHaveBeenCalledTimes(2)
   })
 })

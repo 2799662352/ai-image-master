@@ -69,10 +69,13 @@ export const PROXY_HEADERS_TIMEOUT_MS = 125_000
  * - `xaiServerTools`:xAI(Grok)服务端工具的当前设置(`x_search` / `code_interpreter` /
  *   远程 MCP),**每条请求读一次**,所以设置面板里改了下一条消息就生效。只有 Responses 桥接它,
  *   且只改 xAI 族的请求,见 `xaiServerTools.ts`。缺省 / 返回 `null` = 逐字节的旧行为。
+ * - `offloadInlineImages`:出网前把支持远程 URL 模型的大体积内联 base64 图片无损转存到
+ *   Cloudflare R2（内容寻址去重、fail-open 失败保留原 base64）。只有 Responses 桥接它。
  */
 export interface CompatibilityProxyOptions {
   platformHeaders?: (target: URL) => Record<string, string> | null
   xaiServerTools?: () => XaiServerToolsSettings | null
+  offloadInlineImages?: (body: JsonObject, signal: AbortSignal) => Promise<unknown> | unknown
 }
 
 /**
@@ -593,7 +596,7 @@ interface CompatibilityBridgeTransport {
    */
   platformHeaders?: (target: URL) => Record<string, string> | null
   /** Optional in-place tweak applied to a `/responses` body after flattening. */
-  transformBody?: (body: JsonObject) => void
+  transformBody?: (body: JsonObject, signal: AbortSignal) => void | Promise<void>
 }
 
 /**
@@ -664,7 +667,7 @@ async function startCompatibilityBridgeServer(
         } catch (error) {
           console.warn('[bridge] 淘汰旧工具图失败,原样转发:', error)
         }
-        transport.transformBody?.(flattened.body)
+        await transport.transformBody?.(flattened.body, abortController.signal)
         body = JSON.stringify(flattened.body)
         bindings = flattened.bindings
       }
@@ -790,6 +793,7 @@ export async function startResponsesCompatibilityProxy(
 ): Promise<ResponsesCompatibilityProxy> {
   const upstreamBase = parseUpstreamBase(upstreamBaseUrl, 'Responses')
   const xaiServerTools = options.xaiServerTools
+  const offloadInlineImages = options.offloadInlineImages
   // 这座桥(= 这个上游)上一次「上游拒绝注入工具」的记录;不同上游各记各的。
   const rejection: { signature: string | null; until: number } = { signature: null, until: 0 }
   return startCompatibilityBridgeServer({
@@ -798,8 +802,16 @@ export async function startResponsesCompatibilityProxy(
     fetch: xaiServerTools
       ? createXaiServerToolsFallbackFetch(fetch, xaiServerTools, rejection)
       : fetch,
-    transformBody: (body) => {
+    transformBody: async (body, signal) => {
       rewriteOmniMediaInput(body)
+      if (offloadInlineImages) {
+        try {
+          await offloadInlineImages(body, signal)
+        } catch (error) {
+          // 无损转存只是出网减负：任何异常一律 fail-open 保留原 base64，绝不打成 502。
+          console.warn('[bridge] R2 内联图片转存异常，保留原 base64 转发:', error)
+        }
+      }
       if (!xaiServerTools) return
       try {
         const settings = xaiServerTools()

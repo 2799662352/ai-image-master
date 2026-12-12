@@ -26,8 +26,9 @@ const ALLOWED_MEDIA_MIME_RE = /^(image|video|audio)\/[a-z0-9.+-]+$|^application\
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Cache-Control',
+  'Access-Control-Allow-Methods': 'GET, HEAD, PUT, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Cache-Control, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag, Content-Length, Content-Type, X-Public-Url',
   'Access-Control-Max-Age': '86400',
 }
 
@@ -141,7 +142,39 @@ export default {
     }
 
     // -----------------------------------------------------------------------
-    // 1. Client single-shot upload: PUT /upload/image-history/...
+    // 1a. Client existence check: HEAD /upload/image-history/...
+    //     Allows content-addressed callers to avoid uploading duplicate bytes
+    //     (Class B head() check before a conditional Class A put()).
+    // -----------------------------------------------------------------------
+    if (request.method === 'HEAD' && pathname.startsWith('/upload/')) {
+      const key = normalizeObjectKey(pathname.slice('/upload/'.length))
+      if (!key) {
+        return new Response(null, { status: 400, headers: { 'Cache-Control': 'no-store', ...CORS_HEADERS } })
+      }
+      if (!isValidClientKey(key)) {
+        return new Response(null, { status: 403, headers: { 'Cache-Control': 'no-store', ...CORS_HEADERS } })
+      }
+      const existing = await env.ASSETS_BUCKET.head(key)
+      if (!existing) {
+        return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store', ...CORS_HEADERS } })
+      }
+      const headers = {
+        'Content-Type': existing.httpMetadata?.contentType || 'application/octet-stream',
+        'Content-Length': String(existing.size),
+        'X-Public-Url': `${publicBaseUrl(env)}/${key}`,
+        'Cache-Control': 'no-store',
+        ...CORS_HEADERS,
+      }
+      const etag = existing.httpEtag || existing.etag
+      if (etag) headers.ETag = etag
+      return new Response(null, { status: 200, headers })
+    }
+
+    // -----------------------------------------------------------------------
+    // 1b. Client single-shot upload: PUT /upload/image-history/...
+    //     Supports `If-None-Match: *` for atomic R2 create-once writes
+    //     (`onlyIf: { etagDoesNotMatch: '*' }`), returning 412 with canonical
+    //     metadata when another writer already stored the same key.
     // -----------------------------------------------------------------------
     if (request.method === 'PUT' && pathname.startsWith('/upload/')) {
       const key = normalizeObjectKey(pathname.slice('/upload/'.length))
@@ -160,14 +193,39 @@ export default {
       if (!request.body) {
         return json({ ok: false, error: 'empty body' }, 400)
       }
+      const ifNoneMatch = (request.headers.get('If-None-Match') || '').trim()
+      if (ifNoneMatch && ifNoneMatch !== '*') {
+        return json({ ok: false, error: 'unsupported If-None-Match header (only "*" is supported)' }, 400)
+      }
 
-      const obj = await env.ASSETS_BUCKET.put(key, request.body, {
+      const putOptions = {
         httpMetadata: {
           contentType,
           cacheControl: 'public, max-age=31536000, immutable',
         },
-      })
-      if (!obj) return json({ ok: false, error: 'R2 put failed' }, 500)
+        ...(ifNoneMatch === '*' ? { onlyIf: { etagDoesNotMatch: '*' } } : {}),
+      }
+      const obj = await env.ASSETS_BUCKET.put(key, request.body, putOptions)
+      if (!obj) {
+        if (ifNoneMatch === '*') {
+          const existing = await env.ASSETS_BUCKET.head(key)
+          if (existing) {
+            return json(
+              {
+                ok: false,
+                exists: true,
+                key,
+                size: existing.size,
+                etag: existing.httpEtag || existing.etag,
+                url: `${publicBaseUrl(env)}/${key}`,
+              },
+              412,
+            )
+          }
+          return json({ ok: false, error: 'R2 conditional put failed' }, 500)
+        }
+        return json({ ok: false, error: 'R2 put failed' }, 500)
+      }
 
       return json({
         ok: true,

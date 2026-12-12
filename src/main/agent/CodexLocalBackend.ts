@@ -21,12 +21,16 @@ import {
   type ProviderCompatibilityProxyGroup,
 } from './responsesCompatibilityProxy'
 import { startKbPlatformRelay, type KbPlatformRelay } from './kbPlatformRelay'
+import { createR2InlineImageOffloader } from './inlineImageOffload'
 import { xaiServerToolsFromSessionConfig } from './xaiServerTools'
 import { MIAU_BASE_URL, resolveMiauBaseUrl } from '../../shared/miau'
 import { resolveGatewayOrigin } from '../services/auth/gatewayHeaderInjector'
 import { gatewayPlatformHeaders, getActivePoolToken } from '../services/auth/gatewayToken'
 import { notePlatformSpend } from '../services/auth/platformSpend'
 import { customGatewayBaseUrl, isCustomGatewayActive } from '../services/customGateway'
+
+/** 进程共享的 R2 内容寻址内联图片无损转存器（跨代理重启复用 30 天去重缓存）。 */
+const sharedR2InlineImageOffloader = createR2InlineImageOffloader()
 
 /**
  * 让 agent 聊天也能花平台余额。
@@ -614,6 +618,9 @@ export class CodexLocalBackend implements IAgentBackend {
           // 每条请求现读 `this.sessionConfig`(`setSessionConfig` 会整个换掉它),
           // 所以设置面板里改 xAI 服务端工具的开关,下一条 Grok 消息就生效。
           xaiServerTools: () => xaiServerToolsFromSessionConfig(this.sessionConfig),
+          // 多图/多轮对话出网前无损转存大体积 base64 到 Cloudflare R2（不压缩，按 SHA-256 去重；
+          // 已知仅收 base64 的模型自动跳过，失败 fail-open 保留原 base64）。
+          offloadInlineImages: sharedR2InlineImageOffloader,
         })
         : null
       let providerIndex = 0
