@@ -341,4 +341,62 @@ describe('AgentChatPanel + sidebar integration', () => {
     })
     expect(screen.queryByText(/request_permission/i)).toBeNull()
   })
+
+  it('挂载时尚未拉回 getSessionStatus 不会把已开启的 uncensoredModelsEnabled 覆盖为 false，且关闭态挂载也会预热该开关', async () => {
+    let resolveStatus!: (status: Record<string, unknown>) => void
+    fakeAgent.getSessionStatus.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+
+    useAgentChatStore.setState({ isOpen: false, uncensoredModelsEnabled: true })
+    render(<AgentChatPanel />)
+
+    // 异步状态返回前，不可把原本为 true 的开关重置为 false
+    expect(useAgentChatStore.getState().uncensoredModelsEnabled).toBe(true)
+
+    await act(async () => {
+      resolveStatus({
+        sandboxMode: 'workspace-write',
+        approvalPolicy: 'on-request',
+        networkAccess: true,
+        webSearch: 'live',
+        writableRoots: [],
+        memoriesEnabled: true,
+        uncensoredModelsEnabled: true,
+        configDirty: false,
+        running: false,
+      })
+      await Promise.resolve()
+    })
+    expect(useAgentChatStore.getState().uncensoredModelsEnabled).toBe(true)
+  })
+
+  it('收到 MODEL_CATALOG_INVALIDATED_EVENT 后静默强制重拉模型目录', async () => {
+    const loadModelSettingsCatalog = vi.fn().mockResolvedValue(undefined)
+    useAgentChatStore.setState({
+      isOpen: true,
+      loadModelSettingsCatalog: loadModelSettingsCatalog as never,
+      modelSettingsCatalog: {
+        gatewayId: 'rightcode',
+        revision: 'rev-1',
+        source: 'mixed',
+        models: [],
+      },
+    })
+    render(<AgentChatPanel />)
+    loadModelSettingsCatalog.mockClear()
+
+    const { notifyModelCatalogInvalidated } = await import('../../../utils/agentBridge')
+    act(() => {
+      notifyModelCatalogInvalidated()
+    })
+
+    expect(loadModelSettingsCatalog).toHaveBeenCalledTimes(1)
+    expect(loadModelSettingsCatalog).toHaveBeenCalledWith(undefined, {
+      silent: true,
+      force: true,
+    })
+  })
 })

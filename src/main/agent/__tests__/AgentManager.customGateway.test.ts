@@ -215,4 +215,65 @@ describe('AgentManager —— 自定义网关下平台余额不算凭据', () =>
     expect(hasCredential(mgr, 'qwen')).toBe(true)
     expect(gapFor(mgr, 'apiyi', 'qwen4-max')).toBeNull()
   })
+
+  it('setProviderApiKey("qwen") 与 setCustomGateway 变动后立即刷新主进程内存里的 currentModelCatalog 可用性与 revision', async () => {
+    type CatalogSnap = {
+      revision: string
+      models: Array<{ id: string; availability: { status: string } }>
+    }
+    const readCatalog = (mgr: AgentManager): CatalogSnap =>
+      (mgr as unknown as { currentModelCatalog: CatalogSnap }).currentModelCatalog
+
+    // 先在平台余额有效的前提下初始化管理器，确认初始内存目录里两者均为 available
+    poolToken = 'shadow-token'
+    const mgr = await makeManager()
+    const initial = readCatalog(mgr)
+    expect(
+      initial.models.find((m) => m.id === 'deepseek-v4.1-flash-abliterated-fast')?.availability.status,
+    ).toBe('available')
+    expect(
+      initial.models.find((m) => m.id === 'qwen4-max')?.availability.status,
+    ).toBe('available')
+
+    // 切入自定义网关（只有平台池、无自填 qwen Key）→ 内存目录立刻把 Uncensored/Qwen 标为 needs-key 且 revision 变化
+    const revBeforeCustom = initial.revision
+    const gwOn = mgr.setCustomGateway({ active: true, url: 'https://gw.example.com' })
+    expect(gwOn).toMatchObject({ ok: true, changed: true })
+    const afterCustomOn = readCatalog(mgr)
+    expect(afterCustomOn.revision).not.toBe(revBeforeCustom)
+    expect(
+      afterCustomOn.models.find((m) => m.id === 'deepseek-v4.1-flash-abliterated-fast')?.availability.status,
+    ).toBe('needs-key')
+    expect(
+      afterCustomOn.models.find((m) => m.id === 'qwen4-max')?.availability.status,
+    ).toBe('needs-key')
+
+    // 填入 qwen Key → 内存目录立刻恢复为 available 且 revision 再次更新
+    await mgr.setProviderApiKey('qwen', 'key-mine')
+    const afterKeyAdded = readCatalog(mgr)
+    expect(afterKeyAdded.revision).not.toBe(afterCustomOn.revision)
+    expect(
+      afterKeyAdded.models.find((m) => m.id === 'deepseek-v4.1-flash-abliterated-fast')?.availability.status,
+    ).toBe('available')
+    expect(
+      afterKeyAdded.models.find((m) => m.id === 'qwen4-max')?.availability.status,
+    ).toBe('available')
+
+    // 清空 qwen Key → 再次回到 needs-key
+    await mgr.setProviderApiKey('qwen', '')
+    const afterKeyCleared = readCatalog(mgr)
+    expect(afterKeyCleared.revision).not.toBe(afterKeyAdded.revision)
+    expect(
+      afterKeyCleared.models.find((m) => m.id === 'deepseek-v4.1-flash-abliterated-fast')?.availability.status,
+    ).toBe('needs-key')
+
+    // 关闭自定义网关（平台池恢复有效）→ 立刻恢复为 available
+    const gwOff = mgr.setCustomGateway({ active: false, url: '' })
+    expect(gwOff).toMatchObject({ ok: true, changed: true })
+    const afterCustomOff = readCatalog(mgr)
+    expect(afterCustomOff.revision).not.toBe(afterKeyCleared.revision)
+    expect(
+      afterCustomOff.models.find((m) => m.id === 'deepseek-v4.1-flash-abliterated-fast')?.availability.status,
+    ).toBe('available')
+  })
 })

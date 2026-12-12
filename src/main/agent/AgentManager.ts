@@ -1111,8 +1111,24 @@ export class AgentManager {
    */
   setCustomGateway(raw: unknown): ApplyCustomGatewayResult {
     const result = applyCustomGatewayState(raw)
-    if (result.ok && result.changed) void this.queueBackendRestart('custom gateway change')
+    if (result.ok && result.changed) {
+      this.refreshCurrentModelCatalogForCredentialChange()
+      void this.queueBackendRestart('custom gateway change')
+    }
     return result
+  }
+
+  /**
+   * 同步刷新主进程内存里的 `currentModelCatalog`（如 `qwen` 凭据槽或自定义网关开关变动后），
+   * 让 Miau / Uncensored 行的 `availability` 与 `revision` 立即反映最新凭据状态，避免
+   * 渲染端仍卡在旧 `needs-key` 或旧 `catalogRevision` 上。
+   */
+  private refreshCurrentModelCatalogForCredentialChange(): void {
+    const persisted = this.providerStore.loadSync()
+    this.currentModelCatalog = this.fallbackModelSettingsCatalog(
+      this.activeGatewayId,
+      persisted.customProviders,
+    )
   }
 
   private enqueueProviderStoreOperation<T>(operation: () => Promise<T>): Promise<T> {
@@ -1408,6 +1424,9 @@ export class AgentManager {
     if (id === QWEN_UNDERSTAND_PROVIDER_ID) {
       const changed = next !== this.miauToken
       this.miauToken = next
+      if (changed) {
+        this.refreshCurrentModelCatalogForCredentialChange()
+      }
       // 平时这把 Key 只在下一次拉起 codex 时才被读到;但「自定义网关」生效期间它就是用户填在
       // 那个地址上的凭据,换了而不重启会让对话继续拿旧 Key(或空 Key)打新地址。
       // 同样要带变更闸:渲染端启动 / 保存时会幂等地再推一次,不能每次都重启。

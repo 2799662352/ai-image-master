@@ -1000,4 +1000,103 @@ describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip',
       vi.useRealTimers()
     }
   })
+
+  it('点选模型导致按钮禁用并触发 null relatedTarget blur 时不关闭弹窗，失败时保留错误提示', async () => {
+    let resolveSelection!: () => void
+    const pendingSelection = new Promise<void>((resolve) => {
+      resolveSelection = resolve
+    })
+    setSelectedModel.mockImplementationOnce(async () => {
+      useAgentChatStore.setState({
+        modelSelectionPending: {
+          gatewayId: 'rightcode',
+          modelId: 'deepseek-v4.1-flash-abliterated-fast',
+          contextWindow: 200_000,
+          catalogRevision: 'uncensored-test-3',
+          requestVersion: 1,
+        },
+      } as never)
+      await pendingSelection
+      useAgentChatStore.setState({
+        modelSelectionPending: undefined,
+        modelSelectionError: {
+          message: '模型目录已更新，请重新选择。',
+          kind: 'configuration',
+          retryable: false,
+        },
+      } as never)
+    })
+
+    setPickerState({
+      selectedModelId: 'qwen4-max',
+      uncensoredModelsEnabled: true,
+      modelSettingsCatalog: {
+        gatewayId: 'rightcode',
+        revision: 'uncensored-test-3',
+        source: 'mixed',
+        models: [
+          makeEntry('deepseek-v4.1-flash-abliterated-fast', 'DeepSeek V4.1 Flash Abliterated Fast', 'uncensored', 'rightcode-uncensored-miau'),
+          makeEntry('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
+        ],
+      },
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    const option = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash Abliterated Fast' })
+    const dialog = screen.getByRole('dialog', { name: '模型选择器' })
+
+    fireEvent.click(option)
+    // 模拟 Chromium 按钮变为 disabled 后派发的 blur(relatedTarget: null)
+    fireEvent.blur(dialog, { relatedTarget: null })
+
+    // 切换进行中弹窗必须保持打开
+    expect(screen.getByRole('dialog', { name: '模型选择器' })).toBeTruthy()
+
+    await act(async () => {
+      resolveSelection()
+      await Promise.resolve()
+    })
+
+    // 切换失败后弹窗仍保持打开，且用户能看到错误文案
+    expect(screen.getByRole('dialog', { name: '模型选择器' })).toBeTruthy()
+    expect(screen.getByText('模型目录已更新，请重新选择。')).toBeTruthy()
+  })
+
+  it('焦点真正移到选择器外部元素时仍会关闭弹窗', () => {
+    render(
+      <div>
+        <ModelPicker />
+        <button type="button">外部按钮</button>
+      </div>,
+    )
+    openPicker()
+    const dialog = screen.getByRole('dialog', { name: '模型选择器' })
+    const outside = screen.getByRole('button', { name: '外部按钮' })
+    fireEvent.blur(dialog, { relatedTarget: outside })
+    expect(screen.queryByRole('dialog', { name: '模型选择器' })).toBeNull()
+  })
+
+  it('打开选择器且 Electron 目录 API 可用时，静默刷新模型目录', () => {
+    const loadModelSettingsCatalog = vi.fn().mockResolvedValue(undefined)
+    const prevElectron = (window as unknown as { electronAPI?: unknown }).electronAPI
+    ;(window as unknown as { electronAPI?: unknown }).electronAPI = {
+      agent: {
+        getModelSettingsCatalog: vi.fn(),
+      },
+    }
+    try {
+      setPickerState({
+        loadModelSettingsCatalog: loadModelSettingsCatalog as never,
+      })
+      render(<ModelPicker />)
+      expect(loadModelSettingsCatalog).not.toHaveBeenCalled()
+
+      openPicker()
+      expect(loadModelSettingsCatalog).toHaveBeenCalledTimes(1)
+      expect(loadModelSettingsCatalog).toHaveBeenCalledWith(undefined, { silent: true })
+    } finally {
+      ;(window as unknown as { electronAPI?: unknown }).electronAPI = prevElectron
+    }
+  })
 })

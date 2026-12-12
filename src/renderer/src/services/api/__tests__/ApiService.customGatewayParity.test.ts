@@ -453,6 +453,42 @@ describe('把开关 / 地址推给主进程', () => {
     const svc = await makeService()
     await expect(svc.syncCustomGatewayToMain()).resolves.toBeUndefined()
   })
+
+  it('qwen Key 变动或自定义网关状态变更时派发目录失效通知，幂等重复推送不重复派发', async () => {
+    const { MODEL_CATALOG_INVALIDATED_EVENT } = await import('../../../utils/agentBridge')
+    const fired: Event[] = []
+    const onInvalidated = (e: Event) => fired.push(e)
+    window.addEventListener(MODEL_CATALOG_INVALIDATED_EVENT, onInvalidated)
+    try {
+      localStorage.setItem('current_site', 'antigravity')
+      localStorage.setItem('api_key_antigravity', 'key-1')
+      const svc = await makeService()
+      // 构造期首次同步后清空计数
+      fired.length = 0
+
+      // 相同 Key 幂等再推：不派发
+      await svc.pushMiauTokenToMain()
+      expect(fired).toHaveLength(0)
+
+      // 换成新 Key：派发 1 次
+      localStorage.setItem('api_key_antigravity', 'key-2')
+      await svc.pushMiauTokenToMain()
+      expect(fired).toHaveLength(1)
+
+      // 自定义网关 setCustomGateway 返回 changed: false 且 Key 未变：不派发
+      fired.length = 0
+      setCustomGateway.mockResolvedValueOnce({ ok: true, changed: false })
+      await svc.syncCustomGatewayToMain()
+      expect(fired).toHaveLength(0)
+
+      // 自定义网关 setCustomGateway 返回 changed: true：派发 1 次
+      setCustomGateway.mockResolvedValueOnce({ ok: true, changed: true })
+      await svc.syncCustomGatewayToMain()
+      expect(fired).toHaveLength(1)
+    } finally {
+      window.removeEventListener(MODEL_CATALOG_INVALIDATED_EVENT, onInvalidated)
+    }
+  })
 })
 
 describe('渲染端「有效计费来源」跟着当前站点走(视频工作台 / 智能擦除读它)', () => {
