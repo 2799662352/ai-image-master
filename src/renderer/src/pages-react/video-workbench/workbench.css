@@ -1,6 +1,28 @@
 /* 「生成视频」工作台 —— 移植自 soraui 旧版工作台(JimengStyleEditor)的交互动效,
    配色改为本应用赛博朋克体系(zinc 黑 + #FCE300 黄)。 */
 
+/* ---------- 工作台外框:保持原有居中容器宽度与排版 ----------
+   v4.9.63 及以前工作台在 <main class="container mx-auto px-4"> 内,内容宽度在
+   1024–1279px 为 1168px(1200-32)、≥1280px 为 1368px(1400-32)且水平居中。
+   <main> 改为全宽后此处显式守住原宽度,避免宽屏或缩小缩放比例时卡片/预览被拉成超宽横条。 */
+.vw-page-shell {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (min-width: 1024px) {
+  .vw-page-shell {
+    max-width: 1168px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .vw-page-shell {
+    max-width: 1368px;
+  }
+}
+
 /* ---------- 素材扑克牌堆叠:收起扇形叠放,hover 横向展开 ---------- */
 .vw-stack-container {
   position: relative;

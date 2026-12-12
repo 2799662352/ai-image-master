@@ -705,8 +705,8 @@
         </div>
     </nav>
 
-        <!-- 主要内容区域（全宽 24px 留白，与 D6 顶栏严格对齐，消除不同分辨率下 container 断点锁宽割裂） -->
-        <main id="main-content" class="w-full px-4 md:px-6 pt-2 pb-8" role="main" aria-label="AI图片生成工具主要功能区域" data-i18n-attr="aria-label:nav.mainContentArea">
+        <!-- 主要内容区域（恢复原版 container mx-auto 居中容器宽度：1024px→1200px / ≥1280px→1400px，顶部跑马灯仍通过 .full-bleed 破框到头） -->
+        <main id="main-content" class="container mx-auto px-4 pt-2 pb-8" role="main" aria-label="AI图片生成工具主要功能区域" data-i18n-attr="aria-label:nav.mainContentArea">
 
         <!-- 项目说明模态框 -->
         <div id="aboutModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-[50000] flex items-center justify-center p-4">

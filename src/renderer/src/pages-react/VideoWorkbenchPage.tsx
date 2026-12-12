@@ -185,7 +185,8 @@ export default function VideoWorkbenchPage() {
   return (
     // overflow-clip 而不是 overflow-hidden:同样裁掉下面那个装饰大数字,但不会把这个盒子变成
     // 滚动容器 —— 否则里面 position:sticky 的剧栏会粘在一个永远不滚的祖先里,等于没粘(实机量过)。
-    <div className="bg-[#09090B] border border-[#3F3F46] relative overflow-clip min-h-[70vh]">
+    // vw-page-shell 保持原有居中容器宽度(1024px→1168px / 1280px→1368px),不随全宽 <main> 拉伸。
+    <div className="vw-page-shell bg-[#09090B] border border-[#3F3F46] relative overflow-clip min-h-[70vh]">
       {/* 装饰性背景数字(与其他面板一致的 Kinetic Typography) */}
       <div className="text-massive absolute -right-8 -top-8 opacity-[0.03] select-none pointer-events-none z-0" aria-hidden="true">
         07
