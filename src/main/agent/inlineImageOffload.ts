@@ -10,7 +10,7 @@
  * - 在本机 Responses 兼容代理转发上游之前，对支持远程 URL 的模型将大体积内联图片
  *   无损上传到 Cloudflare R2（`assets.catimation.com`），不压缩、不改像素、不丢清晰度；
  * - 对象键固定为原始内容 SHA-256（无日期），先 `HEAD` 预检再 `PUT` + `If-None-Match: *`
- *   原子单次写入，配合 7 天两级进程内存缓存与在途去重，同一张图跨天/跨设备零重复上传；
+ *   原子单次写入，配合 30 天两级进程内存缓存与在途去重，同一张图跨天/跨设备零重复上传；
  * - 已知仅收 base64 或纯文本的模型（如 `deepseek-v4.1-flash-abliterated-fast`、
  *   `qwen4-35b-a3b-uncensored`、`GLM-5.3-Uncensored`）直接跳过、原样透传；
  * - 全链路 fail-open：任何网络/超时/Worker 错误仅留原 base64 并告警，绝不打断对话。
@@ -32,7 +32,7 @@ const DEFAULT_MAX_BYTES = 90 * 1024 * 1024 // 低于 Worker 95 MB 单次 PUT 上
 const DEFAULT_MAX_CONCURRENCY = 4
 const DEFAULT_TIMEOUT_MS = 25_000
 const DEFAULT_CACHE_MAX_ENTRIES = 4096
-const DEFAULT_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 天（R2 对象本身永久保存，内存缓存过期后仍走 HEAD 秒级去重）
+const DEFAULT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 天（R2 对象本身永久保存，内存缓存过期后仍走 HEAD 秒级去重）
 
 const ALLOWED_IMAGE_MIMES: ReadonlySet<string> = new Set([
   'image/png',
@@ -239,7 +239,7 @@ function createBudgetSignal(outerSignal: AbortSignal | undefined, timeoutMs: num
 }
 
 /**
- * 创建进程级可复用的 R2 无损内联图片转存器（共享 7 天两级缓存与在途并发去重）。
+ * 创建进程级可复用的 R2 无损内联图片转存器（共享 30 天两级缓存与在途并发去重）。
  */
 export function createR2InlineImageOffloader(
   options: InlineImageOffloaderOptions = {},
