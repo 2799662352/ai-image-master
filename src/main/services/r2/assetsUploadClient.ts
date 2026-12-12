@@ -12,6 +12,7 @@
  *   非致命, 绝不拖垮原图上传。
  */
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import {
@@ -274,6 +275,136 @@ async function uploadPersistedThumbsBestEffort(
       }
     }),
   )
+}
+
+/**
+ * 内容寻址无损聊天媒体前缀（不带日期，确保跨天/跨重启/跨设备完全去重）。
+ * 保持在 Worker 允许的 `image-history/` 客户端前缀内。
+ */
+export const R2_CONTENT_ADDRESSED_PREFIX = 'image-history/chat-media/sha256'
+
+const CONTENT_ADDRESSED_HEAD_TIMEOUT_MS = 10_000
+
+const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/bmp': '.bmp',
+  'image/avif': '.avif',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
+}
+
+export function extensionForImageContentType(contentType: string): string {
+  const base = contentType.split(';', 1)[0].trim().toLowerCase()
+  return MIME_TO_EXTENSION[base] ?? ''
+}
+
+export function buildContentAddressedR2Key(sha256Hex: string, contentType: string): string {
+  const normalized = sha256Hex.trim().toLowerCase()
+  if (!/^[a-f0-9]{32,64}$/.test(normalized)) {
+    throw new R2UploadError('invalid sha256 digest for content-addressed R2 key', { code: 'INVALID_DIGEST' })
+  }
+  return `${R2_CONTENT_ADDRESSED_PREFIX}/${normalized.slice(0, 32)}${extensionForImageContentType(contentType)}`
+}
+
+export interface UploadContentAddressedBufferToR2Options {
+  body: Buffer
+  contentType: string
+  sha256Hex?: string
+  signal?: AbortSignal
+}
+
+export interface ContentAddressedR2UploadResult {
+  key: string
+  url: string
+  deduplicated: boolean
+}
+
+/**
+ * 按 Cloudflare R2 官方内容寻址最佳实践无损上传原始字节（不压缩、不生成缩略图）：
+ * 1. 以原始字节 SHA-256 前 32 位作为不可变对象键（不带日期，实现跨天/跨设备全局去重）；
+ * 2. 先发低成本 `HEAD /upload/<key>`（Class B 读）预检，命中 `200` 时零上传直接返回公网 URL；
+ * 3. 未命中（`404`；旧版 Worker 返回 `405`/`501` 时降级直写）再发 `PUT /upload/<key>` 并携带
+ *    `If-None-Match: *`（Worker 侧映射为 R2 原子 `onlyIf: { etagDoesNotMatch: '*' }`）；
+ *    若并发写入竞争返回 `412 Precondition Failed`，同样视为去重命中返回权威公网 URL。
+ */
+export async function uploadContentAddressedBufferToR2Assets(
+  opts: UploadContentAddressedBufferToR2Options,
+  deps: R2UploadDeps = {},
+): Promise<ContentAddressedR2UploadResult> {
+  if (!opts.body || opts.body.byteLength === 0) {
+    throw new R2UploadError('cannot upload empty buffer to R2', { code: 'EMPTY_PAYLOAD' })
+  }
+  const contentType = opts.contentType.split(';', 1)[0].trim().toLowerCase() || 'application/octet-stream'
+  const sha256Hex = opts.sha256Hex ?? crypto.createHash('sha256').update(opts.body).digest('hex')
+  const key = buildContentAddressedR2Key(sha256Hex, contentType)
+
+  const fetchImpl = deps.fetchImpl ?? fetch
+  const uploadBaseUrl = (deps.uploadBaseUrl ?? resolveR2UploadBaseUrl()).replace(/\/+$/, '')
+  const publicBaseUrl = (deps.publicBaseUrl ?? resolveR2PublicBaseUrl()).replace(/\/+$/, '')
+  const timeoutMs = deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS
+  const headTimeoutMs = Math.min(timeoutMs, CONTENT_ADDRESSED_HEAD_TIMEOUT_MS)
+  const targetUrl = `${uploadBaseUrl}/upload/${encodeKeyPath(key)}`
+  const canonicalPublicUrl = `${publicBaseUrl}/${key}`
+
+  // Step 1: cheap HEAD existence pre-check (avoids sending payload over network when already stored)
+  const headRes = await fetchWithTimeout(
+    fetchImpl,
+    targetUrl,
+    { method: 'HEAD' },
+    headTimeoutMs,
+    opts.signal,
+  )
+  if (headRes.status === 200) {
+    const advertisedUrl = headRes.headers.get('X-Public-Url')?.trim()
+    return {
+      key,
+      url: advertisedUrl || canonicalPublicUrl,
+      deduplicated: true,
+    }
+  }
+  if (headRes.status !== 404 && headRes.status !== 405 && headRes.status !== 501) {
+    throw new R2UploadError(`R2 HEAD failed: HTTP ${headRes.status}`, {
+      statusCode: headRes.status,
+      code: `HTTP_${headRes.status}`,
+    })
+  }
+
+  // Step 2: atomic conditional PUT (`If-None-Match: *` -> R2 `onlyIf: { etagDoesNotMatch: '*' }`)
+  const putRes = await fetchWithTimeout(
+    fetchImpl,
+    targetUrl,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': contentType,
+        'Content-Length': String(opts.body.byteLength),
+        'If-None-Match': '*',
+      },
+      body: new Uint8Array(opts.body) as BodyInit,
+    },
+    timeoutMs,
+    opts.signal,
+  )
+
+  if (putRes.status === 412) {
+    const text = await putRes.text().catch(() => '')
+    let data: any = null
+    try {
+      data = text ? JSON.parse(text) : null
+    } catch {
+      data = null
+    }
+    const url = typeof data?.url === 'string' && data.url ? data.url : canonicalPublicUrl
+    return { key, url, deduplicated: true }
+  }
+
+  const data = await parseJsonOrThrow(putRes, 'R2 conditional PUT')
+  const url = typeof data?.url === 'string' && data.url ? data.url : canonicalPublicUrl
+  return { key, url, deduplicated: false }
 }
 
 export interface UploadBufferToR2Options {
