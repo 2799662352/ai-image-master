@@ -259,4 +259,50 @@ describe('saveImageUri', () => {
     expect(await saveImageUri('D:\\a.png', 'a.png', d)).toEqual({ success: true, canceled: true })
     expect(d.log).toEqual([])
   })
+
+  it('占位名 codex-image-1.png / Result 1 不覆盖本地原文件名或远端 URL 文件名', async () => {
+    const dLocal = saveDeps()
+    await saveImageUri(
+      'local-file:///C:/uploads/6244594616df771421907fee53ab.png',
+      'codex-image-1.png',
+      dLocal,
+    )
+    expect(dLocal.picked).toEqual(['6244594616df771421907fee53ab.png'])
+
+    const dRemote = saveDeps()
+    await saveImageUri(
+      'https://assets.catimation.com/image-history/1796945566413-d60b3940.png?imageMogr2/thumbnail/512x',
+      'codex-image-1.png',
+      dRemote,
+    )
+    expect(dRemote.picked).toEqual(['1796945566413-d60b3940.png'])
+
+    const dResult = saveDeps()
+    await saveImageUri('https://assets.catimation.com/image-history/cat-render.png', 'Result 1', dResult)
+    expect(dResult.picked).toEqual(['cat-render.png'])
+
+    // 带完整时间戳的文件名不是占位名，应当保留
+    const dTimestamped = saveDeps()
+    await saveImageUri(
+      'https://assets.catimation.com/image-history/image_1796945566413.png',
+      'codex-image-1.png',
+      dTimestamped,
+    )
+    expect(dTimestamped.picked).toEqual(['image_1796945566413.png'])
+  })
+
+  it('data: URI 且传入占位名 codex-image-1.png → 生成带时间戳的唯一文件名（含 SVG 扩展名）', async () => {
+    const fixedNow = new Date(2026, 11, 11, 22, 15, 30, 456).getTime()
+    const dPng = saveDeps({ now: () => fixedNow })
+    await saveImageUri(`data:image/png;base64,${PNG.toString('base64')}`, 'codex-image-1.png', dPng)
+    expect(dPng.picked).toEqual(['image-20261211-221530-456.png'])
+
+    const dSvg = saveDeps({ now: () => fixedNow })
+    await saveImageUri(
+      `data:image/svg+xml;base64,${Buffer.from('<svg></svg>').toString('base64')}`,
+      'codex-image-1.svg',
+      dSvg,
+    )
+    expect(dSvg.picked).toEqual(['image-20261211-221530-456.svg'])
+  })
 })

@@ -20,13 +20,15 @@ import { useMediaCandidates } from '../media/useMediaCandidates'
 export interface CosResultThumbProps {
   url: string
   alt: string
+  /** 右键「图片另存为…」用的建议文件名；未传时由主进程自动取原图文件名/唯一时间戳，不再把 alt 当文件名。 */
+  downloadName?: string
   /** 主进程落盘的本地副本(生成页有,批量页没有)。 */
   localPath?: string
   /** 缩略边长:生成页三列 1024,批量页多列 512。 */
   size?: 512 | 1024
 }
 
-export function CosResultThumb({ url, alt, localPath, size = 1024 }: CosResultThumbProps) {
+export function CosResultThumb({ url, alt, downloadName, localPath, size = 1024 }: CosResultThumbProps) {
   const candidates = useMemo(
     () =>
       buildMediaCandidates(persistedCosThumbUrl(url, size) ?? appendCosThumb(url, size), [
@@ -77,7 +79,7 @@ export function CosResultThumb({ url, alt, localPath, size = 1024 }: CosResultTh
         alt={alt}
         data-original-src={stripCosThumb(url)}
         data-original-fallbacks={localPath ? JSON.stringify([localPath]) : undefined}
-        data-original-name={alt}
+        data-original-name={downloadName}
         onError={onError}
         onLoad={() => setLoadedKey(`${reloadKey}|${imgSrc}`)}
         loading="lazy"

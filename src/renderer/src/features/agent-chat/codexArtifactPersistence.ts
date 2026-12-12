@@ -16,6 +16,7 @@
 
 import type { AttachmentRef, Message, TimelineItem } from '../../../../types/agent-timeline'
 import { isExpiredSignedUrl } from '../../components/shared/media/mediaFallback'
+import { deriveArtifactFileName } from './buildLightArtifacts'
 
 export interface CodexArtifactAnchor {
   /** Stable id for the rebuilt assistant message (dedupes re-merges). */
@@ -159,11 +160,17 @@ function toArtifactRefs(anchor: CodexArtifactAnchor, urls: string[]): Attachment
     // any remaining copies are appended so a missing index still has a shot.
     const ordered = locals[i] ? [locals[i], ...locals.filter((_, j) => j !== i)] : locals
     const fallbackUris = ordered.filter((u) => u !== uri)
+    const isSvg = !isVideo && (/^data:image\/svg\+xml/i.test(uri) || /\.svg(?:[?#]|$)/i.test(uri))
     return {
       id: `${anchor.id}-${i}`,
       kind: isVideo ? ('video' as const) : ('image' as const),
-      name: isVideo ? `codex-video-${i + 1}.mp4` : `codex-image-${i + 1}.png`,
-      mime: isVideo ? 'video/mp4' : 'image/png',
+      name: deriveArtifactFileName(uri, isVideo ? 'video' : 'image', i, {
+        prompt: anchor.prompt,
+        now: anchor.createdAt,
+        fallbackUri: ordered[0],
+        isSvg,
+      }),
+      mime: isVideo ? 'video/mp4' : isSvg ? 'image/svg+xml' : 'image/png',
       size: uri.startsWith('data:') ? uri.length : 0,
       uri,
       ...(fallbackUris.length > 0 ? { fallbackUris } : {}),

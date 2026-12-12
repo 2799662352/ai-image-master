@@ -19,7 +19,7 @@ import {
   copyImageUri,
   parseImageUri,
   readRemoteOrInlineBytes,
-  suggestImageFileName,
+  resolveSaveFileName,
   type CopyImageDeps,
   type FetchLike,
   type OpResult,
@@ -179,6 +179,7 @@ export interface SaveContextMenuImageDeps {
   copyFile(from: string, to: string): Promise<void>
   writeFile(to: string, bytes: Buffer): Promise<void>
   basename(filePath: string): string
+  now?: () => number
 }
 
 /**
@@ -209,12 +210,10 @@ export async function saveContextMenuImage(
         lastError = `本地原图不存在: ${parsed.source.path}`
         continue
       }
-      const pathName = deps.basename(parsed.source.path)
-      const extMatch = /(\.[A-Za-z0-9]{2,5})$/.exec(pathName)
-      let defaultName = suggestedName ? suggestImageFileName(suggestedName) : pathName
-      if (suggestedName && extMatch && !/\.[A-Za-z0-9]{2,5}$/.test(defaultName)) {
-        defaultName += extMatch[1]
-      }
+      const defaultName = resolveSaveFileName(parsed.source, suggestedName, {
+        basename: deps.basename,
+        now: deps.now?.(),
+      })
       const target = await deps.pickSavePath(defaultName)
       if (!target) return { success: true, canceled: true }
       await deps.copyFile(parsed.source.path, target)
@@ -226,7 +225,10 @@ export async function saveContextMenuImage(
       lastError = bytes.error
       continue
     }
-    const defaultName = suggestImageFileName(suggestedName || 'image', bytes.mime)
+    const defaultName = resolveSaveFileName(parsed.source, suggestedName, {
+      mime: bytes.mime,
+      now: deps.now?.(),
+    })
     const target = await deps.pickSavePath(defaultName)
     if (!target) return { success: true, canceled: true }
     await deps.writeFile(target, bytes.bytes)

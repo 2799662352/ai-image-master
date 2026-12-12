@@ -51,7 +51,7 @@ import { imageHistoryPicOperations } from './services/tencent/cosThumbRules'
 import { fetchImageBytes, fetchImageToFile } from './utils/fetchImageBytes'
 import { renameWithRetry } from './utils/atomicFile'
 import { writeImageToClipboard, writeTextToClipboard } from './utils/clipboardWrite'
-import { copyImageUri, saveImageUri } from './utils/imageUriSource'
+import { copyImageUri, isGenericMediaPlaceholderName, saveImageUri } from './utils/imageUriSource'
 import {
   IMAGE_SNIFF_BYTES,
   mimeFromUrl,
@@ -814,7 +814,12 @@ function createWindow(): void {
             if (dataUrl.startsWith('data:image/jpeg')) ext = '.jpg'
             else if (dataUrl.startsWith('data:image/webp')) ext = '.webp'
             else if (dataUrl.startsWith('data:image/gif')) ext = '.gif'
-            const target = await pickSavePath(preferredName || `image_${Date.now()}${ext}`)
+            else if (dataUrl.startsWith('data:image/svg+xml')) ext = '.svg'
+            const blobDefaultName =
+              preferredName && !isGenericMediaPlaceholderName(preferredName)
+                ? preferredName
+                : `image_${Date.now()}${ext}`
+            const target = await pickSavePath(blobDefaultName)
             if (!target) return
             const base64Data = dataUrl.replace(/^data:[^;]+;base64,/, '')
             await fs.promises.writeFile(target, Buffer.from(base64Data, 'base64'))
