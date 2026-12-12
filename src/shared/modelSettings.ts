@@ -403,6 +403,33 @@ export function isUncensoredModel(modelId: string): boolean {
   return UNCENSORED_MODEL_ID_SET.has(modelId.trim().toLowerCase())
 }
 
+/**
+ * 实测明确不接受远程 HTTPS 图片 URL 的模型列表（仅支持内联 base64，或纯文本模型）：
+ * - `deepseek-v4.1-flash-abliterated-fast`：直连 OriginTensor 实测 URL 一律 HTTP 400，base64 均 200；
+ * - `qwen4-35b-a3b-uncensored`：同上，URL 一律 HTTP 400，base64 均 200；
+ * - `GLM-5.3-Uncensored`：纯文本模型（URL 与 base64 均 400），跳过 URL 转存避免无意义上传。
+ */
+export const NON_REMOTE_IMAGE_URL_MODEL_IDS = Object.freeze([
+  'deepseek-v4.1-flash-abliterated-fast',
+  'qwen4-35b-a3b-uncensored',
+  'GLM-5.3-Uncensored',
+] as const)
+
+const NON_REMOTE_IMAGE_URL_MODEL_ID_SET: ReadonlySet<string> = new Set(
+  NON_REMOTE_IMAGE_URL_MODEL_IDS.map((id) => id.toLowerCase()),
+)
+
+/**
+ * 判断该模型是否适合将请求中的大体积内联 `data:image/*;base64,...` 无损转存为公网 URL。
+ * 已知仅收 base64 或纯文本的模型返回 `false`，保持原始内联 base64 透传。
+ */
+export function supportsRemoteImageUrl(modelId: string | null | undefined): boolean {
+  if (typeof modelId !== 'string') return false
+  const normalized = modelId.trim().toLowerCase()
+  if (!normalized) return false
+  return !NON_REMOTE_IMAGE_URL_MODEL_ID_SET.has(normalized)
+}
+
 export interface LegacyModelSelection {
   model: string
   reasoningEffort: ModelReasoningEffort
