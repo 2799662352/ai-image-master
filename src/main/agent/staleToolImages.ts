@@ -95,6 +95,11 @@ function positiveInt(value: number | undefined, fallback: number): number {
   return Number.isFinite(value) && (value as number) >= 1 ? Math.floor(value as number) : fallback
 }
 
+function resolveMaxBytes(value: number | undefined): number {
+  if (value === Number.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY
+  return positiveInt(value, STALE_TOOL_IMAGE_MAX_BYTES)
+}
+
 function isInlineImagePart(value: unknown): value is JsonObject & { image_url: string } {
   return (
     isJsonObject(value)
@@ -224,7 +229,7 @@ export function evictStaleToolImages(
   if (total === 0) return none
 
   const baseMaxKeep = positiveInt(options.maxKeep, STALE_TOOL_IMAGE_MAX_KEEP)
-  const maxBytes = positiveInt(options.maxBytes, STALE_TOOL_IMAGE_MAX_BYTES)
+  const maxBytes = resolveMaxBytes(options.maxBytes)
   const basePruneBlock = positiveInt(options.pruneBlock, STALE_TOOL_IMAGE_PRUNE_BLOCK)
   const baseMinKeep = positiveInt(options.minKeep, STALE_TOOL_IMAGE_MIN_KEEP)
   const compactKeep = positiveInt(options.compactKeep, STALE_TOOL_IMAGE_COMPACT_KEEP)

@@ -251,6 +251,26 @@ describe('evictStaleToolImages', () => {
       expect(res1).toEqual({ evicted: 0, retained: 1, freedBytes: 0 })
     })
 
+    it('skips byte-based eviction when maxBytes is Infinity (URL-offload channels) while still enforcing the 20-image cap', () => {
+      // 14 张各 4 MiB = 56 MiB > 50 MiB:
+      // 1) 默认(base64 通道)触发字节淘汰(整批删 8 张);
+      const base64Body = bodyWithToolImages(14, 4 * 1024 * 1024)
+      expect(evictStaleToolImages(base64Body).evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
+
+      // 2) maxBytes: Infinity(URL 转发通道)不限制 MB 数,14 张全留;
+      const urlBody = bodyWithToolImages(14, 4 * 1024 * 1024)
+      expect(evictStaleToolImages(urlBody, { maxBytes: Number.POSITIVE_INFINITY })).toEqual({
+        evicted: 0,
+        retained: 14,
+        freedBytes: 0,
+      })
+
+      // 3) 但超过 20 张高水位仍按 8 张整批淘汰。
+      const urlOverflow = bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP + 1, 16)
+      expect(evictStaleToolImages(urlOverflow, { maxBytes: Number.POSITIVE_INFINITY }).evicted)
+        .toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
+    })
+
     it('stays monotonically non-decreasing under mixed image sizes and byte pressure', () => {
       const sizes = [
         4_000, 12_000, 3_000, 22_000, 5_000, 18_000, 6_000, 9_000, 15_000, 7_000,
