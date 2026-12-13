@@ -137,7 +137,7 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     id: 'DeepSeek-V4.1-Flash-1017-Uncensored',
     displayName: 'DeepSeek V4.1 Flash Uncensored',
     tier: 'High',
-    description: '去审查标准版 DeepSeek V4.1 Flash（Miau 网关）。直出不规避，支持视觉与工具调用，可用平台余额结算。',
+    description: '去审查标准版 DeepSeek V4.1 Flash（Miau 网关）。直出不规避，支持视觉与工具调用（单包上限约 4MB，大图或多图建议选 Abliterated Fast / Qwen 4 35B），可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -158,7 +158,7 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     id: 'GLM-5.3-Uncensored',
     displayName: 'GLM-5.3 Uncensored',
     tier: 'Extra High',
-    description: '去审查旗舰版 GLM-5.3（Miau 网关）。文笔与指令遵循更强，适合高质量创作与复杂对话，可用平台余额结算。',
+    description: '去审查旗舰版 GLM-5.3（Miau 网关，纯文本模型、暂不支持图片输入）。文笔与指令遵循更强，适合高质量创作与复杂对话，可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -179,7 +179,7 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     id: 'qwen4-35b-a3b-uncensored',
     displayName: 'Qwen 4 35B Uncensored',
     tier: 'Medium',
-    description: '去审查版 Qwen 4 35B-A3B（Miau 网关）。轻量 MoE 架构，极低成本日常创作与对话，可用平台余额结算。',
+    description: '去审查版 Qwen 4 35B-A3B（Miau 网关）。轻量 MoE 架构，支持视觉与大体积多图输入，极低成本日常创作与对话，可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -404,13 +404,16 @@ export function isUncensoredModel(modelId: string): boolean {
 }
 
 /**
- * 实测明确不接受远程 HTTPS 图片 URL 的模型列表（仅支持内联 base64，或纯文本模型）：
- * - `deepseek-v4.1-flash-abliterated-fast`：直连 OriginTensor 实测 URL 一律 HTTP 400，base64 均 200；
- * - `qwen4-35b-a3b-uncensored`：同上，URL 一律 HTTP 400，base64 均 200；
- * - `GLM-5.3-Uncensored`：纯文本模型（URL 与 base64 均 400），跳过 URL 转存避免无意义上传。
+ * 明确不接受远程 HTTPS 图片 URL 的模型列表（仅支持内联 base64，或纯文本模型）：
+ * 按 2026-12-13 OriginTensor 官方工单答复与实测确认：
+ * - `deepseek-v4.1-flash-abliterated-fast`：视觉模型，统一采用内联 base64 接入（单包上限 64MB），暂不支持远程图片 URL；
+ * - `DeepSeek-V4.1-Flash-1017-Uncensored`：视觉模型，统一采用内联 base64 接入（单包上限约 4MB），暂不支持远程图片 URL；
+ * - `qwen4-35b-a3b-uncensored`：视觉模型，统一采用内联 base64 接入（单包上限 64MB），暂不支持远程图片 URL；
+ * - `GLM-5.3-Uncensored`：纯文本模型（URL 与 base64 均不支持），跳过 URL 转存避免无意义上传。
  */
 export const NON_REMOTE_IMAGE_URL_MODEL_IDS = Object.freeze([
   'deepseek-v4.1-flash-abliterated-fast',
+  'DeepSeek-V4.1-Flash-1017-Uncensored',
   'qwen4-35b-a3b-uncensored',
   'GLM-5.3-Uncensored',
 ] as const)
