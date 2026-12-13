@@ -17,9 +17,10 @@ import {
 } from './anthropicUsageRepair'
 import type { CodexProviderConfig } from './codexLaunch'
 import { notePlatformSpend } from '../services/auth/platformSpend'
+import { supportsRemoteImageUrl } from '../../shared/modelSettings'
 import { inferModelFamily } from './gatewayModelRouting'
 import { rewriteOmniMediaInput } from './omniMediaInput'
-import { evictStaleToolImages } from './staleToolImages'
+import { evictStaleToolImages, type StaleToolImageOptions } from './staleToolImages'
 import {
   hasInjectedXaiServerTools,
   injectXaiServerTools,
@@ -595,6 +596,8 @@ interface CompatibilityBridgeTransport {
    * (那是用户自填的 Miau Key)。
    */
   platformHeaders?: (target: URL) => Record<string, string> | null
+  /** Optional per-request options for outbound stale tool image eviction. */
+  staleToolImageOptions?: (body: JsonObject) => StaleToolImageOptions | undefined
   /** Optional in-place tweak applied to a `/responses` body after flattening. */
   transformBody?: (body: JsonObject, signal: AbortSignal) => void | Promise<void>
 }
@@ -658,7 +661,10 @@ async function startCompatibilityBridgeServer(
         // 之前:两条桥共用这段信封,Claude / 千问 / DeepSeek / xAI 都受益。
         // 失败放行:这只是瘦身,出任何岔子都不能把用户的请求打成 502。
         try {
-          const eviction = evictStaleToolImages(flattened.body)
+          const eviction = evictStaleToolImages(
+            flattened.body,
+            transport.staleToolImageOptions?.(flattened.body),
+          )
           if (eviction.evicted > 0) {
             console.info(
               `[bridge] 淘汰旧工具图 ${eviction.evicted} 张(释放 ${Math.round(eviction.freedBytes / 1024)} KB),保留 ${eviction.retained} 张`,
@@ -779,6 +785,13 @@ function parseUpstreamBase(upstreamBaseUrl: string, label: string): URL {
   return upstreamBase
 }
 
+function isInlineImageOffloadDisabledByEnv(): boolean {
+  return (
+    process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD === '1'
+    || process.env.CATIMATION_DISABLE_R2_ASSETS === '1'
+  )
+}
+
 /**
  * Starts a loopback proxy that adapts Codex namespace tools to standard Responses calls.
  *
@@ -802,6 +815,14 @@ export async function startResponsesCompatibilityProxy(
     fetch: xaiServerTools
       ? createXaiServerToolsFallbackFetch(fetch, xaiServerTools, rejection)
       : fetch,
+    // 走 R2 URL 转存的模型（千问 / DeepSeek 火山与官方 / Gemini / Grok 等）出网时只发短 URL，
+    // 不受 64 MB 原图 base64 请求体上限约束：放开 MB 限制，只按 20 张高水位 / 整批 8 张 / 压缩 3 张控制。
+    // 仅收内联 base64 的模型（如 OriginTensor）或禁用/未挂 R2 转存时，仍严格执行 50 MiB 防 413 上限。
+    staleToolImageOptions: (body) => {
+      if (!offloadInlineImages || isInlineImageOffloadDisabledByEnv()) return undefined
+      const model = typeof body.model === 'string' ? body.model : ''
+      return supportsRemoteImageUrl(model) ? { maxBytes: Number.POSITIVE_INFINITY } : undefined
+    },
     transformBody: async (body, signal) => {
       rewriteOmniMediaInput(body)
       if (offloadInlineImages) {
