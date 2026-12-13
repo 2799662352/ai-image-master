@@ -27,6 +27,8 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
   it('supportsRemoteImageUrl blocks known base64-only / text-only OriginTensor models and allows URL-capable models', () => {
     expect(supportsRemoteImageUrl('deepseek-v4.1-flash-abliterated-fast')).toBe(false)
     expect(supportsRemoteImageUrl('DEEPSEEK-V4.1-FLASH-ABLITERATED-FAST')).toBe(false)
+    expect(supportsRemoteImageUrl('DeepSeek-V4.1-Flash-1017-Uncensored')).toBe(false)
+    expect(supportsRemoteImageUrl('deepseek-v4.1-flash-1017-uncensored')).toBe(false)
     expect(supportsRemoteImageUrl('qwen4-35b-a3b-uncensored')).toBe(false)
     expect(supportsRemoteImageUrl('GLM-5.3-Uncensored')).toBe(false)
     expect(supportsRemoteImageUrl('glm-5.3-uncensored')).toBe(false)
@@ -34,7 +36,6 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(supportsRemoteImageUrl(undefined)).toBe(false)
 
     for (const model of [
-      'DeepSeek-V4.1-Flash-1017-Uncensored',
       'deepseek-v4.1-flash-1017-abliterated',
       'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
       'GLM-5.3-Flash-Uncensored',
@@ -84,7 +85,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     const dataTiny = makeDataUrl('image/png', tiny)
 
     const body: Record<string, unknown> = {
-      model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+      model: 'deepseek-v4.1-flash-1017-abliterated',
       input: [
         {
           role: 'user',
@@ -132,7 +133,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     // Turn 2: Codex replays same images -> 100% encodedCache hit, ZERO base64 decodes & ZERO network uploads!
     const bufferFromSpy = vi.spyOn(Buffer, 'from')
     const turn2: Record<string, unknown> = {
-      model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+      model: 'deepseek-v4.1-flash-1017-abliterated',
       input: [
         { role: 'user', content: [{ type: 'input_image', image_url: dataA }, { type: 'input_image', image_url: dataB }] },
       ],
@@ -150,7 +151,12 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     const offload = createR2InlineImageOffloader({ uploader })
     const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
 
-    for (const model of ['deepseek-v4.1-flash-abliterated-fast', 'qwen4-35b-a3b-uncensored', 'GLM-5.3-Uncensored']) {
+    for (const model of [
+      'deepseek-v4.1-flash-abliterated-fast',
+      'DeepSeek-V4.1-Flash-1017-Uncensored',
+      'qwen4-35b-a3b-uncensored',
+      'GLM-5.3-Uncensored',
+    ]) {
       const body: Record<string, unknown> = {
         model,
         input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
@@ -208,7 +214,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
 
     process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD = '1'
     const body1: Record<string, unknown> = {
-      model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+      model: 'deepseek-v4.1-flash-1017-abliterated',
       input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
     }
     expect((await offload(body1)).offloaded).toBe(0)
@@ -216,7 +222,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     delete process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD
     process.env.CATIMATION_DISABLE_R2_ASSETS = '1'
     const body2: Record<string, unknown> = {
-      model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+      model: 'deepseek-v4.1-flash-1017-abliterated',
       input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
     }
     expect((await offload(body2)).offloaded).toBe(0)
@@ -263,7 +269,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+          model: 'deepseek-v4.1-flash-1017-abliterated',
           input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
         }),
       })
@@ -276,7 +282,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'DeepSeek-V4.1-Flash-1017-Uncensored',
+          model: 'deepseek-v4.1-flash-1017-abliterated',
           input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
         }),
       })
