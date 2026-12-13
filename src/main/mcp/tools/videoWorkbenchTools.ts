@@ -148,7 +148,7 @@ const cardInputSchema = z.object({
     + 'the 1080p final (valid 7 days, reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
   ),
   referenceImages: z.array(z.string()).max(50).optional().describe(
-    'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL. '
+    'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL / wbref://<cardId>/referenceImages/<0-based-index> (reuse an image already on another card on this page). '
     + 'LOOK BEFORE YOU WRITE: view_image ONE representative reference first and write the prompt from what '
     + 'you actually see (subject, framing, palette, wardrobe) — a prompt inferred from the filename '
     + 'contradicts the picture, and the model follows the picture. This does NOT conflict with the rule '
@@ -156,11 +156,11 @@ const cardInputSchema = z.object({
   ),
   referenceVideos: z.array(z.string()).max(10).optional().describe(
     'Up to 3 reference videos, combined ≤15s — model "2.5" raises this to 10 videos combined ≤30s ("2.5-flash": 5). '
-    + 'Required for mode edit_video / extend_video.',
+    + 'Accepts local path / https URL / asset://assetId / wbref://<cardId>/referenceVideos/<index>. Required for mode edit_video / extend_video.',
   ),
   referenceAudios: z.array(z.string()).max(10).optional().describe(
     'Up to 3 reference audios, combined ≤15s — model "2.5" raises this to 10 audios combined ≤30s ("2.5-flash": 5) '
-    + 'and both "2.5" and "2.5-flash" accept audio-only references.',
+    + 'and both "2.5" and "2.5-flash" accept audio-only references. Also accepts wbref://<cardId>/referenceAudios/<index>.',
   ),
   documentOrLink: zDocumentOrLink(),
   multiShot: zMultiShot(),

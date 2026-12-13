@@ -112,7 +112,7 @@ import {
   type UploadEntry,
   type UploadVerdict,
 } from './materialUploadCache'
-import { exportWorkbenchIR, planApplyIR } from './workbenchIR'
+import { exportWorkbenchIR, parseWbref, planApplyIR } from './workbenchIR'
 import { scopedView } from './threadScope'
 import { resetThreadObservationsForTest } from './threadObservation'
 import {
@@ -128,6 +128,27 @@ import {
 } from './workbenchHistory'
 
 export { buildCard, toMaterial } from './cardSpec'
+
+/**
+ * 解析同页/同工作台跨卡素材引用 `wbref://<cardId>/<kind>/<index>`（用于 addCards / updateCard）。
+ * 非 wbref 条目原样透传；解析失败或槽位类型不匹配时直接抛错，避免把死占位字符串写进卡片。
+ */
+function resolveMaterialEntry(
+  entry: string | VideoWorkbenchMaterial,
+  expectedKind: MaterialKind,
+  cardById: ReadonlyMap<string, VideoWorkbenchCard>,
+): string | VideoWorkbenchMaterial {
+  const rawSrc = typeof entry === 'string' ? entry : entry?.src
+  if (typeof rawSrc !== 'string' || !rawSrc.startsWith('wbref://')) return entry
+  const parsed = parseWbref(rawSrc)
+  const original = parsed && parsed.kind === expectedKind
+    ? cardById.get(parsed.cardId)?.[parsed.kind]?.[parsed.index]
+    : undefined
+  if (!original) {
+    throw new Error(`无法解析跨卡素材引用: ${rawSrc}（来源卡片不存在、槽位类型不匹配或下标越界）`)
+  }
+  return { ...original }
+}
 
 /** 卡片持久化防抖窗口(打字高频更新不打爆 IndexedDB)。 */
 const PERSIST_DEBOUNCE_MS = 500
@@ -1876,12 +1897,26 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       throw new Error(`board not found: ${opts.boardId}`)
     }
 
+    const cardById = new Map(get().cards.map((c) => [c.id, c]))
+    const resolvedInputs = inputs.map((input) => ({
+      ...input,
+      ...(input.referenceImages !== undefined
+        ? { referenceImages: input.referenceImages.map((m) => resolveMaterialEntry(m, 'referenceImages', cardById)) }
+        : {}),
+      ...(input.referenceVideos !== undefined
+        ? { referenceVideos: input.referenceVideos.map((m) => resolveMaterialEntry(m, 'referenceVideos', cardById)) }
+        : {}),
+      ...(input.referenceAudios !== undefined
+        ? { referenceAudios: input.referenceAudios.map((m) => resolveMaterialEntry(m, 'referenceAudios', cardById)) }
+        : {}),
+    }))
+
     set((state) => {
       if (!anchor) {
         const boardId = opts?.boardId ?? state.activeBoardId
         targetBoardId = boardId
         const base = state.cards.filter((c) => c.boardId === boardId).length
-        inputs.forEach((input, i) => created.push(buildCard(input, base + i, boardId)))
+        resolvedInputs.forEach((input, i) => created.push(buildCard(input, base + i, boardId)))
         return {
           cards: [...state.cards, ...created],
           revision: state.revision + 1,
@@ -1898,7 +1933,7 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       const anchorCard = state.cards[at]
       targetBoardId = anchorCard.boardId
       // order 交给紧随其后的 reorderBoard 压实,这里的 0 只是占位。
-      inputs.forEach((input) => created.push(buildCard(input, 0, anchorCard.boardId)))
+      resolvedInputs.forEach((input) => created.push(buildCard(input, 0, anchorCard.boardId)))
       const next = [...state.cards]
       next.splice(anchor.afterCardId ? at + 1 : at, 0, ...created)
       return {
@@ -1930,6 +1965,25 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
   },
 
   updateCard: (id, patch) => {
+    const cardById =
+      patch.referenceImages !== undefined ||
+      patch.referenceVideos !== undefined ||
+      patch.referenceAudios !== undefined
+        ? new Map(get().cards.map((c) => [c.id, c]))
+        : null
+    const resolvedImages =
+      patch.referenceImages !== undefined && cardById
+        ? patch.referenceImages.map((m) => toMaterial(resolveMaterialEntry(m, 'referenceImages', cardById)))
+        : undefined
+    const resolvedVideos =
+      patch.referenceVideos !== undefined && cardById
+        ? patch.referenceVideos.map((m) => toMaterial(resolveMaterialEntry(m, 'referenceVideos', cardById)))
+        : undefined
+    const resolvedAudios =
+      patch.referenceAudios !== undefined && cardById
+        ? patch.referenceAudios.map((m) => toMaterial(resolveMaterialEntry(m, 'referenceAudios', cardById)))
+        : undefined
+
     let updated: VideoWorkbenchCard | null = null
     set((state) => {
       const cards = state.cards.map((card) => {
@@ -1969,14 +2023,14 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
             : {}),
           // 按**这次改完之后**的模型截断:同一个 patch 里可能既换模型又换素材,
           // 用 card.model(旧值)会把升到 2.5 后本该收下的图当场切掉。
-          ...(patch.referenceImages !== undefined
-            ? { referenceImages: clampMaterials(patch.referenceImages.map(toMaterial), 'referenceImages', nextModel) }
+          ...(resolvedImages !== undefined
+            ? { referenceImages: clampMaterials(resolvedImages, 'referenceImages', nextModel) }
             : {}),
-          ...(patch.referenceVideos !== undefined
-            ? { referenceVideos: clampMaterials(patch.referenceVideos.map(toMaterial), 'referenceVideos', nextModel) }
+          ...(resolvedVideos !== undefined
+            ? { referenceVideos: clampMaterials(resolvedVideos, 'referenceVideos', nextModel) }
             : {}),
-          ...(patch.referenceAudios !== undefined
-            ? { referenceAudios: clampMaterials(patch.referenceAudios.map(toMaterial), 'referenceAudios', nextModel) }
+          ...(resolvedAudios !== undefined
+            ? { referenceAudios: clampMaterials(resolvedAudios, 'referenceAudios', nextModel) }
             : {}),
           updatedAt: Date.now(),
           // 规格版本 +1:agent 手里那份带旧 rev 的 IR 后续就写不进这张卡了。

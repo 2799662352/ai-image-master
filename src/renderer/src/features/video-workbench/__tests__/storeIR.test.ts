@@ -430,6 +430,38 @@ describe('exportIR / applyIR', () => {
     expect(state().selectionAnchorId).toBeUndefined()
   })
 
+  it('addCards 与 updateCard 支持 wbref://<cardId>/<kind>/<index> 复用同页其他卡片素材,无效引用直接抛错', () => {
+    const [c1] = state().addCards([
+      {
+        prompt: '第一镜',
+        referenceImages: [{ name: '0001.jpg', src: 'C:\\manga\\0001.jpg' }],
+      },
+    ])
+    const [c2] = state().addCards([
+      {
+        prompt: '第二镜引用【@图片1】',
+        referenceImages: [`wbref://${c1}/referenceImages/0`],
+      },
+    ])
+    const card2 = state().cards.find((c) => c.id === c2)!
+    expect(card2.referenceImages).toHaveLength(1)
+    expect(card2.referenceImages[0].name).toBe('0001.jpg')
+    expect(card2.referenceImages[0].src).toBe('C:\\manga\\0001.jpg')
+
+    const [c3] = state().addCards([{ prompt: '第三镜' }])
+    state().updateCard(c3, { referenceImages: [`wbref://${c1}/referenceImages/0`] })
+    const card3 = state().cards.find((c) => c.id === c3)!
+    expect(card3.referenceImages[0].src).toBe('C:\\manga\\0001.jpg')
+
+    // 越界 / 槽位类型不匹配 → 响亮拒绝,不把死占位字符串写进卡片
+    expect(() =>
+      state().addCards([{ prompt: '坏引用', referenceImages: [`wbref://${c1}/referenceImages/9`] }]),
+    ).toThrow(/跨卡素材引用/)
+    expect(() =>
+      state().updateCard(c3, { referenceImages: [`wbref://${c1}/referenceVideos/0`] }),
+    ).toThrow(/跨卡素材引用/)
+  })
+
   it('applyIR 切页会持久化 activeBoardId', async () => {
     const second = state().addBoard('第二幕')
     state().switchBoard(state().boards[0].id)

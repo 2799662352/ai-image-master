@@ -411,8 +411,8 @@
 .vw-at-popup {
   position: fixed;
   z-index: 90;
-  min-width: 260px;
-  max-width: 420px;
+  min-width: 280px;
+  max-width: 460px;
   max-height: 280px;
   overflow-y: auto;
   /* 列表到顶/到底继续滚时不把滚动链回页面(滚轮穿透兜底,配合 wheel 处理) */
@@ -422,21 +422,33 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
 }
 
-/* @ 建议分组标题(本页素材 / 人像库) */
+/* @ 建议分组标题(本卡素材 / 本页其他卡片素材 / 人像库) */
 .vw-at-group-label {
-  padding: 6px 10px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 3px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.48);
   user-select: none;
+}
+
+.vw-at-group-hint {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: rgba(255, 255, 255, 0.3);
 }
 
 .vw-at-group-label + .vw-at-group-label,
 .vw-at-item + .vw-at-group-label {
-  border-top: 1px solid #27272a;
-  margin-top: 4px;
+  border-top: 1px solid #3f3f46;
+  margin-top: 6px;
+  padding-top: 8px;
 }
 
 .vw-at-item {
@@ -476,13 +488,27 @@
   color: #fce300;
   font-weight: 700;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .vw-at-detail {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.48);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.vw-at-tag {
+  font-size: 10px;
+  color: rgba(252, 227, 0, 0.82);
+  background: rgba(252, 227, 0, 0.1);
+  border: 1px solid rgba(252, 227, 0, 0.28);
+  border-radius: 3px;
+  padding: 1px 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* chip 悬停预览浮层 */
