@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PortraitAssetItem } from '../../../features/portrait-library/portraitLibraryShared'
 import {
   RichPromptInput,
+  computePopupPosition,
   extractPlainText,
   textToHtml,
   type PageMaterialRef,
@@ -129,11 +130,14 @@ describe('RichPromptInput @ 建议', () => {
   })
 })
 
-describe('@ 建议分组(本页素材 / 人像库)', () => {
+describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', () => {
   const PAGE_MATERIAL: PageMaterialRef = {
     kind: 'image',
-    material: { name: '别卡的图.png', src: 'data:image/png;base64,OTHER' },
+    material: { name: '0001.jpg', src: 'data:image/png;base64,OTHER' },
     thumbSrc: 'data:image/png;base64,OTHER',
+    sourceCardNumber: 1,
+    sourceIndex1: 1,
+    sourceCardSummary: '绿青馆大广间开场',
   }
   const ASSET: PortraitAssetItem = {
     id: 'row1',
@@ -144,7 +148,7 @@ describe('@ 建议分组(本页素材 / 人像库)', () => {
     previewUrl: 'https://cdn/x.jpg',
   }
 
-  it('本页素材(本卡+其他卡)排前带标题,人像库独立次分组排后', async () => {
+  it('本卡素材 / 本页其他卡片素材 / 人像库三组独立分隔,并展示来源卡号、文件名与目标槽位', async () => {
     render(
       <RichPromptInput
         value=""
@@ -159,18 +163,139 @@ describe('@ 建议分组(本页素材 / 人像库)', () => {
     await screen.findByRole('button', { name: /赛博猫/ })
 
     const text = popup.textContent ?? ''
-    const iPageHeader = text.indexOf('本页素材')
+    const iOwnHeader = text.indexOf('本卡素材')
     const iExisting = text.indexOf('图片1')
-    const iCross = text.indexOf('别卡的图.png')
+    const iPageHeader = text.indexOf('本页其他卡片素材')
+    const iCross = text.indexOf('#01 图片1')
+    const iCrossFile = text.indexOf('0001.jpg')
+    const iTargetBadge = text.indexOf('+图片2')
     const iAssetHeader = text.indexOf('人像库')
     const iAsset = text.indexOf('赛博猫')
-    expect(iPageHeader).toBeGreaterThanOrEqual(0)
-    expect(iExisting).toBeGreaterThan(iPageHeader)
-    expect(iCross).toBeGreaterThan(iExisting)
+    expect(iOwnHeader).toBeGreaterThanOrEqual(0)
+    expect(iExisting).toBeGreaterThan(iOwnHeader)
+    expect(iPageHeader).toBeGreaterThan(iExisting)
+    expect(iCross).toBeGreaterThan(iPageHeader)
+    expect(iCrossFile).toBeGreaterThan(iCross)
+    expect(iTargetBadge).toBeGreaterThan(iCrossFile)
     expect(iAssetHeader).toBeGreaterThan(iCross)
     expect(iAsset).toBeGreaterThan(iAssetHeader)
-    // 分组标题不是按钮(不参与键盘高亮)
-    expect(popup.querySelectorAll('.vw-at-group-label')).toHaveLength(2)
+    // 三个分组标题都不是按钮(不参与键盘高亮),且彼此独立隔开
+    const headers = popup.querySelectorAll('.vw-at-group-label')
+    expect(headers).toHaveLength(3)
+    expect(headers[0].getAttribute('data-group')).toBe('existing')
+    expect(headers[1].getAttribute('data-group')).toBe('material')
+    expect(headers[2].getAttribute('data-group')).toBe('asset')
+  })
+
+  it('跨卡素材按来源卡号(#01)/文件名/卡片摘要均可搜索过滤', async () => {
+    const secondPageMat: PageMaterialRef = {
+      kind: 'image',
+      material: { name: '0024.jpg', src: 'data:image/png;base64,SECOND' },
+      thumbSrc: 'data:image/png;base64,SECOND',
+      sourceCardNumber: 4,
+      sourceIndex1: 2,
+      sourceCardSummary: '女王金冠特写',
+    }
+    render(
+      <RichPromptInput
+        value=""
+        mediaRefs={[]}
+        onChange={vi.fn()}
+        getPageMaterials={() => [PAGE_MATERIAL, secondPageMat]}
+      />,
+    )
+    const editor = screen.getByRole('textbox')
+    await typeInEditor(editor, '@#04')
+    const popup = await screen.findByTestId('vw-at-popup')
+    expect(popup.textContent).toContain('#04 图片2')
+    expect(popup.textContent).toContain('0024.jpg')
+    expect(popup.textContent).not.toContain('#01 图片1')
+
+    await typeInEditor(editor, '@金冠')
+    expect(popup.textContent).toContain('#04 图片2')
+    expect(popup.textContent).not.toContain('#01 图片1')
+  })
+
+  it('本页其他卡片的本地路径图片自动经缩略图解析出 <img> 而非 emoji 占位', async () => {
+    const prevApi = (window as unknown as { electronAPI?: unknown }).electronAPI
+    const prevCreate = URL.createObjectURL
+    const prevRevoke = URL.revokeObjectURL
+    URL.createObjectURL = vi.fn(() => 'blob:mock-local-0001')
+    URL.revokeObjectURL = vi.fn()
+    ;(window as unknown as { electronAPI?: unknown }).electronAPI = {
+      attachments: {
+        readMediaThumb: vi.fn().mockResolvedValue({
+          ok: true,
+          base64: 'AAAA',
+          mime: 'image/jpeg',
+        }),
+      },
+    }
+    try {
+      const localOther: PageMaterialRef = {
+        kind: 'image',
+        material: { name: '0001.jpg', src: 'C:\\manga\\0001.jpg' },
+        sourceCardNumber: 1,
+        sourceIndex1: 1,
+      }
+      render(
+        <RichPromptInput
+          value=""
+          mediaRefs={[]}
+          onChange={vi.fn()}
+          getPageMaterials={() => [localOther]}
+        />,
+      )
+      await typeInEditor(screen.getByRole('textbox'), '@')
+      const popup = await screen.findByTestId('vw-at-popup')
+      await vi.waitFor(() => {
+        const img = popup.querySelector<HTMLImageElement>('button[data-source="material"] img.vw-at-thumb')
+        expect(img).not.toBeNull()
+        expect(img?.src).toBe('blob:mock-local-0001')
+      })
+    } finally {
+      ;(window as unknown as { electronAPI?: unknown }).electronAPI = prevApi
+      URL.createObjectURL = prevCreate
+      URL.revokeObjectURL = prevRevoke
+    }
+  })
+
+  it('选中跨卡素材后父层紧接着更新 mediaRefs:chip 立刻拿到真实缩略图(不被 skipSync 吞掉)', async () => {
+    let currentRefs: PromptMediaRef[] = []
+    let currentVal = ''
+    const { rerender } = render(
+      <RichPromptInput
+        value={currentVal}
+        mediaRefs={currentRefs}
+        onChange={(v) => {
+          currentVal = v
+        }}
+        getPageMaterials={() => [PAGE_MATERIAL]}
+        onPickMaterial={() => ({ kind: 'image', index1: 1 })}
+      />,
+    )
+    const editor = screen.getByRole('textbox')
+    await typeInEditor(editor, '@')
+    const item = await screen.findByRole('button', { name: /#01 图片1/ })
+    await act(async () => {
+      fireEvent.click(item)
+    })
+    // 父组件同步把新加入的素材塞进 mediaRefs 并回传更新后的 value
+    currentRefs = [{ kind: 'image', index1: 1, name: '0001.jpg', thumbSrc: 'data:image/png;base64,OTHER' }]
+    rerender(
+      <RichPromptInput
+        value={currentVal}
+        mediaRefs={currentRefs}
+        onChange={(v) => {
+          currentVal = v
+        }}
+        getPageMaterials={() => [PAGE_MATERIAL]}
+        onPickMaterial={() => ({ kind: 'image', index1: 1 })}
+      />,
+    )
+    const chipImg = editor.querySelector<HTMLImageElement>('.vw-token-node img.vw-token-thumb')
+    expect(chipImg).not.toBeNull()
+    expect(chipImg?.src).toBe('data:image/png;base64,OTHER')
   })
 
   // 2026-09-22 反馈:「只能 @ 12 张素材,有多少就能 @ 多少,视频 音频 音乐都要有」。
@@ -203,7 +328,7 @@ describe('@ 建议分组(本页素材 / 人像库)', () => {
     const existing = popup.querySelectorAll('button[data-source="existing"]')
     expect(existing).toHaveLength(27)
     // 其他卡片素材与人像库不被本卡素材挤掉
-    expect(screen.getByRole('button', { name: /别卡的图\.png/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /0001\.jpg/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /赛博猫/ })).toBeTruthy()
   })
 
@@ -223,14 +348,14 @@ describe('@ 建议分组(本页素材 / 人像库)', () => {
     await typeInEditor(editor, '@')
     await screen.findByRole('button', { name: /赛博猫/ })
 
-    // 初始高亮在「本页素材」组第 1 项
+    // 初始高亮在「本卡素材」组第 1 项
     expect(screen.getByRole('button', { name: /图片1/ }).className).toContain('vw-at-active')
     // ↓ 跨过组边界移到「人像库」项
     await act(async () => {
       fireEvent.keyDown(editor, { key: 'ArrowDown' })
     })
     expect(screen.getByRole('button', { name: /赛博猫/ }).className).toContain('vw-at-active')
-    // ↑ 回到本页素材组
+    // ↑ 回到本卡素材组
     await act(async () => {
       fireEvent.keyDown(editor, { key: 'ArrowUp' })
     })
@@ -259,12 +384,107 @@ describe('@ 建议分组(本页素材 / 人像库)', () => {
       />,
     )
     await typeInEditor(screen.getByRole('textbox'), '@')
-    const item = await screen.findByRole('button', { name: /别卡的图/ })
+    const item = await screen.findByRole('button', { name: /#01 图片1/ })
     await act(async () => {
       fireEvent.click(item)
     })
     expect(onPickMaterial).toHaveBeenCalledWith(PAGE_MATERIAL)
     expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('【@图片5】'))
+  })
+})
+
+describe('@ 弹层滚动跟随与视口防错位', () => {
+  it('computePopupPosition:常规放在光标下方,接近底部时自动翻转到上方,滚出可视区返回 null', () => {
+    const clip = { top: 60, bottom: 700, left: 0, right: 1200 }
+    const vp = { width: 1280, height: 800 }
+    const size = { width: 340, height: 240 }
+
+    // 正常空间足够 → 放在光标下方 24px
+    expect(computePopupPosition({ top: 200, left: 100 }, clip, size, vp)).toEqual({ top: 224, left: 100 })
+    // 靠近右侧边缘 → 水平夹在视口内
+    expect(computePopupPosition({ top: 200, left: 1180 }, clip, size, vp)).toEqual({ top: 224, left: 932 })
+    // 靠近视口底部(620+24+240 > 792)→ 自动翻到光标上方(620-240-6 = 374)
+    expect(computePopupPosition({ top: 620, left: 100 }, clip, size, vp)).toEqual({ top: 374, left: 100 })
+    // 光标已滚出裁切区顶部(< 60-4)→ 返回 null(关闭弹层)
+    expect(computePopupPosition({ top: 40, left: 100 }, clip, size, vp)).toBeNull()
+    // 光标已滚出裁切区底部(> 700+4)→ 返回 null(关闭弹层)
+    expect(computePopupPosition({ top: 720, left: 100 }, clip, size, vp)).toBeNull()
+  })
+
+  it('外部容器滚动时弹层跟随最新光标位置;光标滚出可视区后自动关闭;弹层自身滚动不受影响', async () => {
+    const scrollBox = document.createElement('div')
+    scrollBox.style.overflowY = 'auto'
+    document.body.appendChild(scrollBox)
+    try {
+      let caretTop = 260
+      let editorTop = 180
+      let editorBottom = 340
+
+      const { container } = render(<RichPromptInput value="" mediaRefs={REFS} onChange={vi.fn()} />, {
+        container: scrollBox,
+      })
+      const editor = container.querySelector<HTMLElement>('[role="textbox"]')!
+      vi.spyOn(scrollBox, 'getBoundingClientRect').mockImplementation(
+        () => ({ top: 60, bottom: 720, left: 0, right: 1200, width: 1200, height: 660, x: 0, y: 60, toJSON: () => ({}) } as DOMRect),
+      )
+      vi.spyOn(editor, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            top: editorTop,
+            bottom: editorBottom,
+            left: 80,
+            right: 900,
+            width: 820,
+            height: editorBottom - editorTop,
+            x: 80,
+            y: editorTop,
+            toJSON: () => ({}),
+          }) as DOMRect,
+      )
+      const prevGetClientRects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
+      Object.defineProperty(Range.prototype, 'getClientRects', {
+        configurable: true,
+        writable: true,
+        value: () =>
+          [{ top: caretTop, left: 140, bottom: caretTop + 18, right: 142, width: 2, height: 18, x: 140, y: caretTop }] as unknown as DOMRectList,
+      })
+      try {
+        await typeInEditor(editor, '@')
+        const popup = await screen.findByTestId('vw-at-popup')
+        expect(popup.style.top).toBe('284px')
+
+        // 弹层自身滚动列表 → 不关闭、不位移
+        await act(async () => {
+          popup.dispatchEvent(new Event('scroll', { bubbles: false }))
+        })
+        expect(screen.queryByTestId('vw-at-popup')).not.toBeNull()
+        expect(popup.style.top).toBe('284px')
+
+        // 用户滚动外部页面滚轮(光标随卡片上移 100px)→ 弹层实时跟随上移 100px,不错位
+        caretTop = 160
+        editorTop = 80
+        editorBottom = 240
+        await act(async () => {
+          scrollBox.dispatchEvent(new Event('scroll', { bubbles: false }))
+        })
+        expect(screen.queryByTestId('vw-at-popup')).not.toBeNull()
+        expect(popup.style.top).toBe('184px')
+
+        // 继续大幅滚动让光标滚出顶部可视区 → 弹层自动关闭,绝不悬空盖住下方视频
+        caretTop = 30
+        editorTop = -40
+        editorBottom = 100
+        await act(async () => {
+          scrollBox.dispatchEvent(new Event('scroll', { bubbles: false }))
+        })
+        expect(screen.queryByTestId('vw-at-popup')).toBeNull()
+      } finally {
+        if (prevGetClientRects) Object.defineProperty(Range.prototype, 'getClientRects', prevGetClientRects)
+        else delete (Range.prototype as unknown as Record<string, unknown>).getClientRects
+      }
+    } finally {
+      scrollBox.remove()
+    }
   })
 })
 

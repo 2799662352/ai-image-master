@@ -65,13 +65,13 @@ function makeWbref(cardId: string, kind: MaterialKind, index: number): string {
   return `${WBREF_PREFIX}${cardId}/${kind}/${index}`
 }
 
-interface ParsedWbref {
+export interface ParsedWbref {
   cardId: string
   kind: MaterialKind
   index: number
 }
 
-function parseWbref(src: string): ParsedWbref | null {
+export function parseWbref(src: string): ParsedWbref | null {
   if (!src.startsWith(WBREF_PREFIX)) return null
   const parts = src.slice(WBREF_PREFIX.length).split('/')
   if (parts.length !== 3) return null

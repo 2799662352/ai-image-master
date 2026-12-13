@@ -713,7 +713,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
     [card.id, moveMaterial, updateCard],
   )
 
-  /** @ 建议「本页素材」分组:页面其他卡片素材(弹层打开时快照,去重排除本卡已有)。 */
+  /** @ 建议「本页其他卡片素材」分组:当前页其他卡片素材(按页内序号 #01/#02 排序,去重排除本卡已有,且过滤掉本卡模式不接受的媒体类型)。 */
   const getPageMaterials = useCallback((): PageMaterialRef[] => {
     const state = useVideoWorkbenchStore.getState()
     const current = state.cards.find((c) => c.id === card.id)
@@ -724,29 +724,51 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
         ...(current?.referenceAudios ?? []),
       ].map((m) => m.src),
     )
+    const boardCards = state.cards
+      .filter((c) => c.boardId === card.boardId)
+      .sort((a, b) => a.order - b.order)
     const seen = new Set<string>()
     const out: PageMaterialRef[] = []
-    for (const c of state.cards) {
-      // 「本页素材」只收当前页的其他卡片(页与页之间素材隔离)
-      if (c.id === card.id || c.boardId !== card.boardId) continue
+    const mode = current?.mode ?? card.mode
+    const model = current?.model ?? card.model
+    const allowedKinds: Record<MediaTokenKind, boolean> = {
+      image: modeLimit(mode, 'image', model) > 0,
+      video: modeLimit(mode, 'video', model) > 0,
+      audio: modeLimit(mode, 'audio', model) > 0,
+    }
+    boardCards.forEach((c, boardIdx) => {
+      // 「本页其他卡片素材」只收当前页的其他卡片(页与页之间素材隔离)
+      if (c.id === card.id) return
+      const cardNumber = boardIdx + 1
+      const rawSummary = c.summary?.trim() || c.prompt.replace(/【@[^】]+】/g, '').replace(/\s+/g, ' ').trim()
+      const cardSummary = rawSummary.length > 18 ? `${rawSummary.slice(0, 18)}…` : rawSummary
       const collect = (kind: MediaTokenKind, list: VideoWorkbenchMaterial[]) => {
-        for (const m of list) {
-          if (own.has(m.src) || seen.has(m.src)) continue
+        if (!allowedKinds[kind]) return
+        list.forEach((m, slotIdx) => {
+          if (own.has(m.src) || seen.has(m.src)) return
           seen.add(m.src)
-          // 只有可直连地址(previewUrl / data: / https)才出缩略图,本地路径回落 emoji
+          // 可直连地址(previewUrl / data: / https)首帧即出图;本地路径 / asset:// / 视频帧由
+          // RichPromptInput 内 useMaterialThumbSrcs 惰性解析(复用共享 blob 缓存)
           const direct =
             m.previewUrl ?? (m.src.startsWith('data:') || m.src.startsWith('http') ? m.src : undefined)
-          out.push({ kind, material: m, ...(direct ? { thumbSrc: direct } : {}) })
-        }
+          out.push({
+            kind,
+            material: m,
+            sourceCardNumber: cardNumber,
+            sourceIndex1: slotIdx + 1,
+            ...(cardSummary ? { sourceCardSummary: cardSummary } : {}),
+            ...(direct ? { thumbSrc: direct } : {}),
+          })
+        })
       }
       collect('image', c.referenceImages)
       collect('video', c.referenceVideos)
       collect('audio', c.referenceAudios)
-    }
+    })
     return out
-  }, [card.id])
+  }, [card.id, card.boardId, card.mode, card.model])
 
-  /** @ 建议选中其他卡片素材:入本卡素材并返回 token 序号(超限返回 null)。 */
+  /** @ 建议选中其他卡片素材:入本卡素材并返回 token 序号(超限时弹提示并返回 null)。 */
   const handlePickMaterial = useCallback(
     (ref: PageMaterialRef): { kind: MediaTokenKind; index1: number } | null => {
       const field = KIND_TO_FIELD[ref.kind]
@@ -755,7 +777,17 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
       const list = current[field]
       const existing = list.findIndex((m) => m.src === ref.material.src)
       if (existing >= 0) return { kind: ref.kind, index1: existing + 1 }
-      if (list.length >= modeLimit(current.mode, ref.kind, current.model)) return null
+      const limit = modeLimit(current.mode, ref.kind, current.model)
+      if (list.length >= limit) {
+        const kindLabel = ref.kind === 'image' ? '参考图' : ref.kind === 'video' ? '参考视频' : '参考音频'
+        useToastStore.getState().addToast({
+          type: 'warning',
+          message: limit <= 0
+            ? `当前模式不支持添加${kindLabel}，请先切换为全能参考等支持该素材的模式`
+            : `本卡${kindLabel}已达上限（${limit} 个），无法继续加入`,
+        })
+        return null
+      }
       addMaterials(card.id, field, [ref.material])
       return { kind: ref.kind, index1: list.length + 1 }
     },
