@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CODEX_COMPACTION_PROMPT_PREFIX,
+  STALE_TOOL_IMAGE_COMPACT_KEEP,
+  STALE_TOOL_IMAGE_MAX_BYTES,
   STALE_TOOL_IMAGE_MAX_KEEP,
+  STALE_TOOL_IMAGE_MIN_KEEP,
   STALE_TOOL_IMAGE_PLACEHOLDER,
   STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX,
   STALE_TOOL_IMAGE_PRUNE_BLOCK,
   STALE_TOOL_IMAGE_SOURCE_MAX_CHARS,
   evictStaleToolImages,
+  isCompactionRequest,
 } from '../staleToolImages'
 
 type Item = Record<string, unknown>
@@ -51,7 +56,7 @@ function evictedIndices(body: { input: Item[] }): number[] {
 }
 
 describe('evictStaleToolImages', () => {
-  it('leaves the request alone while the tool images fit the keep window', () => {
+  it('leaves the request alone while the tool images fit both count and byte budgets', () => {
     const body = bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP)
     const before = JSON.stringify(body)
 
@@ -61,19 +66,23 @@ describe('evictStaleToolImages', () => {
     expect(JSON.stringify(body)).toBe(before)
   })
 
-  it('evicts the oldest images in whole blocks once the window overflows', () => {
-    // 7 张超出 1 张,但按块淘汰:一次丢 3 张,留 4 张。
-    const body = bodyWithToolImages(7)
+  it('evicts the oldest images in whole blocks once the count window overflows', () => {
+    // 21 张超出 1 张,按块淘汰:一次丢 8 张,留 13 张。
+    const count = STALE_TOOL_IMAGE_MAX_KEEP + 1
+    const body = bodyWithToolImages(count)
 
     const result = evictStaleToolImages(body)
 
     expect(result.evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
-    expect(result.retained).toBe(7 - STALE_TOOL_IMAGE_PRUNE_BLOCK)
-    expect(evictedIndices(body)).toEqual([0, 1, 2])
+    expect(result.retained).toBe(count - STALE_TOOL_IMAGE_PRUNE_BLOCK)
+    expect(evictedIndices(body)).toEqual(
+      Array.from({ length: STALE_TOOL_IMAGE_PRUNE_BLOCK }, (_, i) => i),
+    )
   })
 
   it('swaps the image for a text placeholder in place and keeps sibling parts and ids', () => {
-    const body = bodyWithToolImages(7)
+    const count = STALE_TOOL_IMAGE_MAX_KEEP + 1
+    const body = bodyWithToolImages(count)
 
     evictStaleToolImages(body)
 
@@ -86,12 +95,12 @@ describe('evictStaleToolImages', () => {
       ],
     })
     // 没被淘汰的那条一个字节都不变。
-    expect(body.input[6]).toEqual(toolImageOutput(6))
+    expect(body.input[count - 1]).toEqual(toolImageOutput(count - 1))
   })
 
   it('only ever grows the evicted set as the history grows (prompt-cache prefix stays stable)', () => {
     let previous: number[] = []
-    for (let count = 1; count <= 40; count += 1) {
+    for (let count = 1; count <= 60; count += 1) {
       const body = bodyWithToolImages(count)
       evictStaleToolImages(body)
       const current = evictedIndices(body)
@@ -102,15 +111,20 @@ describe('evictStaleToolImages', () => {
     }
   })
 
-  it('moves the boundary only once per block, not on every new image', () => {
+  it('moves the boundary only once per block of 8, not on every new image', () => {
     const evictedCounts = new Set<number>()
-    for (const count of [10, 11, 12]) {
+    for (let count = STALE_TOOL_IMAGE_MAX_KEEP + 1; count <= STALE_TOOL_IMAGE_MAX_KEEP + STALE_TOOL_IMAGE_PRUNE_BLOCK; count += 1) {
       const body = bodyWithToolImages(count)
       evictStaleToolImages(body)
       evictedCounts.add(evictedIndices(body).length)
     }
-    // 10/11/12 张都落在同一档里,边界没动。
-    expect(evictedCounts.size).toBe(1)
+    // 21..28 张都落在同一档里(全淘汰 8 张),边界 8 轮不动。
+    expect(evictedCounts).toEqual(new Set([STALE_TOOL_IMAGE_PRUNE_BLOCK]))
+
+    // 第 29 张进入下一档,一次跳到淘汰 16 张。
+    const nextBlock = bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP + STALE_TOOL_IMAGE_PRUNE_BLOCK + 1)
+    evictStaleToolImages(nextBlock)
+    expect(evictedIndices(nextBlock)).toHaveLength(STALE_TOOL_IMAGE_PRUNE_BLOCK * 2)
   })
 
   it('never touches user-message images, however many tool images pile up', () => {
@@ -118,7 +132,7 @@ describe('evictStaleToolImages', () => {
     const body = {
       input: [
         { type: 'message', role: 'user', content: [{ type: 'input_text', text: '看这张' }, userImage] },
-        ...bodyWithToolImages(12).input,
+        ...bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP + 5).input,
       ],
     }
 
@@ -132,41 +146,170 @@ describe('evictStaleToolImages', () => {
     const body = {
       input: [
         { type: 'function_call_output', call_id: 'remote', output: [remote] },
-        ...bodyWithToolImages(8).input,
+        ...bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP + 2).input,
       ],
     }
 
     const result = evictStaleToolImages(body)
 
     expect(body.input[0].output).toEqual([remote])
-    // 远程图不占名额:8 张内联图里淘汰 3 张。
-    expect(result.evicted).toBe(3)
+    // 远程图不占名额:22 张内联图里淘汰 8 张。
+    expect(result.evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
   })
 
   it('handles custom_tool_call_output the same way and skips plain-string outputs', () => {
+    const count = STALE_TOOL_IMAGE_MAX_KEEP + 1
     const body = {
       input: [
         { type: 'function_call_output', call_id: 'text', output: 'plain text result' },
-        ...Array.from({ length: 7 }, (_, i) => toolImageOutput(i, 16, 'custom_tool_call_output')),
+        ...Array.from({ length: count }, (_, i) => toolImageOutput(i, 16, 'custom_tool_call_output')),
       ],
     }
 
     const result = evictStaleToolImages(body)
 
-    expect(result.evicted).toBe(3)
+    expect(result.evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
     expect(body.input[0].output).toBe('plain text result')
-    expect(evictedIndices(body)).toEqual([1, 2, 3])
+    expect(evictedIndices(body)).toEqual(
+      Array.from({ length: STALE_TOOL_IMAGE_PRUNE_BLOCK }, (_, i) => i + 1),
+    )
   })
 
-  it('counts images, not bytes: a window of large images is left alone', () => {
-    // 6 张各约 5 MB(真实 view_image 的体量),总量 30 MB:只按数量淘汰,不看字节。
-    const body = bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP, 5_000_000)
+  describe('byte budget (50 MiB ceiling + batch eviction + minKeep floor)', () => {
+    it('leaves large images untouched while both count <= 20 and total bytes <= 50 MiB', () => {
+      // 12 张各约 4 MiB = 48 MiB <= 50 MiB,平时一张不删。
+      const fourMiB = 4 * 1024 * 1024
+      const body = bodyWithToolImages(12, fourMiB)
 
-    const result = evictStaleToolImages(body)
+      const result = evictStaleToolImages(body)
 
-    expect(result.evicted).toBe(0)
-    expect(result.retained).toBe(STALE_TOOL_IMAGE_MAX_KEEP)
-    expect(evictedIndices(body)).toEqual([])
+      expect(result).toEqual({ evicted: 0, retained: 12, freedBytes: 0 })
+      expect(evictedIndices(body)).toEqual([])
+    })
+
+    it('evicts in batches of 8 once inline bytes exceed maxBytes even when count <= 20', () => {
+      // 100 KB 预算、每张 8 KB:12 张 = 96 KB 不删;13..20 张都落同一档(整批删 8 张),缓存前缀稳定。
+      const maxBytes = 100_000
+      const perImage = 8_000
+
+      const under = bodyWithToolImages(12, perImage)
+      expect(evictStaleToolImages(under, { maxBytes }).evicted).toBe(0)
+
+      for (let count = 13; count <= 20; count += 1) {
+        const body = bodyWithToolImages(count, perImage)
+        const result = evictStaleToolImages(body, { maxBytes })
+        expect(result.evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
+        expect(result.retained).toBe(count - STALE_TOOL_IMAGE_PRUNE_BLOCK)
+      }
+    })
+
+    it('honors minKeep = 3 floor when a full batch of 8 would leave fewer than 3 images', () => {
+      // 7 张各 8_000 B = 56_000 B > 50_000 B:保底留 3 张(24_000 B <= 50_000 B),因此只淘汰 4 张而非 8 张。
+      const body = bodyWithToolImages(7, 8_000)
+
+      const result = evictStaleToolImages(body, { maxBytes: 50_000 })
+
+      expect(result.evicted).toBe(4)
+      expect(result.retained).toBe(STALE_TOOL_IMAGE_MIN_KEEP)
+      expect(evictedIndices(body)).toEqual([0, 1, 2, 3])
+    })
+
+    it('counts non-tool user images toward the byte budget without ever modifying them', () => {
+      // 预算 50_000 B,用户贴了 30_000 B,工具图 12 张 × 2_000 B = 24_000 B(合 54_000 > 50_000):
+      // 触发整批淘汰 8 张工具图,用户图原封不动。
+      const userImage = { type: 'input_image', image_url: dataUrl('user', 30_000) }
+      const body = {
+        input: [
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: '原图' }, userImage] },
+          ...bodyWithToolImages(12, 2_000).input,
+        ],
+      }
+
+      const result = evictStaleToolImages(body, { maxBytes: 50_000 })
+
+      expect(result.evicted).toBe(STALE_TOOL_IMAGE_PRUNE_BLOCK)
+      expect(result.retained).toBe(4)
+      expect((body.input[0].content as Item[])[1]).toEqual(userImage)
+    })
+
+    it('drops below minKeep = 3 when even the newest 3 images exceed maxBytes (hard 413 guard), while always sparing the newest 1', () => {
+      // 4 张各 20_000 B = 80_000 B,预算 50_000 B:最新 3 张 = 60_000 B 仍超限,退到保留最新 2 张(40_000 B)。
+      const fourHuge = bodyWithToolImages(4, 20_000)
+      const res4 = evictStaleToolImages(fourHuge, { maxBytes: 50_000 })
+      expect(res4.evicted).toBe(2)
+      expect(res4.retained).toBe(2)
+
+      // 3 张各 30_000 B = 90_000 B,预算 50_000 B:连 2 张都超限,退到只留最新 1 张。
+      const threeHuge = bodyWithToolImages(3, 30_000)
+      const res3 = evictStaleToolImages(threeHuge, { maxBytes: 50_000 })
+      expect(res3.evicted).toBe(2)
+      expect(res3.retained).toBe(1)
+
+      // 仅 1 张 60_000 B 超预算:仍然保留最新这 1 张。
+      const oneHuge = bodyWithToolImages(1, 60_000)
+      const res1 = evictStaleToolImages(oneHuge, { maxBytes: 50_000 })
+      expect(res1).toEqual({ evicted: 0, retained: 1, freedBytes: 0 })
+    })
+
+    it('stays monotonically non-decreasing under mixed image sizes and byte pressure', () => {
+      const sizes = [
+        4_000, 12_000, 3_000, 22_000, 5_000, 18_000, 6_000, 9_000, 15_000, 7_000,
+        25_000, 4_000, 8_000, 11_000, 3_000, 14_000, 6_000, 9_000, 5_000, 10_000,
+        12_000, 7_000, 8_000, 6_000, 19_000,
+      ]
+      let previous: number[] = []
+      for (let len = 1; len <= sizes.length; len += 1) {
+        const body = {
+          input: sizes.slice(0, len).map((sz, i) => toolImageOutput(i, sz)),
+        }
+        evictStaleToolImages(body, { maxBytes: 50_000 })
+        const current = evictedIndices(body)
+        expect(current.slice(0, previous.length)).toEqual(previous)
+        expect(current).toEqual(Array.from({ length: current.length }, (_, i) => i))
+        previous = current
+      }
+    })
+  })
+
+  describe('compaction tightening', () => {
+    it('tightens to 3 newest tool images only when the request is a Codex compaction call', () => {
+      const compactionMsg: Item = {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: `${CODEX_COMPACTION_PROMPT_PREFIX}\n\nInclude:\n- Progress` }],
+      }
+      const normalBody = bodyWithToolImages(15)
+      expect(evictStaleToolImages(normalBody).evicted).toBe(0)
+
+      const compactBody = { input: [...bodyWithToolImages(15).input, compactionMsg] }
+      expect(isCompactionRequest(compactBody.input)).toBe(true)
+
+      const result = evictStaleToolImages(compactBody)
+      expect(result.evicted).toBe(15 - STALE_TOOL_IMAGE_COMPACT_KEEP)
+      expect(result.retained).toBe(STALE_TOOL_IMAGE_COMPACT_KEEP)
+      expect(evictedIndices(compactBody)).toEqual(Array.from({ length: 12 }, (_, i) => i))
+    })
+
+    it('detects string-content compaction prompts and keeps <= 3 images untouched', () => {
+      const compactMsg: Item = { role: 'user', content: CODEX_COMPACTION_PROMPT_PREFIX }
+      const body = { input: [...bodyWithToolImages(3).input, compactMsg] }
+
+      expect(isCompactionRequest(body.input)).toBe(true)
+      expect(evictStaleToolImages(body)).toEqual({ evicted: 0, retained: 3, freedBytes: 0 })
+    })
+
+    it('does not trigger compaction tightening when the marker appears earlier rather than as the final user prompt', () => {
+      const body = {
+        input: [
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: CODEX_COMPACTION_PROMPT_PREFIX }] },
+          ...bodyWithToolImages(15).input,
+          { type: 'message', role: 'user', content: [{ type: 'input_text', text: '继续下一镜' }] },
+        ],
+      }
+
+      expect(isCompactionRequest(body.input)).toBe(false)
+      expect(evictStaleToolImages(body).evicted).toBe(0)
+    })
   })
 
   it('always spares the newest image, even with a window of one and a block larger than the history', () => {
@@ -178,9 +321,12 @@ describe('evictStaleToolImages', () => {
     expect(body.input[2]).toEqual(toolImageOutput(2))
   })
 
-  it('defaults to a window that is small and finite', () => {
-    expect(STALE_TOOL_IMAGE_MAX_KEEP).toBeGreaterThanOrEqual(2)
-    expect(STALE_TOOL_IMAGE_PRUNE_BLOCK).toBeGreaterThanOrEqual(1)
+  it('defaults to the agreed high-water mark, byte budget, batch block, and floors', () => {
+    expect(STALE_TOOL_IMAGE_MAX_KEEP).toBe(20)
+    expect(STALE_TOOL_IMAGE_MAX_BYTES).toBe(50 * 1024 * 1024)
+    expect(STALE_TOOL_IMAGE_PRUNE_BLOCK).toBe(8)
+    expect(STALE_TOOL_IMAGE_MIN_KEEP).toBe(3)
+    expect(STALE_TOOL_IMAGE_COMPACT_KEEP).toBe(3)
     expect(STALE_TOOL_IMAGE_PRUNE_BLOCK).toBeLessThan(STALE_TOOL_IMAGE_MAX_KEEP)
   })
 
@@ -201,13 +347,15 @@ describe('evictStaleToolImages', () => {
       return (item.output as Item[]).map((part) => String(part.text))
     }
 
-    /** 前 3 张会被淘汰;其余 4 张补满,凑出 7 张。 */
+    /** 凑出 21 张:超出高水位 1 张 → 前 8 张会被淘汰,留最近 13 张。 */
     function withFirstTurn(args: string): { input: Item[] } {
-      const rest = Array.from({ length: 6 }, (_, i) => viewImageTurn(i + 1, '{"path":"/keep.png"}')).flat()
+      const rest = Array.from({ length: STALE_TOOL_IMAGE_MAX_KEEP }, (_, i) =>
+        viewImageTurn(i + 1, '{"path":"/keep.png"}'),
+      ).flat()
       return { input: [...viewImageTurn(0, args), ...rest] }
     }
 
-    it('names the file the paired call opened, so the model can open it again', () => {
+    it('names the file the paired call opened and warns against loop re-opens', () => {
       const body = withFirstTurn(JSON.stringify({ path: 'C:\\Users\\me\\agent\\uploads\\a.png' }))
 
       evictStaleToolImages(body)
@@ -215,6 +363,8 @@ describe('evictStaleToolImages', () => {
       const placeholder = texts(body.input[1])[0]
       expect(placeholder.startsWith(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toBe(true)
       expect(placeholder).toContain('C:\\Users\\me\\agent\\uploads\\a.png')
+      expect(placeholder).toContain('avoid loop re-opens')
+      expect(placeholder).not.toContain('Open it again with the same tool')
       // 对应的调用、call_id 配对不动。
       expect(body.input[0]).toMatchObject({ type: 'function_call', call_id: 'call_0' })
     })
@@ -228,7 +378,7 @@ describe('evictStaleToolImages', () => {
     })
 
     it('falls back when the image has no paired call at all', () => {
-      const body = bodyWithToolImages(7)
+      const body = bodyWithToolImages(STALE_TOOL_IMAGE_MAX_KEEP + 1)
       evictStaleToolImages(body)
       expect(texts(body.input[0])[1]).toBe(STALE_TOOL_IMAGE_PLACEHOLDER)
     })

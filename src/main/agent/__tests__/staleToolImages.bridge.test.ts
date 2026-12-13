@@ -10,7 +10,13 @@ import {
   startAnthropicMessagesBridge,
   startResponsesCompatibilityProxy,
 } from '../responsesCompatibilityProxy'
-import { STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX } from '../staleToolImages'
+import {
+  CODEX_COMPACTION_PROMPT_PREFIX,
+  STALE_TOOL_IMAGE_COMPACT_KEEP,
+  STALE_TOOL_IMAGE_MAX_KEEP,
+  STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX,
+  STALE_TOOL_IMAGE_PRUNE_BLOCK,
+} from '../staleToolImages'
 
 /** 一轮「模型调了工具 → 工具回了一张图」,图里带一个可检索的编号标记。 */
 function toolTurn(index: number): Array<Record<string, unknown>> {
@@ -51,23 +57,66 @@ describe('stale tool images across the HTTP boundary', () => {
     const port = (server.address() as AddressInfo).port
     const proxy = await startResponsesCompatibilityProxy(`http://127.0.0.1:${port}/v1`)
     try {
+      const total = STALE_TOOL_IMAGE_MAX_KEEP + 2 // 22 张:超出高水位 2 张,按块淘汰最早 8 张,留 14 张。
       await fetch(`${proxy.baseUrl}/responses`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        // 8 张:超出窗口 2 张,按块淘汰 → 最老的 3 张换占位,留 5 张。
-        body: JSON.stringify({ model: 'qwen3.8-max', stream: true, input: inputWithToolImages(8) }),
+        body: JSON.stringify({ model: 'qwen3.8-max', stream: true, input: inputWithToolImages(total) }),
       })
 
       const wire = JSON.stringify(seen)
-      for (const old of [0, 1, 2]) expect(wire).not.toContain(`MARK${old}MARK`)
-      for (const recent of [3, 4, 5, 6, 7]) expect(wire).toContain(`MARK${recent}MARK`)
-      expect(wire.split(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toHaveLength(3 + 1)
-      // 占位带着来源:模型知道那一步看的是哪个文件,要看可以再开一次。
-      for (const old of [0, 1, 2]) expect(wire).toContain(`source: /uploads/shot-${old}.png`)
-      expect(wire).not.toContain('source: /uploads/shot-3.png')
+      for (let old = 0; old < STALE_TOOL_IMAGE_PRUNE_BLOCK; old += 1) {
+        expect(wire).not.toContain(`MARK${old}MARK`)
+        expect(wire).toContain(`source: /uploads/shot-${old}.png`)
+      }
+      for (let recent = STALE_TOOL_IMAGE_PRUNE_BLOCK; recent < total; recent += 1) {
+        expect(wire).toContain(`MARK${recent}MARK`)
+      }
+      expect(wire.split(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toHaveLength(STALE_TOOL_IMAGE_PRUNE_BLOCK + 1)
+      expect(wire).not.toContain(`source: /uploads/shot-${STALE_TOOL_IMAGE_PRUNE_BLOCK}.png`)
       // 文字部分、调用配对都还在:模型看得到「那一步取过图」。
       expect(wire).toContain('shot 0')
       expect(wire).toContain('"call_id":"call_0"')
+    } finally {
+      await proxy.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  it('tightens to 3 newest tool images during a Codex local compaction request', async () => {
+    let seen: unknown
+    const server = createServer(async (request, response) => {
+      let raw = ''
+      for await (const chunk of request) raw += chunk
+      seen = JSON.parse(raw)
+      response.statusCode = 200
+      response.setHeader('content-type', 'application/json')
+      response.end('{}')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as AddressInfo).port
+    const proxy = await startResponsesCompatibilityProxy(`http://127.0.0.1:${port}/v1`)
+    try {
+      const total = 10
+      const input = [
+        ...inputWithToolImages(total),
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: `${CODEX_COMPACTION_PROMPT_PREFIX}\n\nInclude:\n- Current progress` }],
+        },
+      ]
+      await fetch(`${proxy.baseUrl}/responses`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'qwen3.8-max', stream: true, input }),
+      })
+
+      const wire = JSON.stringify(seen)
+      const expectedEvicted = total - STALE_TOOL_IMAGE_COMPACT_KEEP
+      for (let i = 0; i < expectedEvicted; i += 1) expect(wire).not.toContain(`MARK${i}MARK`)
+      for (let i = expectedEvicted; i < total; i += 1) expect(wire).toContain(`MARK${i}MARK`)
+      expect(wire.split(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toHaveLength(expectedEvicted + 1)
     } finally {
       await proxy.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -95,6 +144,7 @@ describe('stale tool images across the HTTP boundary', () => {
     const port = (server.address() as AddressInfo).port
     const bridge = await startAnthropicMessagesBridge(`http://127.0.0.1:${port}/v1`)
     try {
+      const total = STALE_TOOL_IMAGE_MAX_KEEP + 2
       const response = await fetch(`${bridge.baseUrl}/responses`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer sk-test-key' },
@@ -102,7 +152,7 @@ describe('stale tool images across the HTTP boundary', () => {
           model: 'claude-opus-5',
           stream: true,
           instructions: 'You are a helpful assistant.',
-          input: inputWithToolImages(8),
+          input: inputWithToolImages(total),
         }),
       })
       await response.text()
@@ -110,10 +160,10 @@ describe('stale tool images across the HTTP boundary', () => {
       // Messages 翻译器本身就不带工具结果里的图(保留的几张在上游也只剩文字),
       // 所以这里只证明一件事:淘汰发生在翻译之前、同一段信封里,占位文字走到了上游。
       const wire = JSON.stringify(seen)
-      for (let i = 0; i < 8; i += 1) expect(wire).not.toContain(`MARK${i}MARK`)
-      expect(wire.split(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toHaveLength(3 + 1)
+      for (let i = 0; i < total; i += 1) expect(wire).not.toContain(`MARK${i}MARK`)
+      expect(wire.split(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toHaveLength(STALE_TOOL_IMAGE_PRUNE_BLOCK + 1)
       expect(wire).toContain('source: /uploads/shot-0.png')
-      expect(wire).toContain('shot 7')
+      expect(wire).toContain(`shot ${total - 1}`)
     } finally {
       await bridge.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))

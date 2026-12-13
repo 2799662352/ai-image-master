@@ -10,36 +10,49 @@
  *
  * **这里的做法是社区做法,不是 Codex 官方机制**(Codex 官方没有对应项,查过 main 分支
  * `context_manager/{normalize,history}.rs` 与 PR 搜索)。只作用于经过兼容桥发往第三方
- * 网关(千问 / DeepSeek / xAI / Claude)的那一份请求,**不改 Codex 自己保存的历史**:
- * 想再看那张图,让工具重新产出一次即可。
+ * 网关(千问 / DeepSeek / xAI / Claude)的那一份请求,**不改 Codex 自己保存的历史**。
  *
  * **规则**
  * - 只动工具结果(`function_call_output` / `custom_tool_call_output`)里的内联
- *   `data:` 图。用户贴的图、远程 URL 图、文字结果一概不碰。
- * - 数量窗口:保留最近 `maxKeep` 张,**按块**淘汰(每次一整块 `pruneBlock` 张),
- *   这样边界只在每攒够一块时才后移一次,前缀在多数轮次里字节不变,上游的提示词缓存
- *   不会被每轮的「滑动窗口」打穿。
- * - 只数张数,不看字节大小;**最新的一张永远保留**。
+ *   `data:` 图。用户贴的图、远程 URL 图、文字结果一概不碰(用户贴的 `data:` 图计入
+ *   字节预算,但自身绝不改写)。
+ * - **高水位线 + 字节双阈值 + 整批淘汰**(平时不删):
+ *   - 只要工具图数量 ≤ `maxKeep`(默认 20 张)且请求内联图总字符/字节 ≤ `maxBytes`
+ *     (默认 50 MiB),**一张都不删**,请求体逐字节不变;
+ *   - 任一阈值超出后,按 `pruneBlock`(默认 8 张)整批淘汰最老的一批,减少前缀边界移动
+ *     频率以复用提示词缓存;
+ *   - 常规淘汰最低保底留 `minKeep`(默认 3 张),除非仅靠这几张本身就已超出字节上限
+ *     (极端大图场景下可继续淘汰至最新 1 张以防 413;无论如何最新 1 张永远保留)。
+ * - **整段压缩收紧**:检测到 Codex 本地压缩请求(`CONTEXT CHECKPOINT COMPACTION`)时,
+ *   仅对该次压缩请求将保留窗口收紧到 `compactKeep`(默认 3 张),给摘要腾出最大上下文。
  * - 被淘汰的图原位换成一段 `input_text` 占位,同条里的其它内容、`call_id` 都不变。
- *   占位里带上这张图的**来源**:取配对 `function_call` 参数里的 `path` / `url` 等
- *   (真实 `view_image` 结果里图片本身不带路径,路径在调用参数里,而那条调用还留在历史中)。
- *   模型想再看,按来源重新开一次即可,不必凭记忆回答。取不到来源就用通用占位。
- * - 淘汰集合只会随历史增长而变大、且永远是最老的一批(见测试),所以同一段历史
- *   重放多少次结果都一样。
+ *   占位带上这张图的**来源**(取配对 `function_call` 参数里的 `path` / `url` 等),并明确
+ *   提示优先复用已有笔记、避免循环重开旧图把新图挤出窗口。
+ * - 常规轮次中,淘汰集合随历史增长单调不减且永远是最老的一批(见测试),同一段历史重放
+ *   多少次结果都一样。
  */
 
 type JsonObject = Record<string, unknown>
 
-/** 窗口内最多保留的工具图数量。 */
-export const STALE_TOOL_IMAGE_MAX_KEEP = 6
-/** 淘汰以多少张为一块。窗口实际在 `MAX_KEEP - BLOCK + 1 .. MAX_KEEP` 之间浮动。 */
-export const STALE_TOOL_IMAGE_PRUNE_BLOCK = 3
+/** 平时窗口内最多保留的工具图数量(高水位线)。 */
+export const STALE_TOOL_IMAGE_MAX_KEEP = 20
+/** 请求内联 data: 图总字节预算上限(50 MiB,低于常见 64 MB 网关请求体上限)。 */
+export const STALE_TOOL_IMAGE_MAX_BYTES = 50 * 1024 * 1024
+/** 触发淘汰时每次按整块淘汰的张数,保持前缀稳定以复用提示词缓存。 */
+export const STALE_TOOL_IMAGE_PRUNE_BLOCK = 8
+/** 常规批量淘汰时最低保底保留的工具图张数(除非仅这几张本身就超过字节上限)。 */
+export const STALE_TOOL_IMAGE_MIN_KEEP = 3
+/** 真正触发 Codex 本地整段压缩时,该次压缩请求收紧保留的工具图张数。 */
+export const STALE_TOOL_IMAGE_COMPACT_KEEP = 3
+/** Codex 本地压缩请求末尾用户消息的固定前缀(与内置 codex.exe 二进制核对一致)。 */
+export const CODEX_COMPACTION_PROMPT_PREFIX =
+  'You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.'
 /** 占位文字的固定开头;测试和日志按它识别「这是被淘汰的图」。 */
 export const STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX =
   '[older tool image omitted from this request to keep it small'
 /** 找不到来源时的占位。 */
 export const STALE_TOOL_IMAGE_PLACEHOLDER =
-  `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; call the tool again if you need to see it]`
+  `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; rely on prior notes—only re-open if essential]`
 /** 来源(路径 / 地址)写进占位时的最大长度。 */
 export const STALE_TOOL_IMAGE_SOURCE_MAX_CHARS = 300
 /**
@@ -50,7 +63,10 @@ const SOURCE_ARGUMENT_KEYS = ['path', 'file_path', 'filepath', 'image_path', 'ur
 
 export interface StaleToolImageOptions {
   maxKeep?: number
+  maxBytes?: number
   pruneBlock?: number
+  minKeep?: number
+  compactKeep?: number
 }
 
 export interface StaleToolImageResult {
@@ -79,22 +95,71 @@ function positiveInt(value: number | undefined, fallback: number): number {
   return Number.isFinite(value) && (value as number) >= 1 ? Math.floor(value as number) : fallback
 }
 
-/** 按出现顺序(= 时间顺序)收集工具结果里的内联图。 */
-function collectToolImageSlots(input: unknown[]): ImageSlot[] {
+function isInlineImagePart(value: unknown): value is JsonObject & { image_url: string } {
+  return (
+    isJsonObject(value)
+    && value.type === 'input_image'
+    && typeof value.image_url === 'string'
+    && value.image_url.startsWith('data:')
+  )
+}
+
+/**
+ * 按出现顺序(= 时间顺序)收集工具结果里的内联图,同时统计非工具项(如用户上传图)
+ * 占用的内联字节数(这些图自身绝不改写,只计入总字节预算)。
+ */
+function collectImageBudget(input: unknown[]): { slots: ImageSlot[]; reservedBytes: number; toolBytes: number } {
   const slots: ImageSlot[] = []
+  let reservedBytes = 0
+  let toolBytes = 0
+
   for (const item of input) {
-    if (!isJsonObject(item) || typeof item.type !== 'string' || !TOOL_OUTPUT_TYPES.has(item.type)) continue
-    const parts = item.output
-    if (!Array.isArray(parts)) continue
-    const callId = typeof item.call_id === 'string' ? item.call_id : undefined
-    parts.forEach((part, index) => {
-      if (!isJsonObject(part) || part.type !== 'input_image') return
-      const url = part.image_url
-      if (typeof url !== 'string' || !url.startsWith('data:')) return
-      slots.push({ parts, index, bytes: url.length, callId })
-    })
+    if (!isJsonObject(item)) continue
+    if (typeof item.type === 'string' && TOOL_OUTPUT_TYPES.has(item.type)) {
+      const parts = item.output
+      if (!Array.isArray(parts)) continue
+      const callId = typeof item.call_id === 'string' ? item.call_id : undefined
+      parts.forEach((part, index) => {
+        if (!isInlineImagePart(part)) return
+        const bytes = part.image_url.length
+        slots.push({ parts, index, bytes, callId })
+        toolBytes += bytes
+      })
+      continue
+    }
+    if (isInlineImagePart(item)) {
+      reservedBytes += item.image_url.length
+      continue
+    }
+    if (Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if (isInlineImagePart(part)) reservedBytes += part.image_url.length
+      }
+    }
   }
-  return slots
+
+  return { slots, reservedBytes, toolBytes }
+}
+
+/** 判断这次请求是否为 Codex 发起的本地整段压缩请求。 */
+export function isCompactionRequest(input: unknown[]): boolean {
+  if (input.length === 0) return false
+  const last = input[input.length - 1]
+  if (!isJsonObject(last) || last.role !== 'user') return false
+  if (last.type !== undefined && last.type !== 'message') return false
+
+  const content = last.content
+  if (typeof content === 'string') {
+    return content.trimStart().startsWith(CODEX_COMPACTION_PROMPT_PREFIX)
+  }
+  if (!Array.isArray(content)) return false
+  return content.some(
+    (part) =>
+      isJsonObject(part)
+      && (part.type === 'input_text' || part.type === 'text')
+      && typeof part.text === 'string'
+      && part.text.trimStart().startsWith(CODEX_COMPACTION_PROMPT_PREFIX),
+  )
 }
 
 /** call_id → 该次调用的参数原文。只存字符串,真要用时才解析。 */
@@ -112,9 +177,8 @@ function collectCallArguments(input: unknown[]): Map<string, string> {
 /**
  * 这张图是从哪来的:取配对调用参数里的路径 / 地址。
  *
- * 这些文字本来就在历史里(同一条调用的参数),写进占位只是让模型不用翻:
- * 想再看这张图,按它重新调一次工具即可。取不到就返回 undefined,占位退回通用文字。
- * 折叠空白并截断,避免一个超长或带换行的参数撑大请求。
+ * 这些文字本来就在历史里(同一条调用的参数),写进占位只是让模型不用翻。
+ * 取不到就返回 undefined,占位退回通用文字。折叠空白并截断,避免超长或带换行撑大请求。
  */
 function sourceOf(callArguments: string | undefined): string | undefined {
   if (!callArguments) return undefined
@@ -141,7 +205,7 @@ function sourceOf(callArguments: string | undefined): string | undefined {
 
 function placeholderText(source: string | undefined): string {
   if (!source) return STALE_TOOL_IMAGE_PLACEHOLDER
-  return `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; source: ${source}. Open it again with the same tool if you need to see it]`
+  return `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; source: ${source}. Rely on prior notes; avoid loop re-opens (pushes newer images out)]`
 }
 
 /**
@@ -155,19 +219,61 @@ export function evictStaleToolImages(
   const none: StaleToolImageResult = { evicted: 0, retained: 0, freedBytes: 0 }
   if (!Array.isArray(body.input)) return none
 
-  const slots = collectToolImageSlots(body.input)
-  if (slots.length === 0) return none
+  const { slots, reservedBytes, toolBytes } = collectImageBudget(body.input)
+  const total = slots.length
+  if (total === 0) return none
 
-  const maxKeep = positiveInt(options.maxKeep, STALE_TOOL_IMAGE_MAX_KEEP)
-  const pruneBlock = positiveInt(options.pruneBlock, STALE_TOOL_IMAGE_PRUNE_BLOCK)
+  const baseMaxKeep = positiveInt(options.maxKeep, STALE_TOOL_IMAGE_MAX_KEEP)
+  const maxBytes = positiveInt(options.maxBytes, STALE_TOOL_IMAGE_MAX_BYTES)
+  const basePruneBlock = positiveInt(options.pruneBlock, STALE_TOOL_IMAGE_PRUNE_BLOCK)
+  const baseMinKeep = positiveInt(options.minKeep, STALE_TOOL_IMAGE_MIN_KEEP)
+  const compactKeep = positiveInt(options.compactKeep, STALE_TOOL_IMAGE_COMPACT_KEEP)
 
-  // 只按数量:超出窗口就按整块淘汰;无论如何给最新的一张留位置。不看字节大小
-  // (与社区做法一致:Hermes / Strix 都只数张数)。
-  const overflow = slots.length - maxKeep
-  let evictCount = overflow > 0 ? Math.ceil(overflow / pruneBlock) * pruneBlock : 0
-  evictCount = Math.min(evictCount, slots.length - 1)
+  const compacting = isCompactionRequest(body.input)
+  const maxKeep = compacting ? Math.min(baseMaxKeep, compactKeep) : baseMaxKeep
+  const pruneBlock = compacting ? 1 : basePruneBlock
+  const floor = Math.min(Math.min(baseMinKeep, maxKeep), total)
 
-  const callArguments = evictCount > 0 ? collectCallArguments(body.input) : new Map<string, string>()
+  // 快速路径:数量和字节都在预算内,整包原样透传、零改写。
+  if (total <= maxKeep && reservedBytes + toolBytes <= maxBytes) {
+    return { evicted: 0, retained: total, freedBytes: 0 }
+  }
+
+  // 1) 数量压力:超出 maxKeep 时按 pruneBlock 整批淘汰,最低保底留 floor 张。
+  const maxEvictKeepingFloor = Math.max(0, total - floor)
+  const countOverflow = total - maxKeep
+  const countEvict = countOverflow > 0
+    ? Math.min(Math.ceil(countOverflow / pruneBlock) * pruneBlock, maxEvictKeepingFloor)
+    : 0
+
+  // 2) 字节压力:寻找最小淘汰数 k 使剩余内联图字节 <= maxBytes。
+  //    - 若保留 floor 张就能放进 maxBytes(k <= total - floor),把 k 向上对齐到 pruneBlock
+  //      的倍数并封顶在 total - floor(兼顾整批缓存稳定性与最低保底留 floor 张);
+  //    - 若连最新 floor 张本身都超过 maxBytes(极端大图防 413),允许突破 floor 至多留 1 张。
+  let byteEvict = 0
+  if (reservedBytes + toolBytes > maxBytes) {
+    let remainingBytes = reservedBytes + toolBytes
+    let minNeededEvict = 0
+    while (minNeededEvict < total && remainingBytes > maxBytes) {
+      remainingBytes -= slots[minNeededEvict].bytes
+      minNeededEvict += 1
+    }
+    if (minNeededEvict <= maxEvictKeepingFloor) {
+      byteEvict = Math.min(
+        Math.ceil(minNeededEvict / pruneBlock) * pruneBlock,
+        maxEvictKeepingFloor,
+      )
+    } else {
+      byteEvict = Math.min(minNeededEvict, total - 1)
+    }
+  }
+
+  const evictCount = Math.min(Math.max(countEvict, byteEvict), total - 1)
+  if (evictCount <= 0) {
+    return { evicted: 0, retained: total, freedBytes: 0 }
+  }
+
+  const callArguments = collectCallArguments(body.input)
   let freedBytes = 0
   for (let i = 0; i < evictCount; i += 1) {
     const slot = slots[i]
@@ -175,5 +281,5 @@ export function evictStaleToolImages(
     slot.parts[slot.index] = { type: 'input_text', text: placeholderText(source) }
     freedBytes += slot.bytes
   }
-  return { evicted: evictCount, retained: slots.length - evictCount, freedBytes }
+  return { evicted: evictCount, retained: total - evictCount, freedBytes }
 }
