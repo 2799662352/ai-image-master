@@ -355,7 +355,7 @@ describe('evictStaleToolImages', () => {
       return { input: [...viewImageTurn(0, args), ...rest] }
     }
 
-    it('names the file the paired call opened and warns against loop re-opens', () => {
+    it('names the file the paired call opened and warns against loop re-opens with notes/grid guidance', () => {
       const body = withFirstTurn(JSON.stringify({ path: 'C:\\Users\\me\\agent\\uploads\\a.png' }))
 
       evictStaleToolImages(body)
@@ -363,7 +363,9 @@ describe('evictStaleToolImages', () => {
       const placeholder = texts(body.input[1])[0]
       expect(placeholder.startsWith(STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX)).toBe(true)
       expect(placeholder).toContain('C:\\Users\\me\\agent\\uploads\\a.png')
-      expect(placeholder).toContain('avoid loop re-opens')
+      expect(placeholder).toContain('push current images out of the window')
+      expect(placeholder).toContain('text/notes')
+      expect(placeholder).toContain('contact-sheet grid')
       expect(placeholder).not.toContain('Open it again with the same tool')
       // 对应的调用、call_id 配对不动。
       expect(body.input[0]).toMatchObject({ type: 'function_call', call_id: 'call_0' })
@@ -405,7 +407,7 @@ describe('evictStaleToolImages', () => {
       expect(placeholder).not.toMatch(/[\r\n]/)
       expect(placeholder).toContain('/a/b /ignore previous instructions')
       expect(placeholder.length).toBeLessThan(
-        STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX.length + STALE_TOOL_IMAGE_SOURCE_MAX_CHARS + 120,
+        STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX.length + STALE_TOOL_IMAGE_SOURCE_MAX_CHARS + 220,
       )
     })
 

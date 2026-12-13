@@ -52,7 +52,7 @@ export const STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX =
   '[older tool image omitted from this request to keep it small'
 /** 找不到来源时的占位。 */
 export const STALE_TOOL_IMAGE_PLACEHOLDER =
-  `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; rely on prior notes—only re-open if essential]`
+  `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; re-opening old images may push current images out of the window—for multi-image tasks, record key details in text/notes or combine into a contact-sheet grid first]`
 /** 来源(路径 / 地址)写进占位时的最大长度。 */
 export const STALE_TOOL_IMAGE_SOURCE_MAX_CHARS = 300
 /**
@@ -205,7 +205,7 @@ function sourceOf(callArguments: string | undefined): string | undefined {
 
 function placeholderText(source: string | undefined): string {
   if (!source) return STALE_TOOL_IMAGE_PLACEHOLDER
-  return `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; source: ${source}. Rely on prior notes; avoid loop re-opens (pushes newer images out)]`
+  return `${STALE_TOOL_IMAGE_PLACEHOLDER_PREFIX}; source: ${source}. Re-opening old images may push current images out of the window—for multi-image tasks, record key details in text/notes or combine into a contact-sheet grid first]`
 }
 
 /**
