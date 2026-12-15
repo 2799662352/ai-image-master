@@ -36,6 +36,10 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(supportsRemoteImageUrl(undefined)).toBe(false)
 
     for (const model of [
+      'DeepSeek-V4.1-Flash-1214-Dealigned',
+      'deepseek-v4.1-flash-1214-dealigned',
+      'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-1017-abliterated',
       'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
       'GLM-5.3-Flash-Uncensored',
@@ -144,6 +148,34 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(uploader).toHaveBeenCalledTimes(2) // unchanged!
     expect(bufferFromSpy).not.toHaveBeenCalled()
     bufferFromSpy.mockRestore()
+  })
+
+  it('offloads inline base64 to R2 URL for DeepSeek 1214 models (including Dealigned >4MB bypass)', async () => {
+    const uploader = vi.fn(async (opts: { sha256Hex: string }) => ({
+      key: `image-history/chat-media/sha256/${opts.sha256Hex.slice(0, 32)}.png`,
+      url: `https://assets.catimation.com/image-history/chat-media/sha256/${opts.sha256Hex.slice(0, 32)}.png`,
+      deduplicated: false,
+    }))
+    const offload = createR2InlineImageOffloader({ uploader })
+    const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
+
+    for (const model of [
+      'DeepSeek-V4.1-Flash-1214-Dealigned',
+      'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214',
+    ]) {
+      const body: Record<string, unknown> = {
+        model,
+        input: [{ role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] }],
+      }
+      const res = await offload(body)
+      expect(res.skippedModel, model).toBe(false)
+      expect(res.offloaded, model).toBe(1)
+      const rewrittenUrl = ((body.input as Array<Record<string, unknown>>)[0].content as Array<Record<string, unknown>>)[0].image_url
+      expect(String(rewrittenUrl), model).toMatch(/^https:\/\/assets\.catimation\.com\/image-history\/chat-media\/sha256\//)
+    }
+    // Same image across all 3 models hits dedupe cache -> uploaded once
+    expect(uploader).toHaveBeenCalledTimes(1)
   })
 
   it('leaves base64 untouched for base64-only models (zero uploads)', async () => {

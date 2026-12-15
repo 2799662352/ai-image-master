@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -97,6 +98,30 @@ interface PickerModel extends AgentModelSettingsEntry {
   tier: CanonicalModelTier
 }
 
+interface PickerModelSection {
+  key: string
+  subGroup?: string
+  items: PickerModel[]
+}
+
+function partitionBySubGroup(items: readonly PickerModel[]): PickerModelSection[] {
+  const sections: PickerModelSection[] = []
+  for (const item of items) {
+    const subGroup = item.subGroup?.trim() || undefined
+    const last = sections[sections.length - 1]
+    if (last && last.subGroup === subGroup) {
+      last.items.push(item)
+    } else {
+      sections.push({
+        key: subGroup ? `sub:${subGroup}:${sections.length}` : `default:${sections.length}`,
+        subGroup,
+        items: [item],
+      })
+    }
+  }
+  return sections
+}
+
 interface ModelPickerProps {
   disabled?: boolean
 }
@@ -122,6 +147,7 @@ function conservativeEntry(
     displayName: string
     description: string
     isDefault: boolean
+    subGroup?: string
   },
 ): AgentModelSettingsEntry {
   const capabilities = mergeModelSettingsCapabilities({
@@ -132,6 +158,7 @@ function conservativeEntry(
   })
   return {
     ...row,
+    ...(row.subGroup ? { subGroup: row.subGroup } : {}),
     hidden: false,
     family: route.family,
     route,
@@ -414,17 +441,25 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
       ? availableModels.filter((model) =>
           model.label.toLowerCase().includes(normalizedQuery)
           || model.id.toLowerCase().includes(normalizedQuery)
-          || model.description.toLowerCase().includes(normalizedQuery))
+          || model.description.toLowerCase().includes(normalizedQuery)
+          || (model.subGroup?.toLowerCase().includes(normalizedQuery) ?? false))
       : availableModels
     const buckets = new Map<AgentModelFamily, PickerModel[]>(
       FAMILY_ORDER.map((family) => [family, []]),
     )
     for (const model of filtered) buckets.get(model.family)?.push(model)
     return FAMILY_ORDER
-      .map((family) => ({ family, items: buckets.get(family) ?? [] }))
+      .map((family) => {
+        const items = buckets.get(family) ?? []
+        return { family, items, sections: partitionBySubGroup(items) }
+      })
       .filter((group) => group.items.length > 0)
   }, [availableModels, query])
   const flatModels = grouped.flatMap((group) => group.items)
+  const flatIndexById = useMemo(
+    () => new Map(flatModels.map((item, idx) => [item.id, idx])),
+    [flatModels],
+  )
 
   const pendingModelLabel = modelSelectionPendingIntent
     ? availableModels.find(
@@ -841,59 +876,95 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
                     >
                       {FAMILY_LABEL[group.family]}
                     </div>
-                    {group.items.map((model) => {
-                      const index = flatModels.findIndex((item) => item.id === model.id)
-                      const isActive = model.id === selectedModelId
-                      const unavailable = model.availability.status !== 'available'
-                      const unavailableReason =
-                        model.availability.status === 'available'
-                          ? undefined
-                          : model.availability.reason
-                      return (
-                        <button
-                          key={model.id}
-                          ref={(node) => {
-                            modelRefs.current[index] = node
-                          }}
-                          type="button"
-                          role="option"
-                          aria-label={model.label}
-                          aria-selected={isActive}
-                          aria-disabled={unavailable || settingsInteractionsDisabled}
-                          disabled={settingsInteractionsDisabled}
-                          onClick={() => {
-                            void handlePick(model.id)
-                          }}
-                          onKeyDown={(event) => {
-                            moveListFocus(event, index, flatModels.length, modelRefs)
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] transition disabled:cursor-wait disabled:opacity-60 ${
-                            isActive
-                              ? 'bg-cyan-500/12 text-cyan-50'
-                              : unavailable
-                                ? 'cursor-not-allowed text-zinc-500'
-                                : 'text-zinc-200 hover:bg-zinc-800/65 hover:text-cyan-100'
-                          }`}
-                          title={model.description}
-                        >
-                          <span className="flex min-w-0 flex-col">
-                            <span className="truncate font-medium">{model.label}</span>
-                            <span className="truncate text-[10px] text-zinc-500">{model.id}</span>
-                            {unavailableReason ? (
-                              <span className="truncate text-[10px] text-amber-300/80">
-                                {unavailableReason}
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            <span
-                              className={`rounded border px-1 py-[1px] text-[9px] uppercase tracking-wider ${TIER_BADGE[model.tier]}`}
-                            >
-                              {model.tier}
+                    {group.sections.map((section, sectionIndex) => {
+                      const hasNextSection = sectionIndex < group.sections.length - 1
+                      const renderOption = (model: PickerModel, compactX: boolean) => {
+                        const index = flatIndexById.get(model.id) ?? -1
+                        const isActive = model.id === selectedModelId
+                        const unavailable = model.availability.status !== 'available'
+                        const unavailableReason =
+                          model.availability.status === 'available'
+                            ? undefined
+                            : model.availability.reason
+                        return (
+                          <button
+                            key={model.id}
+                            ref={(node) => {
+                              if (index >= 0) modelRefs.current[index] = node
+                            }}
+                            type="button"
+                            role="option"
+                            aria-label={model.label}
+                            aria-selected={isActive}
+                            aria-disabled={unavailable || settingsInteractionsDisabled}
+                            disabled={settingsInteractionsDisabled}
+                            onClick={() => {
+                              void handlePick(model.id)
+                            }}
+                            onKeyDown={(event) => {
+                              moveListFocus(event, index, flatModels.length, modelRefs)
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 ${
+                              compactX ? 'px-2' : 'px-3'
+                            } py-1.5 text-left text-[12px] transition disabled:cursor-wait disabled:opacity-60 ${
+                              isActive
+                                ? 'bg-cyan-500/12 text-cyan-50'
+                                : unavailable
+                                  ? 'cursor-not-allowed text-zinc-500'
+                                  : 'text-zinc-200 hover:bg-zinc-800/65 hover:text-cyan-100'
+                            }`}
+                            title={model.description}
+                          >
+                            <span className="flex min-w-0 flex-col">
+                              <span className="truncate font-medium">{model.label}</span>
+                              <span className="truncate text-[10px] text-zinc-500">{model.id}</span>
+                              {unavailableReason ? (
+                                <span className="truncate text-[10px] text-amber-300/80">
+                                  {unavailableReason}
+                                </span>
+                              ) : null}
                             </span>
-                            {isActive ? <CheckIcon /> : null}
-                          </span>
-                        </button>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`rounded border px-1 py-[1px] text-[9px] uppercase tracking-wider ${TIER_BADGE[model.tier]}`}
+                              >
+                                {model.tier}
+                              </span>
+                              {isActive ? <CheckIcon /> : null}
+                            </span>
+                          </button>
+                        )
+                      }
+                      if (section.subGroup) {
+                        return (
+                          <Fragment key={section.key}>
+                            <div
+                              data-testid={`model-subgroup-${section.subGroup}`}
+                              data-subgroup={section.subGroup}
+                              className="mx-1.5 mt-0.5 mb-1.5 rounded-lg border border-rose-400/25 bg-rose-500/[0.05] py-1"
+                            >
+                              <div className="flex items-center gap-2 px-2 pt-0.5 pb-1">
+                                <span className="text-[10px] font-semibold tracking-wide text-rose-200/95">
+                                  {section.subGroup}
+                                </span>
+                                <span aria-hidden className="h-px flex-1 bg-rose-400/20" />
+                              </div>
+                              {section.items.map((model) => renderOption(model, true))}
+                            </div>
+                            {hasNextSection ? (
+                              <div
+                                role="separator"
+                                data-testid="model-subgroup-separator"
+                                className="mx-3 my-1.5 border-t border-zinc-800/90"
+                              />
+                            ) : null}
+                          </Fragment>
+                        )
+                      }
+                      return (
+                        <Fragment key={section.key}>
+                          {section.items.map((model) => renderOption(model, false))}
+                        </Fragment>
                       )
                     })}
                   </div>

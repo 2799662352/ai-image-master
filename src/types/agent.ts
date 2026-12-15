@@ -282,6 +282,8 @@ export interface AgentModelSettingsEntry {
   description: string
   hidden: boolean
   isDefault: boolean
+  /** 同一分组内的可选置顶子分类标题（如 `deepseek1214版`），用于选择器内视觉分区展示。 */
+  subGroup?: string
   family: AgentModelFamily
   route: AgentModelRoute
   availability: AgentModelAvailability
