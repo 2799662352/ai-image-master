@@ -529,6 +529,9 @@ describe('gatewayModelRouting', () => {
 
   describe('Miau 上的 Uncensored 开放模型 (OriginTensor)', () => {
     const UNCENSORED_SLUGS = [
+      'DeepSeek-V4.1-Flash-1214-Dealigned',
+      'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-abliterated-fast',
       'DeepSeek-V4.1-Flash-1017-Uncensored',
       'deepseek-v4.1-flash-1017-abliterated',
@@ -540,7 +543,7 @@ describe('gatewayModelRouting', () => {
       'ling-3.2-flash-abliterated',
     ]
 
-    it('全部 9 个开放模型在两个网关下都落各自的 Miau Uncensored 通道且自成 uncensored 族', () => {
+    it('全部 12 个开放模型在两个网关下都落各自的 Miau Uncensored 通道且自成 uncensored 族', () => {
       for (const gatewayId of ['apiyi', 'rightcode']) {
         for (const slug of UNCENSORED_SLUGS) {
           expect(resolveGatewayModelRoute(gatewayId, slug), `${gatewayId} / ${slug}`).toEqual({

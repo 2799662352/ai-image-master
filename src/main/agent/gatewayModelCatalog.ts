@@ -32,6 +32,7 @@ export interface GatewayModelCatalogDynamicRow {
   description: string
   hidden: boolean
   isDefault: boolean
+  subGroup?: string
   defaultReasoningEffort?: string
   supportedReasoningEfforts?: readonly string[]
 }
@@ -75,6 +76,7 @@ export function modelCatalogRevision(
         description: model.description,
         hidden: model.hidden,
         isDefault: model.isDefault,
+        ...(model.subGroup ? { subGroup: model.subGroup } : {}),
         route: model.route,
         availability: model.availability,
         capabilities: model.capabilities,
@@ -186,11 +188,16 @@ function sortByCanonicalOrder(
   )
 }
 
-function staticDisplayMetadata(modelId: string): { displayName: string; description: string } {
+function staticDisplayMetadata(modelId: string): {
+  displayName: string
+  description: string
+  subGroup?: string
+} {
   const canonical = CANONICAL_MODEL_SETTINGS_ROWS.find((row) => row.id === modelId)
   return {
     displayName: canonical?.displayName ?? modelId,
     description: canonical?.description ?? 'Responses model',
+    ...(canonical?.subGroup ? { subGroup: canonical.subGroup } : {}),
   }
 }
 
@@ -219,6 +226,7 @@ export function buildGatewayModelCatalog(
       input.customProviders ?? [],
     )
     if (!route) continue
+    const subGroup = row.subGroup ?? staticDisplayMetadata(row.id).subGroup
     byId.set(row.id, {
       id: row.id,
       displayName: row.displayName,
@@ -227,6 +235,7 @@ export function buildGatewayModelCatalog(
       // 行本身仍在目录里,路由 / 可用性 / 能力都不受影响。
       hidden: row.hidden || isPickerHiddenModel(row.id),
       isDefault: row.isDefault,
+      ...(subGroup ? { subGroup } : {}),
       family: route.family,
       route,
       availability: resolveAvailability(input, row.id, route),
@@ -251,13 +260,14 @@ export function buildGatewayModelCatalog(
       input.customProviders ?? [],
     )
     if (!route) continue
-    const { displayName, description } = staticDisplayMetadata(modelId)
+    const { displayName, description, subGroup } = staticDisplayMetadata(modelId)
     byId.set(modelId, {
       id: modelId,
       displayName,
       description,
       hidden: isPickerHiddenModel(modelId),
       isDefault: false,
+      ...(subGroup ? { subGroup } : {}),
       family: route.family,
       route,
       availability: resolveAvailability(input, modelId, route),
