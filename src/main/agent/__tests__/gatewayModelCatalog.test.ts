@@ -63,6 +63,7 @@ describe('buildGatewayModelCatalog', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'gpt-6.3-astra',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
       // Qwen 4 Max(2026-11-17 加入):最新一代旗舰,排在 Qwen 组最前(3.7 两档是 pickerHidden,
@@ -81,6 +82,10 @@ describe('buildGatewayModelCatalog', () => {
       // GLM-5.4 与 MiniMax M4(2026-12-08 加入):紧跟在 DeepSeek 组之后、Gemini 组之前。
       'glm-5.4',
       'MiniMax/MiniMax-M4',
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+      'gemini-4-hydrogen',
       // Gemini 4 组(2026-11-20 加入):夹在 DeepSeek 与 Grok 之间,组内由新到旧。
       'gemini-4-neon',
       'gemini-4-carbon',
@@ -436,8 +441,11 @@ describe('buildGatewayModelCatalog', () => {
       // Miau 上的 MiniMax M4 同样两个网关都挂(同一枚 Miau token;大写 M 在 ASCII 排序最前)。
       'MiniMax/MiniMax-M4',
       'claude-fable-5',
+      'claude-fable-5-2',
       'claude-opus-5',
+      'claude-opus-5-5',
       'claude-sonnet-5',
+      'claude-sonnet-5-5',
       // apiyi 现在也挂了 Miau 的 DeepSeek(与 qwen 同样的理由:同一枚 Miau token,
       // 用户不必为了换模型去切网关)。
       'deepseek-flash',
@@ -452,11 +460,13 @@ describe('buildGatewayModelCatalog', () => {
       // Miau 上的 Gemini 4 三档同样两个网关都挂(同一枚 Miau token)。
       'gemini-4-argon',
       'gemini-4-carbon',
+      'gemini-4-hydrogen',
       'gemini-4-neon',
       'glm-5.3-flash-abliterated',
       // Miau 上的 GLM-5.4 同样两个网关都挂(同一枚 Miau token)。
       'glm-5.4',
       'gpt-5.5',
+      'gpt-6.3-astra',
       'grok-4.5',
       // Miau 上的 Grok 4.7 同样两个网关都挂(同一枚 Miau token)。
       'grok-4.7',

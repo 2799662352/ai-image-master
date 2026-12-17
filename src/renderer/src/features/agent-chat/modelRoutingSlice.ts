@@ -17,7 +17,7 @@ export const MODEL_CONTEXT_STORAGE_KEY = 'agent.modelContextByModel:v1'
 
 /** Sticky per-kind persistence warnings surfaced next to the model picker. */
 export type ModelSettingsPersistenceWarnings = Partial<Record<
-  'model' | 'reasoning' | 'context',
+  'model' | 'reasoning' | 'context' | 'astraFast',
   string
 >>
 

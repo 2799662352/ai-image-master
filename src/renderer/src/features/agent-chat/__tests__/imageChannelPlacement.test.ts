@@ -109,6 +109,13 @@ describe('摆放表守卫', () => {
     ])
   })
 
+  it('百度智能云是独立的更多系列，不借用其他线路的价格', () => {
+    const placement = resolveChannelPlacement('bd-seedream-5.5')
+    expect(placement).toMatchObject({ group: '百度智能云', tier: 'more' })
+    expect(placement.hint).toContain('1K/1.5K/2K')
+    expect(placement.priceHint).toBeUndefined()
+  })
+
   it('NovelAI 四个都在「按系列 · 风格化」,并带按张计费的价格量级', () => {
     const layout = arrangeChannelMenu(placeImageChannels())
     const style = layout.seriesGroups.find((g) => g.label === '风格化')
@@ -249,6 +256,7 @@ describe('arrangeChannelMenu', () => {
       'Gemini 系列',
       '火山豆包',
       'apihk',
+      '百度智能云',
       '阿里百炼',
       '风格化',
     ])

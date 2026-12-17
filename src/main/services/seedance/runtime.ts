@@ -29,6 +29,7 @@ import {
   type DirectMediaKind,
 } from './assetRefRewrite'
 import { SeedanceTaskManager } from './taskManager'
+import { defaultVideoResolution } from './modelIds'
 import { relayDataUrlToCos, relayFileToCos } from '../tencent/mediaRelay'
 import { MIME_BY_EXT, resolveMediaUrl, type ResolveMediaOptions } from './mediaResolve'
 import { cleanupOrphanParts } from './videoDownload'
@@ -94,7 +95,7 @@ import { createMediaKitClient } from '../mediaKit/client'
 import { checkDepthInput } from '../depth/model'
 import { translateVideoTaskError } from '../videoTaskError'
 import type { PortraitOverlayMutation, VideoResolution } from '../../../types/seedance'
-import { videoModelChannelLabel } from '../../../types/seedance'
+import { isBaiduVideoModel, validateSeedanceRequest, videoModelChannelLabel } from '../../../types/seedance'
 
 /**
  * download_portrait_asset 的自定超时。必须 < codex 默认 tool_timeout_sec(60s),
@@ -993,7 +994,7 @@ export function initSeedanceRuntime(opts: {
           resolution:
             (resolutionsFor(model, billing).find((r) => r === payload?.resolution) as
               | VideoResolution
-              | undefined) ?? '720p',
+              | undefined) ?? defaultVideoResolution(model),
           ratio: typeof payload?.ratio === 'string' ? payload.ratio : '16:9',
           // -1 = 智能时长(文档 8.1:模型自动决定输出时长);其余按该模型的区间收敛。
           // 只有 `smartDuration` 的模型认 -1 —— 可灵没有,网关会直接 400。
@@ -1039,6 +1040,16 @@ export function initSeedanceRuntime(opts: {
           ...(draft ? { draft: true } : {}),
         }
     try {
+      // 百度按秒、按分辨率计价。显式的非法档位不能被上面的旧卡兼容逻辑改成另一档后提交。
+      if (isBaiduVideoModel(model) && !fromDraftTaskId) {
+        const errors = validateSeedanceRequest(model, {
+          billing,
+          ...(!draft && payload?.resolution ? { resolution: String(payload.resolution) } : {}),
+          ...(payload?.duration != null ? { duration: durationRaw } : {}),
+        })
+        if (errors.length) throw new Error(errors.join('；'))
+        if (payload?.multiShot) throw new Error(`${model} 不支持分镜`)
+      }
       // 自定义分镜以各镜头的描述为准,总提示词可以空(组包时拼一份);智能分镜没提示词则由
       // `validateSeedanceRequest` 说明白。
       if (!input.prompt.trim() && input.multiShot?.type !== 'customize') throw new Error('提示词不能为空')

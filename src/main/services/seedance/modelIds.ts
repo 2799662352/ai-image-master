@@ -5,7 +5,7 @@
 // 站点、Base URL 解析、灰度开关都没有存在的理由了。
 // 「别名能不能在工作台里选」不再由这里算,见 `types/seedance.ts` 的 `isSeedanceModelAvailable`。
 
-import type { SeedanceModelAlias } from '../../../types/seedance'
+import type { SeedanceModelAlias, VideoResolution } from '../../../types/seedance'
 import { DEPTH_UPSTREAM_MODEL_ID_BASE } from '../depth/model'
 import { KLING_4_OMNI_UPSTREAM_MODEL_ID, KLING_4_UPSTREAM_MODEL_ID } from '../kling/model'
 import { KLING_45_UPSTREAM_MODEL_ID } from '../kling45/model'
@@ -44,6 +44,22 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   'dreamina-seedance-2-0-mini': 'dreamina-seedance-2-0-mini',
   'dreamina-seedance-2-5': 'dreamina-seedance-2-5',
   'dreamina-seedance-2-5-flash': 'dreamina-seedance-2-5-flash',
+  // 百度：保留 bd- 前缀，去掉它会被网关分配到别的渠道并按别的模型计费。
+  'bd-seedance-2.0': 'bd-seedance-2.0',
+  'bd-seedance-2.0-fast': 'bd-seedance-2.0-fast',
+  'bd-seedance-2.0-mini': 'bd-seedance-2.0-mini',
+  'bd-seedance-2.5': 'bd-seedance-2.5',
+  'bd-seedance-2.5-flash': 'bd-seedance-2.5-flash',
+  'bd-kling-4.0': 'bd-kling-4.0',
+  'bd-kling-4.0-flash': 'bd-kling-4.0-flash',
+  'bd-kling-3.0-turbo': 'bd-kling-3.0-turbo',
+  'bd-minimax-h3': 'bd-minimax-h3',
+  'bd-minimax-h3-max': 'bd-minimax-h3-max',
+  'bd-magi-2': 'bd-magi-2',
+  'bd-wan3.0-video': 'bd-wan3.0-video',
+  'bd-wan3.0-video-prime': 'bd-wan3.0-video-prime',
+  'bd-happywan': 'bd-happywan',
+  'bd-happywan-prime': 'bd-happywan-prime',
   wan3: WAN3_UPSTREAM_MODEL_ID,
   'wan3-prime': WAN3_PRIME_UPSTREAM_MODEL_ID,
   happywan: HAPPYWAN_UPSTREAM_MODEL_ID,
@@ -57,4 +73,11 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
 
 export function resolveSeedanceModelId(alias: SeedanceModelAlias): string {
   return SEEDANCE_MODEL_IDS[alias]
+}
+
+/** 缺省分辨率：百度 MiniMax 两款的网关默认值都是 768p，Magi 只收 1080p。 */
+export function defaultVideoResolution(alias: SeedanceModelAlias): VideoResolution {
+  if (alias === 'bd-minimax-h3' || alias === 'bd-minimax-h3-max') return '768p'
+  if (alias === 'bd-magi-2') return '1080p'
+  return '720p'
 }

@@ -615,6 +615,7 @@ export class CodexLocalBackend implements IAgentBackend {
       compatibilityProxies = providerConfigs.length > 0
         ? await startProviderCompatibilityProxies(providerConfigs, {
           platformHeaders: gatewayPlatformHeadersFor,
+          isFastAstraTurn: (threadId, turnId) => this.client?.isFastAstraTurn(threadId, turnId) === true,
           // 每条请求现读 `this.sessionConfig`(`setSessionConfig` 会整个换掉它),
           // 所以设置面板里改 xAI 服务端工具的开关,下一条 Grok 消息就生效。
           xaiServerTools: () => xaiServerToolsFromSessionConfig(this.sessionConfig),

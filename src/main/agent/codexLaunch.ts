@@ -53,6 +53,7 @@ export const DEFAULT_CODEX_SESSION_CONFIG: CodexSessionConfig = {
 export type ProviderCompatibilityPolicy =
   | 'none'
   | 'responses-namespace-bridge'
+  | 'miau-responses-bridge'
   | 'anthropic-messages-bridge'
 
 /**

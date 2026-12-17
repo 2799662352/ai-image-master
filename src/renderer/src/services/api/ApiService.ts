@@ -1370,6 +1370,19 @@ const GPT_IMAGE_2_RESOLUTION_MAP: Record<string, Record<string, string>> = {
   'auto': { '1K': '自适应',     '2K': '自适应',     '4K': '自适应' }
 }
 
+const SEEDREAM_55_RATIOS: RatioOption[] = [
+  { key: '1:1', label: '方形 1:1', description: '常用' },
+  { key: '4:3', label: '横版 4:3', description: '标准' },
+  { key: '3:4', label: '竖版 3:4', description: '标准' },
+  { key: '16:9', label: '横版 16:9', description: '宽屏' },
+  { key: '9:16', label: '竖版 9:16', description: '竖屏' },
+  { key: '3:2', label: '横版 3:2', description: '经典' },
+  { key: '2:3', label: '竖版 2:3', description: '经典' },
+  { key: '21:9', label: '影院 21:9', description: '超宽屏' },
+  { key: '5:4', label: '横版 5:4', description: '传统' },
+  { key: '4:5', label: '竖版 4:5', description: '社媒' }
+]
+
 // 默认模型配置
 const DEFAULT_MODELS: Record<string, ModelConfig> = {
   'wan2.7-image-pro': {
@@ -2405,18 +2418,7 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
     requiredSiteKey: MIAU_SITE_KEY,
     apiType: 'image-generation',
     sizeStrategy: 'seedream',
-    ratios: [
-      { key: '1:1', label: '方形 1:1', description: '常用' },
-      { key: '4:3', label: '横版 4:3', description: '标准' },
-      { key: '3:4', label: '竖版 3:4', description: '标准' },
-      { key: '16:9', label: '横版 16:9', description: '宽屏' },
-      { key: '9:16', label: '竖版 9:16', description: '竖屏' },
-      { key: '3:2', label: '横版 3:2', description: '经典' },
-      { key: '2:3', label: '竖版 2:3', description: '经典' },
-      { key: '21:9', label: '影院 21:9', description: '超宽屏' },
-      { key: '5:4', label: '横版 5:4', description: '传统' },
-      { key: '4:5', label: '竖版 4:5', description: '社媒' }
-    ],
+    ratios: SEEDREAM_55_RATIOS,
     resolutions: [
       { key: '1K', label: '1K 标准', description: '快速出图' },
       { key: '2K', label: '2K 高清', description: '标准分辨率' }
@@ -2449,6 +2451,48 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
       resolutionControl: true,
       maxReferenceImages: 10,
       arkNativeBody: true
+    }
+  },
+  // 百度智能云点播经网关火山适配器转发，尺寸对齐 Web 的 SEEDREAM_50_RESOLUTION_MAP。
+  // 只开放 5.5 普通生图；不继承火山直连的拆层、透明底或自定义尺寸。
+  'bd-seedream-5.5': {
+    name: 'bd-seedream-5.5',
+    vendor: 'baidu',
+    displayName: '百度智能云 Seedream 5.5，文生图 / 参考图编辑（最多 10 张），1K/1.5K/2K 单图（经 Miau API 代理）',
+    isNew: true,
+    baseURL: 'https://miauapi.13797248455.xyz/v1/images/generations',
+    requiredSiteKey: MIAU_SITE_KEY,
+    apiType: 'image-generation',
+    sizeStrategy: 'seedream',
+    ratios: SEEDREAM_55_RATIOS,
+    resolutions: [
+      { key: '1K', label: '1K 标准' },
+      { key: '1.5K', label: '1.5K 精细' },
+      { key: '2K', label: '2K 高清' }
+    ],
+    defaultResolution: '2K',
+    resolutionMap: {
+      '1:1':  { '1K': '1024x1024', '1.5K': '1536x1536', '2K': '2048x2048' },
+      '2:3':  { '1K': '848x1264',  '1.5K': '1248x1872', '2K': '1664x2496' },
+      '3:2':  { '1K': '1264x848',  '1.5K': '1872x1248', '2K': '2496x1664' },
+      '3:4':  { '1K': '896x1200',  '1.5K': '1344x1792', '2K': '1728x2304' },
+      '4:3':  { '1K': '1200x896',  '1.5K': '1792x1344', '2K': '2304x1728' },
+      '4:5':  { '1K': '928x1152',  '1.5K': '1344x1680', '2K': '1792x2240' },
+      '5:4':  { '1K': '1152x928',  '1.5K': '1680x1344', '2K': '2240x1792' },
+      '9:16': { '1K': '768x1376',  '1.5K': '1152x2048', '2K': '1440x2560' },
+      '16:9': { '1K': '1376x768',  '1.5K': '2048x1152', '2K': '2560x1440' },
+      '21:9': { '1K': '1584x672',  '1.5K': '2352x1008', '2K': '3024x1296' }
+    },
+    defaultParams: { response_format: 'url', watermark: false },
+    responseFormats: ['url'],
+    capabilities: {
+      multipleImages: false,
+      maxOutputs: 1,
+      customSize: false,
+      resolutionControl: true,
+      referenceImage: true,
+      imageEdit: true,
+      maxReferenceImages: 10
     }
   },
   'qwen-image-3.0-pro': {
@@ -2656,6 +2700,7 @@ const MODEL_DISPLAY_ORDER: readonly string[] = [
   'doubao-seedream-5-5-261028',
   // apihk 线路的 5.5(2026-12-01 接入):紧跟火山那条,厂商分组里单独一级。
   'dola-seedream-5-5-261028',
+  'bd-seedream-5.5',
   'custom-imagemodel-gt',
   'custom-model-og-v2',
   'custom-model-og-v2.5-f',
@@ -5034,9 +5079,12 @@ export class ApiService {
         n
       }
 
+      // 百度没有 auto 档。MCP 省略比例时也必须查模型自己的表，否则 1.5K 会丢失、4K 会穿透。
+      const isBaiduSeedream = model === 'bd-seedream-5.5'
+      const sizeRatio = isBaiduSeedream && !modelConfig.ratios?.some((r) => r.key === ratio) ? '1:1' : ratio
       const size = isWanModel
         ? this.resolveDashScopeImageSize(modelConfig, ratio, resolution, isSequentialGroup, isEditOrImageInput)
-        : (this.getImageSize(modelConfig, ratio, resolution) ?? undefined)
+        : (this.getImageSize(modelConfig, sizeRatio, resolution) ?? undefined)
       if (size) {
         payload.size = size
       }
@@ -5107,28 +5155,31 @@ export class ApiService {
             content: imageSources.length > 0 ? contentParts : [{ text: prompt }],
           }],
         }
-      } else if (modelConfig.capabilities?.arkNativeBody) {
-        // 方舟原生形状、网关不转换（见 `ModelCapabilities.arkNativeBody`）。
+        return payload
+      }
+
+      if (modelConfig.capabilities?.arkNativeBody || isBaiduSeedream) {
         payload.response_format = modelConfig.defaultParams?.response_format ?? 'url'
         payload.watermark = modelConfig.defaultParams?.watermark ?? false
         // 超限**报错，不截断**，理由同上面 DashScope 那一支：位置就是身份，少一张后面全错位。
-        const refCap = modelConfig.capabilities.maxReferenceImages
+        const refCap = modelConfig.capabilities?.maxReferenceImages
         if (typeof refCap === 'number' && imageSources.length > refCap) {
           throw new Error(
             `${modelConfig.name || model} 最多支持 ${refCap} 张参考图，当前传了 ` +
             `${imageSources.length} 张。请删到 ${refCap} 张以内。`,
           )
         }
-        if (imageSources.length === 1) {
-          payload.image = imageSources[0]
-        } else if (imageSources.length > 1) {
-          payload.image = imageSources
+        // 参考图转存失败时上层有内联回退；百度只允许 URL，不能把 base64 随请求发出去。
+        if (isBaiduSeedream && imageSources.some((src) => !/^https?:\/\/\S+$/i.test(src))) {
+          throw new Error('百度智能云参考图只支持 HTTP(S) URL，请先上传图片后重试。')
         }
-      } else if (imageSources.length > 0) {
-        payload.image = imageSources[0]
-        if (imageSources.length > 1) {
-          payload.images = imageSources
-        }
+      }
+
+      // 百度与火山直连同形：image 首图 + images 全部。apihk 多图只读 image 数组。
+      if (imageSources.length > 0) payload.image = imageSources[0]
+      if (imageSources.length > 1) {
+        if (modelConfig.capabilities?.arkNativeBody) payload.image = imageSources
+        else payload.images = imageSources
       }
 
       return payload

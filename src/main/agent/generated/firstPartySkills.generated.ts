@@ -305,6 +305,7 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
 - **\`gemini-nano-banana-3\` (Nano Banana 3)** — nano 3 / nb3 / 新版 nano; 1K–8K,\`transparentBackground\`、\`maskImage\`、\`modelParams\`(放大/分层/SVG/思考)。
 - **\`doubao-seedream-5-0-pro-260628\` (Seedream 5.0 Pro)** — seedream / 即梦 / 豆包 / sd5,或 **多图融合**(≤10 张),或 **图层分离**(缺省用它). 单图(\`count\` 无效)、1K/2K、无 quality。**\`doubao-seedream-5-5-261028\`** 仅用户点名 5.5(未点名 apihk)时用,同样支持图层分离。
 - **\`dola-seedream-5-5-261028\` (apihk Seedream 5.5)** — 用户点名 apihk / dola;审核相对宽松(拒审换线须**先问**);单图、1K/2K、≤10 参考图、**无图层分离**。
+- **\`bd-seedream-5.5\` (百度智能云 Seedream 5.5)** — 用户点名百度 / 百度智能云才用。单图、1K/1.5K/2K、≤10 张公网参考图,**无图层分离**,不发 \`asset://\`。
 - **\`custom-imagemodel-gt\` (腾讯 image2)** — pick when the user says 腾讯 / tencent /
   image2 腾讯. 快(~30s),网关已关水印。
 - **\`custom-model-og-v2\` (腾讯 image2 fast)** — pick when the user says 便宜 / 快 /
@@ -606,7 +607,7 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
-> **同名另两条线路**:Roneyun-cn(\`cn-seedance-2.0/-2.0-fast/-2.0-mini/-2.5\`)与 apihk(\`dreamina-seedance-2-0/-2-0-fast/-2-0-mini/-2-5/-2-5-flash\`),规格与底座跟同名模型,只收公网链接(\`asset://\` 自动换公网地址,失败则拦下);apihk 无联网,2.5 到 1080p、有 \`outputFormat:"mov"\`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才选;反复被拦可先问再换,别擅自换线路。** 未实测:cn-2.0 的 1080p、cn-2.5 的编辑/延长、cn/apihk 样片→成片;apihk 只实测过 2.0-mini 文生与 2.5 样片。
+> **同名另两条线路**:Roneyun-cn(\`cn-seedance-2.0/-2.0-fast/-2.0-mini/-2.5\`)与 apihk(\`dreamina-seedance-2-0/-2-0-fast/-2-0-mini/-2-5/-2-5-flash\`),规格与底座跟同名模型,只收公网链接(\`asset://\` 自动换公网地址,失败则拦下);apihk 无联网,2.5 到 1080p、有 \`outputFormat:"mov"\`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才选;反复被拦可先问再换,别擅自换线路。** 百度智能云 \`bd-\` 别名也是点名才选,只发公网 https;底座跟同名模型,仅 \`bd-seedance-2.5\` 有样片且成片同钱包。
 >
 > 只在真要写 2.0 的八大要素公式时才去读那一份。三个都不占技法名额。
 >
@@ -1893,7 +1894,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 > 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\` / \`wan3-prime\`(万相 3.0)→ wan3-cinematic-30s;\`happywan\` / \`happywan-prime\`(HappyWan)→ \`feis-happywan-prompt\`;\`kling4\` / \`kling4-omni\`
 > (可灵 4.0)与 \`kling45\`(可灵 4.5 Preview)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
-> **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 \`dreamina-seedance-2-5\` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
+> **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 \`dreamina-seedance-2-5\` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。百度智能云是工作台里的「百度智能云」渠道,模型 id 为 \`bd-seedance-*\`、\`bd-wan3.0-video(-prime)\`、\`bd-happywan(-prime)\`、\`bd-kling-*\`、\`bd-minimax-h3(-max)\`、\`bd-magi-2\`;只发公网 https,不发 \`asset://\`。底座跟去掉 \`bd-\` 后的同名模型。只有 \`bd-seedance-2.5\` 有样片,两个钱包都能出,成片必须同一钱包。\`bd-magi-2\` 仅文生、1080p。可灵 4.0 Flash 仅 720p;海螺 H3 默认 768p。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
 > (素材绑定、多镜拆卡、资产门、摘要、跨卡锚点)与模型无关,三个底座上都成立。

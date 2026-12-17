@@ -13,6 +13,21 @@ export type ModelReasoningEffort = 'auto' | ConcreteModelReasoningEffort
 
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 200_000
 export const EXPERIMENTAL_CONTEXT_WINDOW = 1_000_000
+export const ASTRA_MODEL_ID = 'gpt-6.3-astra'
+export const ASTRA_DEFAULT_EFFORT = 'high'
+export const BAIDU_VOD_CHAT_MODELS = Object.freeze([
+  ASTRA_MODEL_ID,
+  'claude-sonnet-5-5',
+  'claude-opus-5-5',
+  'claude-fable-5-2',
+  'gemini-4-hydrogen',
+] as const) // Argon 已有 Miau Gemini 路由，不重复注册。
+
+export function isMiauAstra(model: string, channelId: string): boolean {
+  return model === ASTRA_MODEL_ID
+    && (channelId === 'apiyi-baidu-vod-miau' || channelId === 'rightcode-baidu-vod-miau')
+}
+
 /** xAI documents 500K for the whole Grok 4.x line (4.5, 4.6 and 4.7 alike). */
 export const GROK_CONTEXT_WINDOW = 500_000
 /**
@@ -237,6 +252,13 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     description: '消融版 Ling 3.2 Flash（Miau 网关）。文风偏克制文学化，支持工具调用，可用平台余额结算。',
     isDefault: false,
   },
+  {
+    id: ASTRA_MODEL_ID,
+    displayName: 'GPT-6.3 Astra',
+    tier: 'High',
+    description: '百度 VOD（Miau 网关）。272K 上下文，五档推理强度，可请求 Fast 优先处理。',
+    isDefault: false,
+  },
   // 通义千问五档（Miau / new-api 网关，完整 OpenAI 兼容 Responses）。这些 slug
   // 之前只在后台跑（qwen 子代理 + MCP 理解工具），现在也能当主对话模型选。
   //
@@ -354,6 +376,34 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     displayName: 'MiniMax M4',
     tier: 'Extra High',
     description: 'MiniMax 新一代旗舰 M4（Miau 网关）。支持文本、图像与视频输入、1M 上下文与工具调用，适合编程、深度思考与多模态理解，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'claude-sonnet-5-5',
+    displayName: 'Claude Sonnet 5.5',
+    tier: 'High',
+    description: 'Claude Sonnet 5.5（百度 VOD / Miau 网关）。',
+    isDefault: false,
+  },
+  {
+    id: 'claude-opus-5-5',
+    displayName: 'Claude Opus 5.5',
+    tier: 'Extra High',
+    description: 'Claude Opus 5.5（百度 VOD / Miau 网关）。',
+    isDefault: false,
+  },
+  {
+    id: 'claude-fable-5-2',
+    displayName: 'Claude Fable 5.2',
+    tier: 'Extra High',
+    description: 'Claude Fable 5.2（百度 VOD / Miau 网关）。',
+    isDefault: false,
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    displayName: 'Gemini 4 Hydrogen',
+    tier: 'High',
+    description: 'Gemini 4 Hydrogen（百度 VOD / Miau 网关）。',
     isDefault: false,
   },
   // Gemini 4 组(2026-11-20 产品要求:排在 DeepSeek 与 Grok 之间)。三个 slug 都在生产
@@ -583,6 +633,8 @@ const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new M
  * 1M for 4.6 too, add the entry then — with the claim recorded here.
  */
 const PROVIDER_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new Map([
+  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultWindow: 272_000, allowExperimental1M: false }],
+  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultWindow: 272_000, allowExperimental1M: false }],
   ['apiyi:apiyi-grok:grok-4.5', {
     defaultWindow: GROK_CONTEXT_WINDOW,
     allowExperimental1M: false,
@@ -666,6 +718,8 @@ const DEEPSEEK_1214_ABLITERATED_REASONING: ProviderReasoningPolicy = {
 }
 
 const PROVIDER_REASONING_POLICIES: ReadonlyMap<string, ProviderReasoningPolicy> = new Map([
+  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MODEL_REASONING_EFFORTS }],
+  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MODEL_REASONING_EFFORTS }],
   ['apiyi:apiyi-grok:grok-4.5', GROK_REASONING],
   ['rightcode:rightcode-grok:grok-4.5', GROK_REASONING],
   ['rightcode:rightcode-grok:grok-4.6', GROK_REASONING],
@@ -914,8 +968,10 @@ export function mergeModelSettingsCapabilities(input: {
     input.gatewayId,
     input.channelId,
   )
+  // Codex 内置目录描述的是原厂模型，并非这条 Miau 路由的档位和默认值。
+  const useRoutePolicy = isMiauAstra(input.model, input.channelId)
   const supported = new Set(
-    (input.supportedReasoningEfforts?.length ?? 0) > 0
+    !useRoutePolicy && (input.supportedReasoningEfforts?.length ?? 0) > 0
       ? input.supportedReasoningEfforts
       : verifiedReasoning?.supportedEfforts ?? [],
   )
@@ -945,7 +1001,7 @@ export function mergeModelSettingsCapabilities(input: {
       input.channelId,
     ),
     defaultReasoningEffort:
-      input.defaultReasoningEffort
+      (useRoutePolicy ? undefined : input.defaultReasoningEffort)
       ?? verifiedReasoning?.defaultEffort,
     supportedReasoningEfforts: supportedReasoningEffortsList,
   }

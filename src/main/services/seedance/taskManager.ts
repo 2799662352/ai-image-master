@@ -12,6 +12,8 @@
 import { randomUUID } from 'node:crypto'
 
 import { SeedanceApiError } from './client'
+import { defaultVideoResolution } from './modelIds'
+import { isBaiduContentVideoModel } from '../../../types/seedance'
 import type {
   CreateVideoTaskInput,
   SeedanceCancelResult,
@@ -357,7 +359,7 @@ export class SeedanceTaskManager {
       ? finalResolution
       : input.draft
         ? SEEDANCE_DRAFT_RESOLUTION
-        : (input.resolution ?? '720p')
+        : (input.resolution ?? defaultVideoResolution(model))
     const { ratio: defaultRatio, duration } = shapeDefaults(model, input)
     const taskMode = input.taskMode
 
@@ -385,8 +387,11 @@ export class SeedanceTaskManager {
     // 比例、再让 UI 显示一个与成片不符的值，不如提交时就写成真实生效的那个。
     // apihk 的 2.5(能力表 `omniTaskType`)还有一条:带首帧 / 尾帧也只能 adaptive(文档),传具体比例会在任务
     // 创建后以 TaskTypeConstraint 失败。同样写成真实生效的值,卡片与任务详情才不会显示一个没生效的 16:9。
-    const ratio =
-      taskMode || (capabilitiesFor(model).omniTaskType === true && hasFrameRole(content)) ? 'adaptive' : defaultRatio
+    // 百度可灵 / MiniMax 的首尾帧由图片决定画幅；文生上游不收 adaptive。
+    const followsFrame = (capabilitiesFor(model).omniTaskType || isBaiduContentVideoModel(model)) && hasFrameRole(content)
+    const textOnlyAdaptive = isBaiduContentVideoModel(model) && defaultRatio === 'adaptive' &&
+      !content.some((item) => item.type === 'image_url')
+    const ratio = taskMode || followsFrame ? 'adaptive' : textOnlyAdaptive ? capabilitiesFor(model).defaultRatio : defaultRatio
 
     // 组包归传输层 —— 各家 provider 的请求体毫无共同点,这里只交出已解析的事实。
     const { id } = await this.transport(model, billing).createTask({
@@ -446,7 +451,7 @@ export class SeedanceTaskManager {
       threadId,
       prompt: displayPromptOf(input),
       model,
-      resolution: input.resolution ?? '720p',
+      resolution: input.resolution ?? defaultVideoResolution(model),
       ...shapeDefaults(model, input),
       status,
       createdAt: now,

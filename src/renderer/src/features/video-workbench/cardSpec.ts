@@ -19,7 +19,7 @@ import type {
   VideoWorkbenchSpec,
 } from '../../../../types/videoWorkbench'
 import { DEFAULT_PROJECT_ID } from '../../../../types/videoWorkbench'
-import type { SeedanceModelAlias, VideoResolution } from '../../../../types/seedance'
+import type { SeedanceModelAlias, VideoBillingSource, VideoResolution } from '../../../../types/seedance'
 import { capabilitiesFor, coerceVideoOutputFormat, resolutionsFor } from '../../../../types/seedance'
 import { WORKBENCH_MODES } from './modes'
 import { normalizeSeedAudio15Language } from '../../../../shared/seedAudio15'
@@ -69,6 +69,8 @@ const DEFAULT_FIXED_DURATION = 5
 export function defaultModeFor(model: SeedanceModelAlias, referenceImageCount = 0): VideoWorkbenchMode {
   const { modes } = capabilitiesFor(model)
   if (modes.length === 0 || modes.includes('multimodal_ref')) return 'multimodal_ref'
+  // 海螺同时支持首尾帧和多参考图，未明确指定首尾帧时不要改变参考图的角色。
+  if (referenceImageCount > 0 && modes.includes('reference_images')) return 'reference_images'
   const wanted: VideoWorkbenchMode =
     referenceImageCount >= 2 ? 'first_last_frame' : referenceImageCount === 1 ? 'first_frame' : 'text2video'
   return modes.includes(wanted) ? wanted : (modes[0] as VideoWorkbenchMode)
@@ -249,9 +251,10 @@ export function clampMaterials(
  * 可灵 4.5 没有 720p，缺省落到 1080p，否则新卡一建出来就不能生成。
  * 调用方显式写了的档位不经过这里。
  */
-export function defaultResolutionFor(model: SeedanceModelAlias): VideoResolution {
-  const legal = resolutionsFor(model, undefined)
+export function defaultResolutionFor(model: SeedanceModelAlias, billing?: VideoBillingSource): VideoResolution {
+  const legal = resolutionsFor(model, billing)
   if (legal.includes('720p')) return '720p'
+  if (legal.includes('768p')) return '768p'
   if (legal.includes('1080p')) return '1080p'
   return (legal[0] ?? '720p') as VideoResolution
 }

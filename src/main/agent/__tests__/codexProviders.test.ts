@@ -73,6 +73,8 @@ describe('codexProviders', () => {
       // Miau 上的 Uncensored 开放模型(OriginTensor),同样两个网关各一次。
       'apiyi-uncensored-miau',
       'rightcode-uncensored-miau',
+      'apiyi-baidu-vod-miau',
+      'rightcode-baidu-vod-miau',
     ])
 
     const claude = resolveProviderChannel('rightcode-claude')
@@ -233,6 +235,7 @@ describe('codexProviders', () => {
       'rightcode-glm-miau',
       'rightcode-minimax-miau',
       'rightcode-uncensored-miau',
+      'rightcode-baidu-vod-miau',
     ])
   })
 

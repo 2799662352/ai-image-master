@@ -57,7 +57,7 @@ qa_completed / generation_attempts`):有专属素材夹(见「角色片 / 多镜
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
-> **同名另两条线路**:Roneyun-cn(`cn-seedance-2.0/-2.0-fast/-2.0-mini/-2.5`)与 apihk(`dreamina-seedance-2-0/-2-0-fast/-2-0-mini/-2-5/-2-5-flash`),规格与底座跟同名模型,只收公网链接(`asset://` 自动换公网地址,失败则拦下);apihk 无联网,2.5 到 1080p、有 `outputFormat:"mov"`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才选;反复被拦可先问再换,别擅自换线路。** 未实测:cn-2.0 的 1080p、cn-2.5 的编辑/延长、cn/apihk 样片→成片;apihk 只实测过 2.0-mini 文生与 2.5 样片。
+> **同名另两条线路**:Roneyun-cn(`cn-seedance-2.0/-2.0-fast/-2.0-mini/-2.5`)与 apihk(`dreamina-seedance-2-0/-2-0-fast/-2-0-mini/-2-5/-2-5-flash`),规格与底座跟同名模型,只收公网链接(`asset://` 自动换公网地址,失败则拦下);apihk 无联网,2.5 到 1080p、有 `outputFormat:"mov"`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才选;反复被拦可先问再换,别擅自换线路。** 百度智能云 `bd-` 别名也是点名才选,只发公网 https;底座跟同名模型,仅 `bd-seedance-2.5` 有样片且成片同钱包。
 >
 > 只在真要写 2.0 的八大要素公式时才去读那一份。三个都不占技法名额。
 >

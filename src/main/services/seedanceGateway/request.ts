@@ -23,10 +23,10 @@
  *
  * 三条都靠「原样透传那个数组」保住，而不是靠逐条校验 —— 不碰它就破坏不了它。
  *
- * ## 与万相相反：`asset://` 必须放行
+ * ## 火山原生渠道：`asset://` 必须放行
  *
  * `wan3/request.ts` 花了一整节去拦 `asset://`（DashScope 不认人像库）。这条路正相反：
- * 平台人像库的 `asset://<id>` 引用**正是它存在的理由**，拦掉等于把整个功能拦掉。
+ * 平台人像库的 `asset://<id>` 引用**正是它存在的理由**。百度等渠道由 transport 在组包前拦截。
  */
 
 import {
@@ -37,6 +37,8 @@ import {
 } from '../../../types/seedance'
 import type { Kling45CreateBody } from '../kling45/request'
 import type { SeedanceContentItem } from '../seedance/types'
+import type { Wan3CreateTaskBody } from '../wan3/request'
+import type { BaiduContentVideoBody } from './baidu'
 
 export interface SeedanceGatewayGenerateBody {
   model: string
@@ -51,6 +53,7 @@ export interface SeedanceGatewayGenerateBody {
     ratio: string
     resolution: string
     generate_audio: boolean
+    output_format?: VideoOutputFormat
     /** Seedance 2.5 样片:网关原样透传给方舟。只在样片请求里出现。 */
     draft?: true
     /**
@@ -123,6 +126,8 @@ export interface SeedanceApihkFinalFromDraftBody {
 /** 网关视频客户端收的全部提交体。 */
 export type SeedanceGatewayClientBody =
   | SeedanceGatewayCreateTaskBody
+  | BaiduContentVideoBody
+  | Wan3CreateTaskBody
   | SeedanceApihkCreateBody
   | SeedanceApihkFinalFromDraftBody
   | Kling45CreateBody
@@ -144,6 +149,7 @@ export interface SeedanceGatewayRequestInput {
   seed?: number
   /** 联网搜索增强。只有 `true` 才带 `tools`,`false` / 缺省一个字都不出现。 */
   webSearch?: boolean
+  outputFormat?: VideoOutputFormat
 }
 
 /**
@@ -194,6 +200,7 @@ export function buildSeedanceGatewayCreateBody(
         ? { seed: Math.round(input.seed) }
         : {}),
       ...(input.webSearch === true ? { tools: [{ type: 'web_search' as const }] } : {}),
+      ...(input.outputFormat === 'mov' && !input.draft ? { output_format: 'mov' as const } : {}),
     },
   }
 }

@@ -22,11 +22,12 @@ import {
 describe('groupModelsByChannel', () => {
   const groups = groupModelsByChannel(WORKBENCH_VIDEO_MODEL_ALIASES)
 
-  it('渠道顺序:火山方舟 → Roneyun-cn → apihk → 阿里万相 → 可灵 → 音频,组内顺序就是能力表键序', () => {
+  it('渠道顺序:火山方舟 → Roneyun-cn → apihk → 百度智能云 → 阿里万相 → 可灵 → 音频,组内顺序就是能力表键序', () => {
     expect(groups.map((g) => [g.id, g.label])).toEqual([
       ['volcengine', '火山方舟'],
       ['roneyun-cn', 'Roneyun-cn'],
       ['apihk', 'apihk'],
+      ['baidu', '百度智能云'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
       ['audio', '音频'],
@@ -40,6 +41,12 @@ describe('groupModelsByChannel', () => {
         'dreamina-seedance-2-0-mini',
         'dreamina-seedance-2-5',
         'dreamina-seedance-2-5-flash',
+      ],
+      [
+        'bd-seedance-2.5', 'bd-seedance-2.5-flash', 'bd-seedance-2.0', 'bd-seedance-2.0-fast', 'bd-seedance-2.0-mini',
+        'bd-wan3.0-video', 'bd-wan3.0-video-prime', 'bd-happywan', 'bd-happywan-prime',
+        'bd-kling-4.0', 'bd-kling-4.0-flash', 'bd-kling-3.0-turbo',
+        'bd-minimax-h3', 'bd-minimax-h3-max', 'bd-magi-2',
       ],
       ['wan3', 'wan3-prime', 'happywan', 'happywan-prime'],
       ['kling4', 'kling4-omni', 'kling45'],

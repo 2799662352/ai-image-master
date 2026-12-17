@@ -38,7 +38,7 @@
  */
 
 import { capabilitiesFor } from '../../../types/seedance'
-import type { SeedanceTaskMode } from '../../../types/seedance'
+import type { SeedanceTaskMode, VideoOutputFormat } from '../../../types/seedance'
 import type { VideoWorkbenchMode } from '../../../types/videoModes'
 import type { Wan3DocumentOrLink } from '../../../shared/wan3Document'
 import { asWan3Alias, wan3UpstreamModelId } from './model'
@@ -297,6 +297,7 @@ export interface Wan3CreateBodyInput {
   generateAudio?: boolean
   /** 随机种子。缺省 = 上游随机。 */
   seed?: number
+  outputFormat?: VideoOutputFormat
   documentOrLink?: Wan3DocumentOrLink | null
 }
 
@@ -341,6 +342,7 @@ export interface Wan3CreateTaskBody {
       ratio?: string
       duration?: number
       seed?: number
+      output_format?: VideoOutputFormat
     }
   }
 }
@@ -357,7 +359,8 @@ export function buildWan3CreateBody(
   // —— 那正是「界面选了 Prime、实际跑标准档」这个无声故障的入口。
   const alias = asWan3Alias(input.model)
   const caps = capabilitiesFor(alias)
-  const isHappyWan = alias === 'happywan' || alias === 'happywan-prime'
+  const isHappyWan = alias === 'happywan' || alias === 'happywan-prime' ||
+    alias === 'bd-happywan' || alias === 'bd-happywan-prime'
 
   if (input.taskMode) {
     if (!isHappyWan) {
@@ -415,6 +418,9 @@ export function buildWan3CreateBody(
         // 水印发出去了，而这种事不会有任何编译期或运行期提示，只会由用户来告诉我们。
         watermark: false,
         ...(referenceTaskType ? { reference_task_type: referenceTaskType } : {}),
+        ...(isHappyWan && input.outputFormat && caps.outputFormats?.includes(input.outputFormat)
+          ? { output_format: input.outputFormat }
+          : {}),
         ...(resolution ? { resolution } : {}),
         ...(ratio ? { ratio } : {}),
         ...(duration !== undefined ? { duration } : {}),

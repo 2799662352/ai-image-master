@@ -21,13 +21,14 @@ describe('imageChannels registry', () => {
     expect(isMiauOnlyChannel(DEFAULT_IMAGE_CHANNEL_ID)).toBe(true)
   })
 
-  it('lists channels in the requested order: SD5 → SD5.5 → apihk 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Wan2.7 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
+  it('lists channels in the requested order: SD5 → SD5.5 → apihk 5.5 → 百度智能云 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Nano3 → Wan2.7 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
     expect(IMAGE_CHANNELS.map((c) => c.id)).toEqual([
       'doubao-seedream-5-0-pro-260628',
       // 2026-11-16 接入,同系列紧跟 5.0 Pro
       'doubao-seedream-5-5-261028',
       // 2026-12-01 接入:apihk 线路的 5.5,紧跟火山那条
       'dola-seedream-5-5-261028',
+      'bd-seedream-5.5',
       'custom-imagemodel-gt',
       'custom-model-og-v2',
       // 同一条 og-image 渠道上的 2.5 Flare / Sunburst,紧挨着 image2 fast 摆
@@ -107,6 +108,15 @@ describe('imageChannels registry', () => {
     expect(findImageChannel(id)?.fullLabel).toBe(id)
     // 审核宽松是选它的理由,要写在说明里
     expect(findImageChannel(id)?.description).toMatch(/审核相对宽松/)
+  })
+
+  it('百度智能云只提供 5.5，走 Miau 且不支持拆层', () => {
+    const id = 'bd-seedream-5.5'
+    expect(IMAGE_CHANNEL_IDS.filter((key) => key.startsWith('bd-'))).toEqual([id])
+    expect(findImageChannel(id)).toMatchObject({ label: '百度智能云', fullLabel: id })
+    expect(resolveImageChannel(id)).toBe(id)
+    expect(isMiauOnlyChannel(id)).toBe(true)
+    expect(resolveLayerSplitChannel(id)).toBe(DEFAULT_LAYER_SPLIT_CHANNEL_ID)
   })
 
   describe('图层拆分渠道', () => {

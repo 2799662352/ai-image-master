@@ -193,8 +193,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       '31dd083b150b992fa86fdf97f0e0c38208b549f3f59f70bb7755d6e08f4b051e',
       // Seed Audio 1.5 workbench card note (2026-12-17).
       '9c3d70ce462c6953746ad3ca0af2dbc6bcf75c2ea7bf41dec52d7128ff285081',
-      // @Image1 / @Video1 / @Audio1 required, with spaces (2026-12-17) — current.
+      // @Image1 / @Video1 / @Audio1 required, with spaces (2026-12-17).
       '914734899ea4a2079c4ed5eeb654609d17b753cc3f386432cbe60024f45510b9',
+      // Baidu VOD channel aliases on the workbench (2026-12-18) — current.
+      'f5ec4e1c56b64818157e7a977874546bba057b13bde3fd94f0cf7afc8453c97c',
     ]),
   ],
 ])

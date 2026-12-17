@@ -24,9 +24,10 @@ import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { ToolRouter } from '../ToolRouter'
+import { defaultVideoResolution } from '../../services/seedance/modelIds'
 import type {
+  CreateVideoTaskInput,
   SeedanceModelAlias,
-  SeedanceTaskMode,
   SeedanceTaskState,
 } from '../../services/seedance/types'
 import {
@@ -39,6 +40,9 @@ import {
   ALL_VIDEO_MODEL_ALIASES,
   ALL_VIDEO_RATIOS,
   ALL_VIDEO_RESOLUTIONS,
+  capabilitiesFor,
+  isBaiduContentVideoModel,
+  isBaiduVideoModel,
 } from '../../../types/seedance'
 
 /**
@@ -46,7 +50,8 @@ import {
  * 手填 —— 手填的那份漏过 `2.5`，`wan3` 会以同样方式漏第二次。
  */
 const zEnumOf = (values: readonly string[]) => z.enum(values as [string, ...string[]])
-import { MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE } from './promptBaseDirective'
+const draftModels = ALL_VIDEO_MODEL_ALIASES.filter(supportsSeedanceDraft)
+import { BAIDU_VIDEO_DIRECTIVE, MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE } from './promptBaseDirective'
 import { missingRequiredAtMentions } from './requireAtMentions'
 import { READ_ONLY_REMOTE, WRITE_ADDITIVE_REMOTE } from './annotations'
 import { coerceKlingMultiShot } from '../../../types/klingMultiShot'
@@ -254,11 +259,8 @@ export const DRAFT_NEXT_STEP =
  * 要带上它的模型名,不然会按默认的 "2.5"(火山)去找而 `task_origin_not_exist`。
  */
 function draftNextStep(task: SeedanceTaskState): string {
-  if (task.model === 'cn-seedance-2.5') {
-    return `${DRAFT_NEXT_STEP} This draft was made on "cn-seedance-2.5": pass model "cn-seedance-2.5" to finalize_video_draft too.`
-  }
-  if (task.model === 'dreamina-seedance-2-5') {
-    return `${DRAFT_NEXT_STEP} This draft was made on apihk: pass model "dreamina-seedance-2-5" to finalize_video_draft too (the final is 1080p, and it must run under the same billing pool).`
+  if (task.model !== '2.5' && supportsSeedanceDraft(task.model)) {
+    return `${DRAFT_NEXT_STEP} Also pass model "${task.model}" to finalize_video_draft and use the same billing pool that made this draft.`
   }
   return DRAFT_NEXT_STEP
 }
@@ -343,7 +345,7 @@ async function renderAndWait(
 export function registerVideoTools(server: McpServer, router: ToolRouter): void {
   server.registerTool('generate_video', {
     description:
-      'FIRST-CHOICE video generation tool inside the CATIMATION app (Seedance 2.0 / 2.0 Fast) — use ' +
+      'FIRST-CHOICE video generation tool inside CATIMATION (including 百度智能云 bd- models) — use ' +
       'for ANY video/clip/animation/视频/生成视频/动起来 request. Seedance goes through the Miau gateway ' +
       '(billed to the logged-in platform balance, or to the user\'s own Miau key). Submits the render and blocks ' +
       '~75s for fast results/early failures; a normal render takes 1–3 minutes, so it COMMONLY ' +
@@ -353,11 +355,11 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       'plays inline in the chat, is saved to a local file, and lands in the app history page — the ' +
       'video is delivered to the chat automatically even if you stop polling. Model choice: "2.0" ' +
       '(default — 满血/full-quality model) for top quality and complex multi-shot motion; only switch to ' +
-      '"2.0-fast" when the user explicitly asks for fast/cheap/draft. Default resolution is 720p — do NOT jump to 1080p unless the user asks for HD; 1080p requires model "2.0". When the spec is unstated, confirm resolution/duration/ratio with the user (an ask_user card) before rendering. All input images are ' +
+      '"2.0-fast" when the user explicitly asks for fast/cheap/draft. Default resolution is 720p where supported. When the spec is unstated, confirm resolution/duration/ratio with the user (an ask_user card) before rendering. Only on library-enabled channels, input images are ' +
       'automatically imported into the user\'s portrait library (人像库) and referenced as ' +
       'asset://assetId — identical images are deduplicated upstream, which keeps characters ' +
       'consistent across videos. You can also pass an existing asset://assetId (from the 人像库 ' +
-      'page) directly as any image input. DEFAULT MODE = 全能参考 (omni-reference): for almost every ' +
+      'page) directly on those channels. 百度智能云 takes public URLs only upstream; use the exact model ID and observe its input limits below. Seedance DEFAULT MODE = 全能参考 (omni-reference): for almost every ' +
       'request, supply the user material via referenceImages (up to 9), referenceVideos (up to 3, total ' +
       '≤15s) and referenceAudios (up to 3, total ≤15s; model "2.5" raises these to 30/10/10 with ≤30s ' +
       'totals, "2.5-flash" to 10/5/5) — this keeps subject/motion/voice consistent and ' +
@@ -386,26 +388,42 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         'the prompt MUST name each one as @Image1 / @Video1 / @Audio1 with a space on each side. Omitting @ is rejected.',
       ),
       model: zEnumOf(ALL_VIDEO_MODEL_ALIASES.filter((alias) => alias !== 'seed-audio-1.5')).optional().describe(
-        'Video model alias. Default "2.0" (满血/full-quality — top quality, complex motion, 1080p). "2.5" for long takes (up to 30s), 30/10/10 materials, and edit/extend of an existing video — but it caps at 720p on a self-filled Key (platform balance also offers 1080p) and cannot erase subtitles. "2.5-flash" = Seedance 2.5 Flash, a cheaper tier of 2.5: same 4–30s, edit/extend taskMode and audio-only references, but ONLY 480p/720p (1080p/2k/4k are rejected upstream), NO draft (样片), and 10/5/5 materials instead of 30/10/10 — pick it when the user names Flash or wants 2.5 behavior at a lower price and does not need 1080p. "2.0-fast" when the user explicitly wants fast/cheap/draft; "2.0-mini" cheapest tier (480p/720p only). "cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5" = the SAME four Seedance models on a second channel (Roneyun-cn): durations, resolutions, materials and taskMode follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" respectively. Differences: this channel takes PUBLIC URLs only (nothing is registered into the portrait library; an asset:// reference is swapped for that asset\'s public URL before sending, and if it cannot be resolved the call fails with nothing submitted), draft (样片) exists only on "cn-seedance-2.5", exactly as on "2.5". Use these ONLY when the user asks for the Roneyun-cn / "cn" channel or the work already uses it; otherwise stay on the default channel. "dreamina-seedance-2-0" / "dreamina-seedance-2-0-fast" / "dreamina-seedance-2-0-mini" / "dreamina-seedance-2-5" / "dreamina-seedance-2-5-flash" = the same five models on a third channel (apihk, names exactly as on apihk): limits follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" / "2.5-flash", except "dreamina-seedance-2-5" reaches 1080p on either wallet; PUBLIC URLs only (asset:// handled as on Roneyun-cn), NO web search; draft (样片) exists only on "dreamina-seedance-2-5" (either wallet, final 720p or 1080p — never 4K), and on that model first/last-frame, edit and extend are sent with an adaptive ratio automatically. Its content review is comparatively lenient — you may suggest it (ask first) when a prompt keeps being moderated on the other channels; otherwise use it only when the user asks for apihk / dreamina. "wan3" = 阿里万相 3.0 (All-in-One, different upstream): 2–30s or smart duration, 10/5/5 materials, 480P/720P/1080P, accepts one document/web-link reference, and is billed PER SECOND (¥0.3/0.6/1.2 per second by resolution) instead of per token. wan3 does NOT support 21:9, edit/extend, subtitle erase, or the portrait library — its references must be plain media, and its default ratio is "adaptive". "wan3-prime" = 万相 3.0 Prime: IDENTICAL to "wan3" in every capability and every input field — same modes, same 10/5/5 materials, same 2–30s, same 480P/720P/1080P, same document/web-link slot, same restrictions. The ONLY differences are the upstream model name and the price (≈1.33× wan3, i.e. ¥0.4/0.8/1.6 per second). Pick it when the user asks for the higher tier; otherwise "wan3". "happywan" = 万相 HappyWan: 2–45s or smart duration (-1), 50/10/10 materials, 480P/720P/1080P, adds 21:9 (default "adaptive"), audio-only refs + edit/extend taskMode allowed (extend = videos only), NO documentOrLink/seed/webSearch/portrait library; billed per second (¥0.3/0.6/1.2). "happywan-prime" = 万相 HappyWan Prime (faster tier, identical capabilities, 1.5× price: ¥0.45/0.9/1.8/s). "kling4" = 可灵 4.0 (Kling via Miau gateway): 3–30s whole seconds (NO smart duration, duration -1 is rejected), 720p/1080p/2k/4k, ratios 16:9/9:16/1:1/21:9/adaptive, text-to-video / firstFrame / firstFrame+lastFrame ONLY — it takes NO referenceImages, referenceVideos or audio; no seed, no web search, no portrait library (asset:// rejected; local files and https URLs are uploaded to a public link automatically); billed PER SECOND through the platform balance (¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k, ×3 at 4k; failed tasks are refunded). "kling4-omni" = 可灵 4.0 Omni: everything "kling4" does, PLUS 全能参考 with up to 10 referenceImages + 5 referenceVideos (≤15 files in total, reference videos ≤30s combined) — still NO audio references; priced like "kling4" (a reference video raises the billed seconds to input+output, so it costs more). "kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text / first frame / first+last ONLY, 3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9 (image-to-video ignores ratio; no adaptive), NO reference images/videos/audio, NO multiShot, NO draft, NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p. "seed-audio-1.5" is rejected by this tool; use the video workbench, and use skill seed-audio-1-5-pe only to rewrite text. Pick Kling when the user asks for 可灵/Kling, a 2k/4k output, or 30s single-shot; pick "kling45" only when they ask for 可灵 4.5 / Kling 4.5; the shared upstream account allows only ~5 Kling tasks at once — extra ones fail with a concurrency error (refunded), so do not queue a big Kling batch in one go. "depth" = 深度捕捉: NOT a generator but a ONE-SOURCE-VIDEO transform that outputs a grayscale depth video (near = bright, far = dark), useful as a motion/structure reference for a later generation. Pass the source ONLY via referenceVideos with exactly 1 item (local path or https URL; local files over 100 MB are rejected up front — compress with ffmpeg-win first; longer/larger sources than a few seconds are untested); no images, audio, firstFrame/lastFrame or taskMode. resolution is accepted (480p/720p/1080p) but every tier produces the SAME output at the SAME price — leave the default. Billed a flat per-call fee through the platform balance or Miau key (¥0.5 at time of writing, NOT per second). duration, ratio and generateAudio are ignored — output length and framing follow the source. The schema still requires a prompt: send a short label such as "深度捕捉"; it is not sent upstream.',
+        'Default "2.0" (full quality, complex motion, 1080p). "2.0-fast" for explicitly requested fast/cheap; "2.0-mini" cheapest (both 480p/720p). ' +
+        '"2.5": up to 30s, 30/10/10 materials, edit/extend, audio-only refs, no subtitle erase; 720p cap with own key, 1080p on platform balance. ' +
+        '"2.5-flash": cheaper 2.5, same duration and modes but 480p/720p only, 10/5/5 materials, no draft. ' +
+        '"cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5": Roneyun-cn equivalents; only use when requested or already in use. ' +
+        'PUBLIC URLs only (asset:// resolved to public URLs or rejected; no portrait registration); draft only on "cn-seedance-2.5". ' +
+        '"dreamina-seedance-2-0" / "dreamina-seedance-2-0-fast" / "dreamina-seedance-2-0-mini" / "dreamina-seedance-2-5" / "dreamina-seedance-2-5-flash": apihk equivalents, PUBLIC URLs only, NO web search. ' +
+        'Only "dreamina-seedance-2-5" supports draft on apihk; it accepts 1080p on either wallet and forces adaptive ratio for frames/edit/extend. Use apihk only on request or after asking the user. ' +
+        '"wan3" = 阿里万相 3.0: 2–30s or -1, 10/5/5 materials, 480p/720p/1080p (¥0.3/0.6/1.2 per second), one document/web link, adaptive by default, no 21:9, edit/extend, subtitle erase or portrait library. ' +
+        '"wan3-prime": identical capabilities, higher tier (¥0.4/0.8/1.6 per second). ' +
+        '"happywan": 2–45s or -1, 50/10/10 materials, 480p/720p/1080p (¥0.3/0.6/1.2 per second), adaptive default, 21:9, audio-only refs and edit/extend (extend = videos only); no documentOrLink/seed/webSearch/portrait library. ' +
+        '"happywan-prime": faster, identical capabilities (¥0.45/0.9/1.8 per second). ' +
+        '"kling4" = 可灵 4.0: 3–30s fixed, 720p/1080p/2k, 16:9/9:16/1:1/21:9/adaptive, text / firstFrame / firstFrame+lastFrame ONLY. No reference images, videos, audio, seed, web search or asset://. ' +
+        'Local files and https URLs relayed to public URLs; platform balance ¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k. "kling4-omni": same plus 10 images + 5 videos (≤30s combined); video input adds to billed seconds. ' +
+        '"kling45" = 可灵 4.5 Preview (TokenHub): only when requested, text or frames, 3–45s fixed, ONLY 480p/1080p (¥0.40/1.50 per second), 16:9/9:16/1:1/21:9 (image-to-video ignores ratio); no references, multiShot, draft, web search or asset://. Avoid large Kling batches (~5 concurrent tasks). ' +
+        `${BAIDU_VIDEO_DIRECTIVE} ` +
+        '"seed-audio-1.5" is workbench-only; skill seed-audio-1-5-pe only rewrites text. ' +
+        '"depth" = 深度捕捉: converts ONE source video to grayscale depth (near bright, far dark) for motion/structure reference. Pass exactly one referenceVideos item (local ≤100 MB or https; compress with ffmpeg-win first if needed); ' +
+        'no images, audio, frames or taskMode. All resolutions give the same output and flat fee (¥0.5 via balance or Miau key); duration, ratio, generateAudio and prompt ignored. Use "深度捕捉" as required prompt.',
       ),
       resolution: zEnumOf(ALL_VIDEO_RESOLUTIONS).optional().describe(
-        'Output resolution. Default 720p. 480p = cheapest draft; 1080p works with model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3" / "wan3-prime" / "happywan", Kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); 2k is Kling 4.0-only (kling4 / kling4-omni have no 480p; kling45 is ONLY 480p and 1080p, no 720p/2k/4k). Do NOT pass "4k": 4K costs far more and must be confirmed twice by the USER in the video workbench UI — this tool refuses it, so tell the user to create the 4K card there instead. "depth" accepts 480p / 720p / 1080p but all three give the same result and price.',
+        'Default 720p (bd-minimax-* 768p, bd-magi-2 1080p; explicitly choose 480p or 1080p for kling45). 2k only for kling4, kling4-omni or bd-minimax-h3. Do NOT pass "4k": this tool refuses it. The USER must confirm twice in the video workbench UI.',
       ),
       ratio: zEnumOf(ALL_VIDEO_RATIOS).optional().describe(
-        'Aspect ratio. Default 16:9. "21:9" is Seedance/Kling/"happywan"; "adaptive" is wan3/happywan and Kling 4.0 (wan default; Kling 4.0 follows the first frame; kling45 has no adaptive and image-to-video ignores ratio); "4:3"/"3:4" are not Kling. Ignored (forced adaptive) when taskMode is set.',
+        'Default 16:9 (bd-wan3.0-video* / bd-happywan* default adaptive). 21:9 not for wan3 or bd-kling-3.0-turbo. 4:3/3:4 supported by bd-kling-4.0* but not kling4/kling4-omni/kling45. taskMode forces adaptive.',
       ),
       // 朴素整数区间而非 union:后者转成 JSON Schema 是 anyOf，客户端校验器对它支持参差，
-    // 实测有客户端拿它校验 -1 直接判失败、请求根本发不出来（见 videoWorkbenchTools
-    // 里 cardInputSchema.duration 的长注释）。0–3 由 validateSeedanceRequest 拦。
-    duration: z.number().int().min(-1).max(45).optional().describe(
-        'Video length in seconds — 4–15 for the 2.0 family, 4–30 for "2.5" / "2.5-flash" ("cn-seedance-*" / "dreamina-seedance-*" follow their namesakes), 2–30 for wan3/wan3-prime, 2–45 for "happywan", 3–30 for Kling 4.0, 3–45 for kling45 — or -1 = smart duration (model auto-decides; result shows actual length; NOT accepted by Kling). Default 5. Longer = more expensive.',
+      // 实测有客户端拿它校验 -1 直接判失败，按模型收窄交给 validateSeedanceRequest。
+      duration: z.number().int().min(-1).max(45).optional().describe(
+        'Seconds, default 5. Seedance 2.0: 4–15; 2.5 incl. Flash: 4–30; wan3: 2–30; HappyWan: 2–45. These also allow -1 (smart). Kling 4.0: 3–30, kling45: 3–45; for bd- fixed durations see model.',
       ),
       taskMode: z.enum(['edit', 'extend']).optional().describe(
-        'Seedance "2.5" / "2.5-flash" / "cn-seedance-2.5" / "dreamina-seedance-2-5(-flash)" and "happywan" / "happywan-prime" ONLY. "edit" rewrites a video, "extend" continues it (HappyWan extend takes videos only). Both require ≥1 referenceVideos and force adaptive ratio; "edit" forces duration -1.',
+        'Seedance 2.5 (including Flash) and HappyWan only, including their bd- aliases. "edit" rewrites a video, "extend" continues it (HappyWan extend takes videos only). Both require ≥1 referenceVideos and force adaptive ratio; "edit" forces duration -1.',
       ),
-      generateAudio: z.boolean().optional().describe('Generate soundtrack/voice audio. Default true (no extra cost).'),
+      generateAudio: z.boolean().optional().describe('Generate soundtrack/voice audio. Default true; ignored by bd-magi-2.'),
       firstFrame: z.string().optional().describe('STRICT first/last-frame mode only — use ONLY when the user explicitly wants a fixed first frame. First-frame image: local file path, data: URL, https URL, or asset://assetId (portrait library). No client-side size cap — large local files are relayed automatically; if a file exceeds what upstream accepts, upstream says so.'),
-      lastFrame: z.string().optional().describe('Last-frame image (requires firstFrame too, strict mode only). Same formats as firstFrame.'),
+      lastFrame: z.string().optional().describe('Last-frame image (requires firstFrame except on bd-minimax-*). Same formats as firstFrame.'),
       referenceImages: z.array(z.string()).max(50).optional().describe(
         '全能参考 (DEFAULT mode): up to 9 reference images (30 with model "2.5", 10 with "2.5-flash" / wan3, 50 with "happywan") for subject/style consistency (人物/角色一致性). ' +
         'Prefer this over firstFrame for almost every request. If the user attached image paths in the ' +
@@ -433,7 +451,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       referenceVideo: z.string().optional().describe('Deprecated single alias for referenceVideos — prefer referenceVideos.'),
       referenceAudio: z.string().optional().describe('Deprecated single alias for referenceAudios — prefer referenceAudios.'),
       documentOrLink: z.string().optional().describe(
-        'wan3 ONLY. One document or web-page URL used as reference (upstream allows exactly one, and it '
+        'wan3 / wan3-prime and bd-wan3.0-video / bd-wan3.0-video-prime ONLY. One document or web-page URL used as reference (upstream allows exactly one, and it '
         + 'cannot be combined with a first/last frame). Pass a plain http(s) URL — document vs web page is '
         + 'decided by the path extension (pdf/doc/docx/xls/xlsx/ppt/pptx/txt/md/key/pages/numbers = document). '
         + 'Ignored by Seedance models.',
@@ -442,9 +460,9 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         '"dreamina-seedance-2-5" ONLY: output container "mp4" (default) or "mov" (post-production; some players cannot open it). Ignored by other models and by draft.',
       ),
       draft: z.boolean().optional().describe(
-        'Seedance "2.5" or "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" (either wallet) — NOT "2.5-flash", NOT the other cn-seedance-* / dreamina-*. true = render a cheap 480p 样片 (draft preview, billed as normal '
+        'Seedance "2.5" / "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" / "bd-seedance-2.5" (either wallet). true = render a 480p 样片 (draft preview, billed as normal '
         + '480p) to check composition/motion first. Resolution is forced to 480p. If the user likes it, call '
-        + 'finalize_video_draft with its taskId to get the 1080p final (within 7 days) — do NOT regenerate from '
+        + 'finalize_video_draft with the SAME model, taskId and wallet to get the 1080p final (within 7 days) — do NOT regenerate from '
         + 'scratch. Use it when the user wants to preview cheaply, or for expensive long takes. '
         + '(The user can instead upgrade a draft to 4K by clicking "生成 4K 成片" in the workbench and confirming twice; you cannot.)',
       ),
@@ -453,21 +471,9 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
   }, async (params, ctx?: unknown) => {
     // 提交前按模型能力自查（4k/1080p 归属、时长区间、taskMode 前提、素材上限）。
     // 这些上游都会 400，但那时用户已经等过一次往返、看到的是一张失败卡片。
-    const p = params as {
-      model?: SeedanceModelAlias
-      resolution?: string
-      duration?: number
-      taskMode?: SeedanceTaskMode
-      referenceImages?: unknown[]
-      referenceVideos?: unknown[]
-      referenceAudios?: unknown[]
-      draft?: boolean
-      prompt?: string
-      multiShot?: unknown
-      finalResolution?: unknown
-    }
+    const p = params as Omit<CreateVideoTaskInput, 'multiShot'> & { multiShot?: unknown }
     if (p.draft && !supportsSeedanceDraft(p.model)) {
-      return textResult(buildErrorBanner('generate_video', new Error('draft (样片) is Seedance 2.5 only — pass model "2.5" (or "cn-seedance-2.5" on the Roneyun-cn channel, "dreamina-seedance-2-5" on apihk).')))
+      return textResult(buildErrorBanner('generate_video', new Error(`draft (样片) is Seedance 2.5 only — pass model ${draftModels.join(' / ')}.`)))
     }
     // 分镜:{type:'off'} / 没带 shots 的 customize 都归一成「没有」,以后各层只认归一后的形状。
     // 但 customize 却没给镜头是明确的误用,不能悄悄退成单镜头(用户会拿到一条没分镜的片子)。
@@ -476,18 +482,42 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
     if (rawType === 'customize' && !multiShot) {
       return textResult(buildErrorBanner('generate_video', new Error('multiShot.type "customize" needs a non-empty `shots` array.')))
     }
-    const errors = validateSeedanceRequest(p.model ?? '2.0', {
-      resolution: p.draft ? SEEDANCE_DRAFT_RESOLUTION : p.resolution,
+    const model = p.model ?? '2.0'
+    const caps = capabilitiesFor(model)
+    const resolution = p.draft ? SEEDANCE_DRAFT_RESOLUTION : p.resolution ?? defaultVideoResolution(model)
+    // 与 runtime.buildContent 一致：首尾帧计入图片数量，旧单数字段追加在数组末尾。
+    const frames = Number(!!p.firstFrame) + Number(!!p.lastFrame)
+    const videos = [...(p.referenceVideos ?? []), ...(p.referenceVideo ? [p.referenceVideo] : [])]
+    const audios = [...(p.referenceAudios ?? []), ...(p.referenceAudio ? [p.referenceAudio] : [])]
+    const errors = validateSeedanceRequest(model, {
+      resolution,
       // 分镜要和总时长对账:没传时长时运行时按 5 秒(taskManager.shapeDefaults),这里同口径,
       // 否则自定义分镜会被说成「需要先确定视频总时长」。没有分镜时保持原样(undefined 不校验)。
       duration: p.duration ?? (multiShot ? 5 : undefined),
       taskMode: p.taskMode,
-      images: p.referenceImages?.length ?? 0,
-      videos: p.referenceVideos?.length ?? 0,
-      audios: p.referenceAudios?.length ?? 0,
+      images: (p.referenceImages?.length ?? 0) + frames,
+      videos: videos.length,
+      audios: audios.length,
       multiShot,
       prompt: p.prompt,
     })
+    if (isBaiduVideoModel(model)) {
+      if (p.ratio && !p.taskMode && !caps.ratios.includes(p.ratio) && !(isBaiduContentVideoModel(model) && p.ratio === 'adaptive')) {
+        errors.push(`${model} 仅支持 ${caps.ratios.join(' / ')} 画幅`)
+      }
+      if (p.documentOrLink && (!caps.documentSlot || frames)) {
+        errors.push(`${model} 仅万相 3.0 非首尾帧模式支持文档 / 网页链接`)
+      }
+      if (isBaiduContentVideoModel(model)) {
+        if (p.referenceImages?.length && !caps.modes.includes('reference_images')) {
+          errors.push(`${model} 不支持参考图${caps.maxImages ? '，请用 firstFrame / lastFrame' : ''}`)
+        }
+        if (frames && p.referenceImages?.length) errors.push(`${model} 首尾帧与参考图不能混用`)
+        if (model.startsWith('bd-kling-') && p.lastFrame && !p.firstFrame) {
+          errors.push(`${model} 设置尾帧时必须同时提供首帧`)
+        }
+      }
+    }
     if (errors.length > 0) {
       return textResult(buildErrorBanner('generate_video', new Error(errors.join('；'))))
     }
@@ -498,40 +528,44 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
     if (uhdRefusal) {
       return textResult(buildErrorBanner('generate_video', new Error(uhdRefusal)))
     }
-    const atMention = missingRequiredAtMentions(p)
+    const atMention = missingRequiredAtMentions({ ...p, referenceVideos: videos, referenceAudios: audios })
     if (atMention) {
       return textResult(buildErrorBanner('generate_video', new Error(atMention)))
     }
     // 把归一后的分镜写回去(没有就删掉这个键),主进程那一层不必再认 'off'。
     const { multiShot: _raw, ...rest } = params as Record<string, unknown>
+    if (isBaiduVideoModel(model)) {
+      rest.resolution = resolution
+      rest.ratio = p.ratio ?? caps.defaultRatio
+    }
     return renderAndWait(router, 'generate_video', multiShot ? { ...rest, multiShot } : rest, extractCodexThreadId(ctx))
   })
 
   server.registerTool('finalize_video_draft', {
     description:
       'Turn a finished Seedance 2.5 样片 (a 480p draft made with generate_video draft:true) into the 1080p FINAL ' +
-      'video. Pass ONLY the draft\'s taskId: upstream reuses the draft\'s prompt, references, duration, ratio, ' +
+      'video. Pass ONLY the draft\'s taskId and original model: upstream reuses the draft\'s prompt, references, duration, ratio, ' +
       'seed and audio setting — they cannot be changed or resent (to change anything, make a new draft). ' +
-      'Works within 7 days of the draft, on platform balance only ("dreamina-seedance-2-5" drafts work on either wallet), and must run under the same billing pool ' +
+      'Works within 7 days of the draft, on platform balance only ("dreamina-seedance-2-5" and "bd-seedance-2.5" work on either wallet), and must run under the same billing pool ' +
       'that made the draft. Always 1080p: a 4K final needs the USER to click "生成 4K 成片" in the workbench and ' +
       'confirm twice — there is no parameter for it and you cannot confirm on their behalf. Blocks and reports like generate_video.',
     annotations: WRITE_ADDITIVE_REMOTE,
     inputSchema: z.object({
-      taskId: z.string().min(1).describe('taskId of the SUCCEEDED draft — the task_… id generate_video returned.'),
-      model: z.enum(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5']).optional().describe(
-        'Model the draft was made with. Default "2.5"; pass "cn-seedance-2.5" for a draft made on the Roneyun-cn channel, or "dreamina-seedance-2-5" for one made on apihk (the final must go to the same channel).',
+      taskId: z.string().trim().min(1).describe('taskId of the SUCCEEDED draft — the task_… id generate_video returned.'),
+      model: zEnumOf(draftModels).optional().describe(
+        'Same model as the draft. Default "2.5"; use "cn-seedance-2.5" for Roneyun-cn, "dreamina-seedance-2-5" for apihk, "bd-seedance-2.5" for 百度智能云.',
       ),
     }),
   }, async (params, ctx?: unknown) => {
-    const { taskId, model } = params as { taskId: string; model?: 'cn-seedance-2.5' | '2.5' | 'dreamina-seedance-2-5' }
+    const { taskId, model } = params as { taskId: string; model?: SeedanceModelAlias }
     return renderAndWait(
       router,
       'finalize_video_draft',
       // 走 generate_video 同一条主进程链路;成片的组包在传输层按 fromDraftTaskId 换成 draft_task。
-      // 模型只认这两个(样片只有 2.5 家族有),缺省 / 其它一律 "2.5"。
+      // 只转发有样片能力的模型，沿用缺省 "2.5"。不从入参接收成片分辨率。
       {
         prompt: '由样片生成成片',
-        model: model === 'cn-seedance-2.5' || model === 'dreamina-seedance-2-5' ? model : '2.5',
+        model: supportsSeedanceDraft(model) ? model : '2.5',
         fromDraftTaskId: taskId.trim(),
       },
       extractCodexThreadId(ctx),

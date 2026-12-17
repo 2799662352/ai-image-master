@@ -21,7 +21,7 @@
 
 import { toWan3ResolvedMedia, resolveVideoMode } from './wan3/fromContent'
 import { buildWan3CreateBody } from './wan3/request'
-import { asWan3Alias } from './wan3/model'
+import { asWan3Alias, isBaiduWan3Alias } from './wan3/model'
 import { depthUpstreamModelId, pickDepthSourceUrl } from './depth/model'
 import { asKlingAlias } from './kling/model'
 import { buildKlingCreateBody } from './kling/request'
@@ -30,6 +30,7 @@ import { Kling45RequestError, buildKling45CreateBody } from './kling45/request'
 import { MediaKitApiError } from './mediaKit/client'
 import { SeedanceApiError } from './seedance/apiError'
 import { coerceDocumentOrLink } from '../../shared/wan3Document'
+import { buildBaiduContentVideoBody } from './seedanceGateway/baidu'
 import {
   apihkNeedsAdaptiveRatio,
   buildSeedanceApihkCreateBody,
@@ -55,7 +56,14 @@ import type {
 } from './seedance/types'
 import { resolveSeedanceModelId } from './seedance/modelIds'
 import { assertPublicUrlMediaOnly } from './seedance/assetPublicUrl'
-import { capabilitiesFor, supportsSeedanceDraft, type VideoModelAlias } from '../../types/seedance'
+import {
+  capabilitiesFor,
+  isBaiduContentVideoModel,
+  isBaiduSeedanceModel,
+  isBaiduVideoModel,
+  supportsSeedanceDraft,
+  type VideoModelAlias,
+} from '../../types/seedance'
 
 /** 提交一次生成所需的全部已解析信息。收敛与校验由 taskManager 在上游做完。 */
 export interface VideoSubmitContext {
@@ -111,6 +119,32 @@ function gatewayAuthHeaders(resolved: ResolvedGatewayToken): Record<string, stri
     : { Authorization: `Bearer ${resolved.token}` }
 }
 
+/** 两条万相线路共用 DashScope 组包。百度走 /videos/{id} 轮询，不能照搬阿里客户端。 */
+function wan3Body(ctx: VideoSubmitContext) {
+  const resolved = toWan3ResolvedMedia(ctx.content)
+  // 两种写法都认：UI / 持久化是序列化 JSON，MCP 工具收的是裸 URL。
+  const doc = coerceDocumentOrLink(ctx.input.documentOrLink)
+  return buildWan3CreateBody(
+    {
+      model: asWan3Alias(ctx.model),
+      prompt: promptFrom(ctx),
+      // 工作台显式带模式；agent 优先认 taskMode，再按素材形状兜底。
+      mode: resolveVideoMode(ctx.input.mode, resolved, ctx.taskMode),
+      ...(ctx.taskMode ? { taskMode: ctx.taskMode } : {}),
+      resolution: ctx.resolution,
+      ratio: ctx.ratio,
+      duration: ctx.duration,
+      ...(ctx.input.generateAudio !== undefined ? { generateAudio: ctx.input.generateAudio } : {}),
+      ...(typeof ctx.input.seed === 'number' && Number.isFinite(ctx.input.seed)
+        ? { seed: ctx.input.seed }
+        : {}),
+      ...(ctx.input.outputFormat ? { outputFormat: ctx.input.outputFormat } : {}),
+      ...(doc ? { documentOrLink: doc } : {}),
+    },
+    resolved,
+  )
+}
+
 export function createWan3Transport(
   client: Wan3Client,
   resolveToken: () => ResolvedGatewayToken,
@@ -123,33 +157,7 @@ export function createWan3Transport(
       if (!token.trim()) throw new Error(describeMissingGatewayToken(billing))
     },
     createTask(ctx) {
-      const resolved = toWan3ResolvedMedia(ctx.content)
-      const body = buildWan3CreateBody(
-        {
-          // 标准档 / Prime 的唯一分叉点。`asWan3Alias` 对非万相直接抛 ——
-          // 静默兜底会变成「按标准档扣费、跑标准档模型」,而上游照常 200。
-          model: asWan3Alias(ctx.model),
-          prompt: promptFrom(ctx),
-          // 工作台显式带模式;agent 那条路没有模式概念,优先认 taskMode(edit/extend),再按素材形状兜底。
-          mode: resolveVideoMode(ctx.input.mode, resolved, ctx.taskMode),
-          ...(ctx.taskMode ? { taskMode: ctx.taskMode } : {}),
-          resolution: ctx.resolution,
-          ratio: ctx.ratio,
-          duration: ctx.duration,
-          ...(ctx.input.generateAudio !== undefined ? { generateAudio: ctx.input.generateAudio } : {}),
-          ...(typeof ctx.input.seed === 'number' && Number.isFinite(ctx.input.seed)
-            ? { seed: ctx.input.seed }
-            : {}),
-          // 两种写法都认：UI / 持久化是序列化 JSON，MCP 工具收的是裸 URL。
-          // 认不出的当没设置，不让一张卡因此提交不了。
-          ...(() => {
-            const doc = coerceDocumentOrLink(ctx.input.documentOrLink)
-            return doc ? { documentOrLink: doc } : {}
-          })(),
-        },
-        resolved,
-      )
-      return client.createTask(body, gatewayAuthHeaders(resolveToken()))
+      return client.createTask(wan3Body(ctx), gatewayAuthHeaders(resolveToken()))
     },
     // 现取而不是构造时定死:用户中途切计费模式,下一次轮询就该记到新的归属上,
     // 而 transport 的生命周期跟着整个视频服务走、不跟着一次提交走。
@@ -258,14 +266,17 @@ export function createSeedanceGatewayTransport(
       const { billing, token } = resolveToken()
       if (!token.trim()) throw new Error(describeMissingGatewayToken(billing))
     },
-    createTask(ctx) {
-      // 只收公网链接的渠道(Roneyun-cn):出门前最后查一遍,不让 asset:// / data: 漏到上游。
-      // `content` 在这条 transport 里是直通的,所以这是它离开本机前的最后一个检查点。
-      // 其它渠道是空操作。拦下时回一个 rejected promise(不是同步抛),与「提交失败」同一个出口。
-      try {
-        assertPublicUrlMediaOnly(ctx.model, ctx.content)
-      } catch (e) {
-        return Promise.reject(e)
+    async createTask(ctx) {
+      // Roneyun-cn、百度：最后一道检查，不让 asset:// 或 data: 漏到上游。
+      assertPublicUrlMediaOnly(ctx.model, ctx.content)
+      if (isBaiduVideoModel(ctx.model)) {
+        if ((ctx.input.draft || ctx.input.fromDraftTaskId) && !supportsSeedanceDraft(ctx.model)) {
+          throw new Error(`${ctx.model} 不支持样片模式`)
+        }
+        if (isBaiduWan3Alias(ctx.model)) return client.createTask(wan3Body(ctx), resolveToken().token)
+        if (isBaiduContentVideoModel(ctx.model)) {
+          return client.createTask(buildBaiduContentVideoBody(ctx), resolveToken().token)
+        }
       }
       const model = resolveSeedanceModelId(ctx.model)
       if (ctx.input.fromDraftTaskId) {
@@ -295,6 +306,9 @@ export function createSeedanceGatewayTransport(
         // seed / 联网搜索:放进 metadata,网关的方舟适配器会解进上游请求体。
         ...(typeof ctx.input.seed === 'number' ? { seed: ctx.input.seed } : {}),
         ...(ctx.input.webSearch ? { webSearch: true } : {}),
+        ...(isBaiduSeedanceModel(ctx.model) && capabilitiesFor(ctx.model).outputFormats?.includes('mov')
+          ? { outputFormat: ctx.input.outputFormat }
+          : {}),
       })
       return client.createTask(body, resolveToken().token)
     },
@@ -537,6 +551,23 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   'cn-seedance-2.0-fast': 'seedance',
   'cn-seedance-2.0-mini': 'seedance',
   'cn-seedance-2.5': 'seedance',
+  // 百度 15 款共用 BFF 的统一路由和钱包：POST /v1/video/generations、
+  // GET /v1/videos/{id} → metadata.url。万相只复用组包，不走阿里的轮询端点。
+  'bd-seedance-2.0': 'seedance',
+  'bd-seedance-2.0-fast': 'seedance',
+  'bd-seedance-2.0-mini': 'seedance',
+  'bd-seedance-2.5': 'seedance',
+  'bd-seedance-2.5-flash': 'seedance',
+  'bd-kling-4.0': 'seedance',
+  'bd-kling-4.0-flash': 'seedance',
+  'bd-kling-3.0-turbo': 'seedance',
+  'bd-minimax-h3': 'seedance',
+  'bd-minimax-h3-max': 'seedance',
+  'bd-magi-2': 'seedance',
+  'bd-wan3.0-video': 'seedance',
+  'bd-wan3.0-video-prime': 'seedance',
+  'bd-happywan': 'seedance',
+  'bd-happywan-prime': 'seedance',
   // apihk 渠道:同一个网关、同样按任务钉死钱包,但提交 / 轮询走插件路由、请求体是方舟扁平形状,
   // 所以是另一对 transport。
   'dreamina-seedance-2-0': 'apihk',
