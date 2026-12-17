@@ -39,6 +39,10 @@ export class Router {
   private config: RouterConfig
   private onChangeCallbacks: Set<RouteChangeCallback>
   private initialized = false
+  /** 同一函数引用，destroy 才能拆掉 init 注册的监听。每次 new 的箭头函数拆不掉。 */
+  private readonly onWindowNavigation = (): void => {
+    this.handleHashChange()
+  }
 
   constructor(config?: Partial<RouterConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
@@ -53,11 +57,8 @@ export class Router {
   init(): void {
     if (this.initialized) return
 
-    // 监听 hashchange 事件
-    window.addEventListener('hashchange', () => this.handleHashChange())
-    
-    // 监听 popstate 事件（浏览器前进/后退）
-    window.addEventListener('popstate', () => this.handleHashChange())
+    window.addEventListener('hashchange', this.onWindowNavigation)
+    window.addEventListener('popstate', this.onWindowNavigation)
 
     // 解析初始 URL
     this.handleHashChange()
@@ -273,8 +274,8 @@ export class Router {
    * 销毁路由器
    */
   destroy(): void {
-    window.removeEventListener('hashchange', () => this.handleHashChange())
-    window.removeEventListener('popstate', () => this.handleHashChange())
+    window.removeEventListener('hashchange', this.onWindowNavigation)
+    window.removeEventListener('popstate', this.onWindowNavigation)
     this.pages.clear()
     this.onChangeCallbacks.clear()
     this.initialized = false

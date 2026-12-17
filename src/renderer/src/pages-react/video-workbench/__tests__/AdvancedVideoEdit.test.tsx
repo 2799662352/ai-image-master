@@ -3,6 +3,7 @@
 // 入口这条最值得钉:它只在「2.5 + 编辑视频 + 有视频素材」三者同时成立时才该出现。
 // 少一个条件就点不出有意义的结果 —— 摆一个点了才报错的按钮,比不摆更糟。
 
+import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -111,6 +112,27 @@ describe('AdvancedVideoEditModal', () => {
     expect(rect.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(rect)
     expect(rect.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('StrictMode 下点一次文字再撤销,重做栈只有一条', () => {
+    render(
+      <StrictMode>
+        <AdvancedVideoEditModal open videoSrc="blob:x" onClose={noop} onApply={noop} />
+      </StrictMode>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: '文字' }))
+    fireEvent.pointerDown(screen.getByTestId('vw-ave-canvas'), { clientX: 12, clientY: 18, pointerId: 1 })
+
+    const undo = screen.getByRole('button', { name: '撤销' }) as HTMLButtonElement
+    const redo = screen.getByRole('button', { name: '重做' }) as HTMLButtonElement
+    expect(undo.disabled).toBe(false)
+    fireEvent.click(undo)
+    expect(undo.disabled).toBe(true)
+    expect(redo.disabled).toBe(false)
+
+    fireEvent.click(redo)
+    expect(redo.disabled).toBe(true)
+    expect(undo.disabled).toBe(false)
   })
 
   it('Esc 关闭弹层', () => {

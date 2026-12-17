@@ -4,6 +4,7 @@
  * Buffer-backed images (paste / sketch / mask) get an object URL — no IPC; path-
  * backed ones ride the same small-thumb resolver the chat uses.
  */
+import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MentionInput } from '../MentionInput'
@@ -88,6 +89,26 @@ describe('MentionInput attachment strip', () => {
     expect(preview.images[0].uri).toBe('blob:mock-thumb')
     expect(preview.images[1].uri).toBe('local-file:///D:/r/b.png')
     expect(preview.images.every((i) => i.kind === 'image')).toBe(true)
+  })
+
+  it('StrictMode replays the preview effect without leaving the visible blob revoked', () => {
+    let n = 0
+    const revoked: string[] = []
+    ;(URL as unknown as { createObjectURL: unknown }).createObjectURL = vi.fn(() => `blob:thumb-${++n}`)
+    ;(URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = vi.fn((uri: string) => {
+      revoked.push(uri)
+    })
+    useAgentChatStore.getState().addAttachment({ name: '草图-1.png', mime: 'image/png', size: 4, buffer: png })
+    const view = render(
+      <StrictMode>
+        <MentionInput />
+      </StrictMode>,
+    )
+    const src = screen.getByRole('img', { name: '草图-1.png' }).getAttribute('src')
+    expect(src).toMatch(/^blob:thumb-/)
+    expect(revoked).not.toContain(src)
+    view.unmount()
+    expect(revoked).toContain(src)
   })
 
   it('never renders an <img> for a non-image attachment (those keep the reference-chip contract)', () => {
