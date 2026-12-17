@@ -11,7 +11,7 @@
  * R2/COS URLs once the async upload settles) and rebuild the bubble.
  *
  * Storage shape (localStorage, JSON):
- *   { "<threadId>": [ { id, createdAt, prompt?, historyId } , ... ] }
+ *   { "<threadId>": [ { id, createdAt, prompt?, historyId, afterItemId?, afterOffset? } , ... ] }
  */
 
 import type { AttachmentRef, Message, TimelineItem } from '../../../../types/agent-timeline'
@@ -40,6 +40,30 @@ export interface CodexArtifactAnchor {
    * settled yet.
    */
   paths?: string[]
+  /**
+   * Timeline item this image was opened after. Captured when the bubble is
+   * created, because the persisted assistant row is one flat list of Codex
+   * items and does not contain this synthetic bubble. Absent on anchors
+   * written before the cursor existed — those still fall back to "under the
+   * turn".
+   */
+  afterItemId?: string
+  /**
+   * `content.length` of that text/reasoning item at insert time. The same
+   * item can keep growing after the image; on reload the stored text is the
+   * whole thing and is split at this offset. Absent means "after the whole
+   * item".
+   */
+  afterOffset?: number
+}
+
+/**
+ * Where a generating bubble was inserted into the live timeline.
+ * `afterOffset` is only set for text and reasoning.
+ */
+export interface ImageInsertCursor {
+  afterItemId: string
+  afterOffset?: number
 }
 
 const STORAGE_KEY = 'catimation:codex-artifacts:v1'
@@ -85,6 +109,60 @@ export function getCodexArtifacts(threadId: string): CodexArtifactAnchor[] {
   if (!threadId) return []
   const store = readStore()
   return store[threadId] ?? []
+}
+
+/**
+ * Last server-backed item already on screen. Artifact bubbles and choice
+ * cards are renderer-local: their ids are not in the reloaded Codex row, so
+ * anchoring to them could not be found again. Walk past them to the text (or
+ * tool card) the image actually interrupted.
+ */
+export function captureImageInsertCursor(messages: readonly Message[]): ImageInsertCursor | undefined {
+  for (let m = messages.length - 1; m >= 0; m -= 1) {
+    const items = messages[m].items
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i]
+      if (item.type === 'artifact' || item.type === 'choiceRequest') continue
+      if (item.type === 'text' || item.type === 'reasoning') {
+        return { afterItemId: item.id, afterOffset: item.content.length }
+      }
+      return { afterItemId: item.id }
+    }
+  }
+  return undefined
+}
+
+const cursorsByBubbleId = new Map<string, ImageInsertCursor>()
+
+/** Remember the live insert slot for a bubble until its anchor is written or the bubble fails. */
+export function rememberImageInsertCursor(bubbleItemId: string, cursor: ImageInsertCursor | undefined): void {
+  if (!cursor) {
+    cursorsByBubbleId.delete(bubbleItemId)
+    return
+  }
+  cursorsByBubbleId.set(bubbleItemId, cursor)
+}
+
+/** Read and drop the cursor captured for this bubble. Missing means there was nothing to restore. */
+export function takeImageInsertCursor(bubbleItemId: string | undefined): ImageInsertCursor | undefined {
+  if (!bubbleItemId) return undefined
+  const cursor = cursorsByBubbleId.get(bubbleItemId)
+  cursorsByBubbleId.delete(bubbleItemId)
+  return cursor
+}
+
+/** Fields to spread onto an anchor. Empty when the bubble had no server-backed item in front of it. */
+export function imageInsertCursorFields(
+  cursor: ImageInsertCursor | undefined,
+): Pick<CodexArtifactAnchor, 'afterItemId' | 'afterOffset'> {
+  if (!cursor || cursor.afterItemId.length === 0) return {}
+  const afterOffset = cursor.afterOffset
+  return {
+    afterItemId: cursor.afterItemId,
+    ...(typeof afterOffset === 'number' && Number.isFinite(afterOffset)
+      ? { afterOffset: Math.max(0, Math.floor(afterOffset)) }
+      : {}),
+  }
 }
 
 /** Drop all anchors for `threadId` (e.g. when the thread is deleted). */
@@ -178,6 +256,176 @@ function toArtifactRefs(anchor: CodexArtifactAnchor, urls: string[]): Attachment
   })
 }
 
+interface RebuiltBubble {
+  message: Message
+  createdAt: number
+  afterItemId?: string
+  afterOffset?: number
+}
+
+interface ItemCut {
+  bubble: Message
+  offset: number | undefined
+  createdAt: number
+}
+
+function readInsertCursor(anchor: CodexArtifactAnchor): { afterItemId?: string; afterOffset?: number } {
+  const afterItemId =
+    typeof anchor.afterItemId === 'string' && anchor.afterItemId.length > 0
+      ? anchor.afterItemId
+      : undefined
+  const raw = anchor.afterOffset
+  const afterOffset =
+    typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : undefined
+  return { afterItemId, afterOffset }
+}
+
+/**
+ * Split one assistant message around the images that were opened inside it.
+ * Each image becomes its own message between the items (or the characters)
+ * that were already on screen and the items that arrived afterwards.
+ * The first piece keeps the original message id.
+ */
+function explodeMessage(message: Message, cuts: ItemCut[], itemId: string): Message[] {
+  const out: Message[] = []
+  let pending: TimelineItem[] = []
+  let piece = 0
+  const flush = (): void => {
+    if (pending.length === 0) return
+    const id = piece === 0 ? message.id : `${message.id}:after:${piece}`
+    piece += 1
+    out.push({ ...message, id, items: pending })
+    pending = []
+  }
+
+  const sorted = cuts.slice().sort((a, b) => {
+    const ao = a.offset ?? Number.POSITIVE_INFINITY
+    const bo = b.offset ?? Number.POSITIVE_INFINITY
+    if (ao !== bo) return ao - bo
+    return a.createdAt - b.createdAt
+  })
+
+  for (const item of message.items) {
+    if (item.id !== itemId || (item.type !== 'text' && item.type !== 'reasoning')) {
+      if (item.id === itemId) {
+        pending.push(item)
+        flush()
+        for (const cut of sorted) out.push(cut.bubble)
+        continue
+      }
+      pending.push(item)
+      continue
+    }
+    const content = item.content
+    let prev = 0
+    let sliceIndex = 0
+    for (const cut of sorted) {
+      const at = cut.offset == null ? content.length : Math.min(cut.offset, content.length)
+      if (at < prev) {
+        out.push(cut.bubble)
+        continue
+      }
+      const slice = content.slice(prev, at)
+      if (slice.length > 0) {
+        const id = sliceIndex === 0 ? item.id : `${item.id}:c${prev}`
+        pending.push({ ...item, id, content: slice })
+        sliceIndex += 1
+        flush()
+      } else if (pending.length > 0) {
+        flush()
+      }
+      out.push(cut.bubble)
+      prev = at
+    }
+    const rest = content.slice(prev)
+    if (rest.length > 0) {
+      const id = sliceIndex === 0 ? item.id : `${item.id}:c${prev}`
+      pending.push({ ...item, id, content: rest })
+    }
+  }
+  flush()
+  return out.length > 0 ? out : [message]
+}
+
+/**
+ * Place bubbles that recorded an insert cursor. A cursor on an assistant item
+ * splits that message. A cursor on a user item (the reply had not started)
+ * sits just after that user message, before the assistant text. Bubbles whose
+ * item id is gone stay in `unmatched` for the turn-level fallback.
+ */
+function applyInsertCursors(
+  serverMessages: readonly Message[],
+  bubbles: readonly RebuiltBubble[],
+): { placed: Message[]; unmatched: RebuiltBubble[] } {
+  const cutsByItem = new Map<string, ItemCut[]>()
+  const afterUser = new Map<Message, RebuiltBubble[]>()
+  const matched = new Set<RebuiltBubble>()
+
+  for (const bubble of bubbles) {
+    if (!bubble.afterItemId) continue
+    let host: Message | undefined
+    for (const message of serverMessages) {
+      if (message.items.some((item) => item.id === bubble.afterItemId)) {
+        host = message
+        break
+      }
+    }
+    if (!host) continue
+    matched.add(bubble)
+    if (host.role !== 'assistant') {
+      const list = afterUser.get(host) ?? []
+      list.push(bubble)
+      afterUser.set(host, list)
+      continue
+    }
+    const list = cutsByItem.get(bubble.afterItemId) ?? []
+    list.push({
+      bubble: bubble.message,
+      offset: bubble.afterOffset,
+      createdAt: bubble.createdAt,
+    })
+    cutsByItem.set(bubble.afterItemId, list)
+  }
+
+  const placed: Message[] = []
+  for (const message of serverMessages) {
+    if (message.role !== 'assistant') {
+      placed.push(message)
+    } else {
+      const itemIds = message.items.map((item) => item.id).filter((id) => cutsByItem.has(id))
+      if (itemIds.length === 0) {
+        placed.push(message)
+      } else {
+        // Later items still have their original ids on the piece that follows
+        // an earlier cut, so each item is split against the piece that holds it.
+        let pieces: Message[] = [message]
+        for (const id of itemIds) {
+          const cuts = cutsByItem.get(id)
+          if (!cuts) continue
+          const next: Message[] = []
+          let consumed = false
+          for (const piece of pieces) {
+            if (!consumed && piece.items.some((item) => item.id === id)) {
+              next.push(...explodeMessage(piece, cuts, id))
+              consumed = true
+            } else {
+              next.push(piece)
+            }
+          }
+          if (consumed) pieces = next
+        }
+        placed.push(...pieces)
+      }
+    }
+    const trailing = afterUser.get(message)
+    if (!trailing) continue
+    trailing.sort((a, b) => a.createdAt - b.createdAt)
+    for (const bubble of trailing) placed.push(bubble.message)
+  }
+
+  return { placed, unmatched: bubbles.filter((bubble) => !matched.has(bubble)) }
+}
+
 /**
  * Rebuild persisted codex image bubbles for `threadId` and merge them into the
  * server-loaded `serverMessages` by position. Anchors whose history record no
@@ -193,10 +441,11 @@ export function mergeCodexArtifacts(
   const anchors = getCodexArtifacts(threadId)
   if (anchors.length === 0) return serverMessages
 
-  const rebuilt: Message[] = []
+  const rebuilt: RebuiltBubble[] = []
   for (const anchor of anchors) {
     const urls = resolveAnchorUrls(anchor, resolveUrls)
     if (urls.length === 0) continue
+    const cursor = readInsertCursor(anchor)
     const item: TimelineItem = {
       type: 'artifact',
       id: anchor.id,
@@ -207,28 +456,58 @@ export function mergeCodexArtifacts(
       prompt: anchor.prompt,
     }
     rebuilt.push({
-      id: `msg-${anchor.id}`,
-      role: 'assistant',
+      message: {
+        id: `msg-${anchor.id}`,
+        role: 'assistant',
+        createdAt: anchor.createdAt,
+        items: [item],
+      },
       createdAt: anchor.createdAt,
-      items: [item],
+      afterItemId: cursor.afterItemId,
+      afterOffset: cursor.afterOffset,
     })
   }
   if (rebuilt.length === 0) return serverMessages
 
-  // Append rebuilt image bubbles AFTER the server messages, ordered only among
-  // themselves by createdAt.
+  // A recorded cursor is the item (and, for text, the character) the bubble
+  // was opened after. The reloaded assistant row is one flat list, so the
+  // image goes back between the text that already existed and the text that
+  // followed. Anchors written before cursors existed, or whose item is gone,
+  // fall back to the bottom of the turn that produced them.
+  const { placed, unmatched } = applyInsertCursors(serverMessages, rebuilt)
+  const ordered = unmatched.slice().sort((a, b) => a.createdAt - b.createdAt)
+  for (const bubble of ordered) {
+    placed.splice(indexAfterOwningTurn(serverMessages, placed, bubble.createdAt), 0, bubble.message)
+  }
+  return placed
+}
+
+function indexAfterOwningTurn(
+  serverMessages: readonly Message[],
+  placed: readonly Message[],
+  createdAt: number,
+): number {
+  // Live, `beginImageGeneration` appends the bubble after whatever is already
+  // on screen. Dumping every bubble after the whole thread piles them at the
+  // bottom once the client restarts. A raw createdAt sort is also wrong: the
+  // anchor is `Date.now()` when the tool resolved, and the assistant row is
+  // written at `turn_completed`, which is later — the image would jump above
+  // its own reply. So: find the last server message that already existed when
+  // the image finished, then step over the rest of that turn (non-user rows
+  // persisted afterwards) and insert before the next user message.
   //
-  // Why not interleave by createdAt against the server timeline? The two
-  // timestamps come from different clocks/lifecycle points and can't be
-  // ordered reliably against each other:
-  //   - A server assistant message is persisted at `turn_completed`.
-  //   - The image anchor is the renderer `Date.now()` from when the tool
-  //     resolved — which is BEFORE the turn completes.
-  // So a chronological merge always sorts the image ABOVE that turn's assistant
-  // text, even though live the bubble was appended at the BOTTOM of the turn.
-  // That mismatch is the "image drifts up after reopening" bug. During the live
-  // session `beginImageGeneration` simply pushes the bubble to the end, so the
-  // faithful, drift-free reconstruction is to put it back at the end too.
-  const ordered = rebuilt.slice().sort((a, b) => a.createdAt - b.createdAt)
-  return [...serverMessages, ...ordered]
+  // If every server timestamp is newer than the anchor (the old reopen clock
+  // skew), there is no turn to attach to. Leave the bubble at the end rather
+  // than floating it to the top.
+  let serverIdx = -1
+  for (let i = 0; i < serverMessages.length; i += 1) {
+    if (serverMessages[i].createdAt <= createdAt) serverIdx = i
+  }
+  if (serverIdx === -1) return placed.length
+  let end = serverIdx + 1
+  while (end < serverMessages.length && serverMessages[end].role !== 'user') end += 1
+  if (end >= serverMessages.length) return placed.length
+  const boundary = serverMessages[end]
+  const at = placed.indexOf(boundary)
+  return at === -1 ? placed.length : at
 }
