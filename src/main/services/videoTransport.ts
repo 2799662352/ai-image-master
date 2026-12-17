@@ -25,6 +25,8 @@ import { asWan3Alias } from './wan3/model'
 import { depthUpstreamModelId, pickDepthSourceUrl } from './depth/model'
 import { asKlingAlias } from './kling/model'
 import { buildKlingCreateBody } from './kling/request'
+import { isKling45Alias } from './kling45/model'
+import { Kling45RequestError, buildKling45CreateBody } from './kling45/request'
 import { MediaKitApiError } from './mediaKit/client'
 import { SeedanceApiError } from './seedance/apiError'
 import { coerceDocumentOrLink } from '../../shared/wan3Document'
@@ -439,6 +441,43 @@ export function createKlingTransport(
   }
 }
 
+/**
+ * 可灵 4.5 Preview —— TokenHub 插件路由，相对网关根地址，不带 `/v1`。
+ *
+ * 文生和图生是两条 POST。图生不传画幅。轮询走 `/kling-tokenhub/tasks/:id`，
+ * 客户端构造时把查询结果先归一化再交给通用解析器。
+ * 同一条 transport 服务两种钱包，凭据每次现取。取消接口没有，不实现。
+ */
+export function createKling45Transport(
+  client: SeedanceGatewayClient,
+  resolveToken: () => ResolvedGatewayToken,
+): VideoTransport {
+  return {
+    requireApiKey() {
+      const { billing, token } = resolveToken()
+      if (!token.trim()) throw new Error(describeMissingGatewayToken(billing))
+    },
+    async createTask(ctx) {
+      if (!isKling45Alias(ctx.model)) {
+        throw new Kling45RequestError(`可灵 4.5 组包器收到了非 4.5 模型：${String(ctx.model)}`)
+      }
+      const built = buildKling45CreateBody({
+        content: ctx.content,
+        ratio: ctx.ratio,
+        resolution: ctx.resolution,
+        duration: ctx.duration,
+        promptFallback: ctx.input.prompt,
+      })
+      const resolved = resolveToken()
+      return client.createTask(built.body, resolved.token, gatewayAuthHeaders(resolved), built.path)
+    },
+    queryTask: (taskId) => {
+      const resolved = resolveToken()
+      return client.queryTask(taskId, resolved.token, gatewayAuthHeaders(resolved))
+    },
+  }
+}
+
 export interface VideoTransportRegistry {
   /**
    * Seedance·平台余额(经 Miau 网关,影子 token + 整份归属头)。没注册 = 抛错,**不回落**。
@@ -458,6 +497,8 @@ export interface VideoTransportRegistry {
   depth?: VideoTransport
   /** 可灵 4.0 / Omni。没注册 = 抛错,**不回落**(见 `transportFor`)。 */
   kling?: VideoTransport
+  /** 可灵 4.5 Preview。没注册 = 抛错,**不回落**(见 `transportFor`)。 */
+  kling45?: VideoTransport
 }
 
 export interface VideoRouteOptions {
@@ -474,7 +515,7 @@ export interface VideoRouteOptions {
   billing?: GatewayBillingSource
 }
 
-type VideoTransportKey = 'seedance' | 'apihk' | 'wan3' | 'depth' | 'kling'
+type VideoTransportKey = 'seedance' | 'apihk' | 'wan3' | 'depth' | 'kling' | 'kling45'
 
 /**
  * 每个别名的**默认**上游。`Record<VideoModelAlias, …>` 的穷尽性就是护栏：
@@ -513,6 +554,8 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   // 可灵两档共用整条链路,只有上游 slug 不同(`kling/model.klingUpstreamModelId`)。
   kling4: 'kling',
   'kling4-omni': 'kling',
+  // 4.5 是另一条路由（TokenHub），不能落到 4.0 的 /v1/video/generations。
+  kling45: 'kling45',
 }
 
 /**
@@ -554,6 +597,12 @@ export function transportFor(
       throw new Error('可灵通道未就绪，无法提交。请重启应用后重试；若仍失败请反馈给开发者。')
     }
     return registry.kling
+  }
+  if (key === 'kling45') {
+    if (!registry.kling45) {
+      throw new Error('可灵 4.5 通道未就绪，无法提交。请重启应用后重试；若仍失败请反馈给开发者。')
+    }
+    return registry.kling45
   }
   if (key === 'apihk') {
     // 两个钱包各一条、互不回落,理由同下面的 Seedance。

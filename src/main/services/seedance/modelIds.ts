@@ -8,6 +8,7 @@
 import type { SeedanceModelAlias } from '../../../types/seedance'
 import { DEPTH_UPSTREAM_MODEL_ID_BASE } from '../depth/model'
 import { KLING_4_OMNI_UPSTREAM_MODEL_ID, KLING_4_UPSTREAM_MODEL_ID } from '../kling/model'
+import { KLING_45_UPSTREAM_MODEL_ID } from '../kling45/model'
 import {
   HAPPYWAN_PRIME_UPSTREAM_MODEL_ID,
   HAPPYWAN_UPSTREAM_MODEL_ID,
@@ -49,6 +50,7 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   'happywan-prime': HAPPYWAN_PRIME_UPSTREAM_MODEL_ID,
   kling4: KLING_4_UPSTREAM_MODEL_ID,
   'kling4-omni': KLING_4_OMNI_UPSTREAM_MODEL_ID,
+  kling45: KLING_45_UPSTREAM_MODEL_ID,
   depth: DEPTH_UPSTREAM_MODEL_ID_BASE,
 }
 

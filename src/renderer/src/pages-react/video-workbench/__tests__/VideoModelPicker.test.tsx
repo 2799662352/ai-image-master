@@ -113,7 +113,7 @@ describe('面板结构', () => {
       ['roneyun-cn', 'Roneyun-cn', '4'],
       ['apihk', 'apihk', '5'],
       ['wan', '阿里万相', '4'],
-      ['kling', '可灵', '2'],
+      ['kling', '可灵', '3'],
     ])
   })
 
@@ -198,7 +198,7 @@ describe('切换渠道', () => {
     setup()
     const panel = openPanel()
     fireEvent.click(tab(panel, 'kling'))
-    expect(rows(panel)).toEqual(['kling4', 'kling4-omni'])
+    expect(rows(panel)).toEqual(['kling4', 'kling4-omni', 'kling45'])
     expect(tab(panel, 'kling').getAttribute('aria-selected')).toBe('true')
     expect(tab(panel, 'volcengine').getAttribute('aria-selected')).toBe('false')
   })
@@ -449,7 +449,7 @@ describe('键盘', () => {
     fireEvent.keyDown(tab(panel, 'roneyun-cn'), { key: 'ArrowUp' })
     fireEvent.keyDown(tab(panel, 'volcengine'), { key: 'ArrowUp' })
     // 第一栏再往上 = 环绕到最后一栏。
-    expect(rows(panel)).toEqual(['kling4', 'kling4-omni'])
+    expect(rows(panel)).toEqual(['kling4', 'kling4-omni', 'kling45'])
 
     fireEvent.keyDown(tab(panel, 'kling'), { key: 'ArrowRight' })
     expect(rows(panel)).toContain(String((document.activeElement as HTMLElement).dataset.model))
@@ -461,7 +461,7 @@ describe('键盘', () => {
     const t = tab(panel, 'volcengine')
     t.focus()
     fireEvent.keyDown(t, { key: 'End' })
-    expect(rows(panel)).toEqual(['kling4', 'kling4-omni'])
+    expect(rows(panel)).toEqual(['kling4', 'kling4-omni', 'kling45'])
     fireEvent.keyDown(tab(panel, 'kling'), { key: 'Home' })
     expect(rows(panel)[0]).toBe('2.0')
   })

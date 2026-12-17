@@ -36,6 +36,13 @@ describe('estimateKlingCostCny', () => {
     expect(estimateKlingCostCny('kling4-omni', '1080p', 10, false)).toBeCloseTo(18, 6)
   })
 
+  it('可灵 4.5 用自己的秒价，不套 4.0 倍率表', () => {
+    expect(estimateKlingCostCny('kling45', '480p', 10, false)).toBeCloseTo(4, 6)
+    expect(estimateKlingCostCny('kling45', '1080p', 10, false)).toBeCloseTo(15, 6)
+    expect(estimateKlingCostCny('kling45', '720p', 10, false)).toBeNull()
+    expect(estimateKlingCostCny('kling4', '1080p', 10, false)).toBeCloseTo(18, 6)
+  })
+
   it('带参考视频算不出:计价秒数 = max(输入+输出, 2×输出),输入时长我们不知道 —— 返回 null 而不是编一个下限当总额', () => {
     expect(estimateKlingCostCny('kling4-omni', '720p', 5, true)).toBeNull()
   })

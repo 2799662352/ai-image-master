@@ -1266,9 +1266,17 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               // 换档可能让当前分辨率/时长越界(1080p 只有 2.0 满血有;2.5 上限 30s
               // 而 2.0 家族 15s)。就地收敛到新模型的合法值,别把越界值留到提交时
               // 才被上游或 validateSeedanceRequest 拒。
-              const resolution = resolutionsFor(model, billingSource).includes(card.resolution)
+              const legalResolutions = resolutionsFor(model, billingSource)
+              // 非法档不能一律落到 720p：可灵 4.5 没有 720p，卡片默认又是 720p，
+              // 换过去会把非法档再写回去，canStart 一直拦着。有 720p 的模型仍用 720p。
+              const fallbackResolution = legalResolutions.includes('720p')
+                ? ('720p' as const)
+                : legalResolutions.includes('1080p')
+                  ? ('1080p' as const)
+                  : (legalResolutions[0] as VideoResolution | undefined)
+              const resolution = legalResolutions.includes(card.resolution)
                 ? undefined
-                : ('720p' as const)
+                : fallbackResolution
               const duration =
                 card.duration !== -1 &&
                 (card.duration < caps.duration.min || card.duration > caps.duration.max)

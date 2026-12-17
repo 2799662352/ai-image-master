@@ -41,6 +41,8 @@ export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
   // 可灵走腾讯云 VOD,经 Miau 网关(渠道类型 76):4.0 文生 / 首帧 / 首尾帧,Omni 多参考图 + 参考视频。
   kling4: '可灵 4.0',
   'kling4-omni': '可灵 4.0 Omni',
+  // TokenHub 可灵 4.5 Preview。不是上面两条腾讯云点播。
+  kling45: '可灵 4.5 Preview',
   // 深度捕捉没有工作台模式,不会出现在选择器里;这里只为穷尽性(编译期保证新别名不漏标签)。
   depth: '深度捕捉',
 }

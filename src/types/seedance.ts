@@ -73,6 +73,8 @@ export type VideoModelAlias =
   | 'happywan-prime'
   | 'kling4'
   | 'kling4-omni'
+  // TokenHub 可灵 4.5 Preview。别名是短名，上游 id 在 `kling45/model.ts`。
+  | 'kling45'
   | 'depth'
 
 /**
@@ -120,7 +122,7 @@ export const VIDEO_MODEL_CHANNELS: readonly VideoModelChannelInfo[] = [
   { id: 'roneyun-cn', label: 'Roneyun-cn', caption: 'Seedance 的另一条线路，参考素材只发公网链接（不走人像库）' },
   { id: 'apihk', label: 'apihk', caption: 'Seedance 的 apihk 线路，审核相对宽松，参考素材只发公网链接（不走人像库）' },
   { id: 'wan', label: '阿里万相', caption: '万相 3.0，按秒计费' },
-  { id: 'kling', label: '可灵', caption: '可灵 4.0，按秒计费' },
+  { id: 'kling', label: '可灵', caption: '可灵 4.0 / 4.5，按秒计费' },
 ]
 
 /**
@@ -348,6 +350,9 @@ const KLING_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9', 'adaptiv
 
 /** 可灵 4.0 只有文生 / 首帧 / 首尾帧 —— 没有参考图、参考视频（网关会回「需要 Omni」）。 */
 const KLING_MODES: readonly VideoWorkbenchMode[] = ['text2video', 'first_frame', 'first_last_frame'] as const
+
+/** 可灵 4.5 文生画幅。没有 adaptive：图生不传画幅，文生只收这四档。 */
+const KLING45_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9'] as const
 
 /**
  * Omni 在 4.0 之上多一个「全能参考」:参考图 + 参考视频。**没有**单独的「参考图」模式
@@ -1015,6 +1020,39 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     maxVideos: 5,
     maxAudios: 0,
     maxMaterialsTotal: 15,
+    taskModes: [],
+    subtitleErase: false,
+    audioOnlyReference: false,
+    sourceVideoTransform: false,
+  },
+  /**
+   * 可灵 4.5 Preview（`kling-video-v4.5-preview`）—— TokenHub，经 Miau 网关插件路由
+   * `/kling-tokenhub/*`（渠道类型 66）。不是腾讯云 VOD 的可灵 4.0。
+   *
+   * 文生 / 首帧 / 首尾帧。分辨率只有 480p / 1080p。时长 3–45 秒整数。
+   * 文生画幅 16:9 / 9:16 / 1:1 / 21:9；图生不传画幅。
+   * 没有参考图、参考视频、音频、分镜、样片、联网搜索。按秒计费：480p ¥0.40，1080p ¥1.50。
+   */
+  kling45: {
+    provider: 'miau',
+    channel: 'kling',
+    assetRefs: 'none',
+    draft: false,
+    ratios: KLING45_RATIOS,
+    seedMax: 0,
+    defaultRatio: '16:9',
+    smartDuration: false,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+    modes: KLING_MODES,
+    duration: { min: 3, max: 45 },
+    resolutions: ['480p', '1080p'],
+    maxImages: 2,
+    maxVideos: 0,
+    maxAudios: 0,
+    maxMaterialsTotal: 2,
     taskModes: [],
     subtitleErase: false,
     audioOnlyReference: false,

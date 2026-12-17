@@ -79,8 +79,10 @@ import { getWan3ApiKey } from '../wan3/credentials'
 import { SEEDANCE_APIHK_TASKS_PATH, createSeedanceGatewayClient } from '../seedanceGateway/client'
 import { createSeedanceGatewayTokenResolver } from '../seedanceGateway/credentials'
 import type { SeedanceGatewayTokenSources } from '../seedanceGateway/credentials'
+import { normalizeKling45Poll } from '../kling45/request'
 import {
   createDepthTransport,
+  createKling45Transport,
   createKlingTransport,
   createSeedanceApihkTransport,
   createSeedanceGatewayTransport,
@@ -714,6 +716,23 @@ export function initSeedanceRuntime(opts: {
   )
 
   /**
+   * 可灵 4.5 Preview —— TokenHub 插件路由，相对网关根地址，不带 `/v1`。
+   * 文生 / 图生是两条 POST，路径由组包器按这次的素材决定；轮询走
+   * `/kling-tokenhub/tasks`，成片在 `outputs[]`，先归一化再交给通用解析器。
+   * 同样不钉死计费模式，凭据每次现取。
+   */
+  const kling45Transport = createKling45Transport(
+    createSeedanceGatewayClient({
+      fetchImpl: customGatewayAwareFetch,
+      baseUrl: resolveGatewayOrigin(),
+      queryPath: '/kling-tokenhub/tasks',
+      normalizeQueryBody: normalizeKling45Poll,
+      onBilledExchange: notePlatformSpend,
+    }),
+    createSeedanceGatewayTokenResolver(gatewayTokenSources, resolveVideoBilling),
+  )
+
+  /**
    * 按模型 + 计费模式选上游。除了提交与轮询(taskManager 内部自己选),另外两条路
    * 也认 taskId —— **重启接管**与**按任务号重取过期地址** —— 它们此前写死了
    * Seedance:万相的任务在 Ark 那边查不到,前者会把一条还在跑、已付费的任务
@@ -726,6 +745,7 @@ export function initSeedanceRuntime(opts: {
         wan3: wan3Transport,
         depth: depthTransport,
         kling: klingTransport,
+        kling45: kling45Transport,
         seedanceGateway: seedanceGatewayTransport,
         seedanceOwnKey: seedanceOwnKeyTransport,
         apihkGateway: apihkGatewayTransport,
@@ -739,6 +759,7 @@ export function initSeedanceRuntime(opts: {
     wan3Transport,
     depthTransport,
     klingTransport,
+    kling45Transport,
     seedanceGatewayTransport,
     seedanceOwnKeyTransport,
     apihkGatewayTransport,

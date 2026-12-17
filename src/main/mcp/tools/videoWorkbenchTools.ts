@@ -107,17 +107,21 @@ const cardInputSchema = z.object({
     + 'billed per second (¥, ×1/1.5/1.8/3 by resolution). "kling4-omni" = 可灵 4.0 Omni: same, plus mode '
     + 'multimodal_ref with up to 10 images + 5 videos (≤15 total, videos combined ≤30s, NO audio refs). '
     + 'Kling takes local files / https URLs (uploaded to a public link automatically) but NOT asset:// portrait '
-    + 'references. For reference images/videos use "kling4-omni".',
+    + 'references. For reference images/videos use "kling4-omni". '
+    + '"kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text2video / first_frame / first_last_frame ONLY, '
+    + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9 '
+    + '(image-to-video ignores ratio; no adaptive), NO reference images/videos/audio, NO multiShot, NO draft, '
+    + 'NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p.',
   ),
   resolution: zResolution().optional().describe(
     'Default 720p. 1080p requires model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3" / "wan3-prime" / "happywan", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
-    + '(480p is NOT kling). "4k" cards can be filled in but are NEVER started by you: 4K is far more expensive, so '
+    + '(480p is NOT kling 4.0; kling45 is ONLY 480p and 1080p, no 720p/2k/4k). "4k" cards can be filled in but are NEVER started by you: 4K is far more expensive, so '
     + 'autoStart / video_workbench_start HOLD them (skipped, code UHD_CONFIRM_REQUIRED) until the USER clicks 「生成」 '
     + 'on the card and confirms twice in a dialog — you cannot confirm for them. Tell the user instead of retrying.',
   ),
   ratio: zRatio().optional().describe(
     'Aspect ratio. Default 16:9 (wan3/happywan default "adaptive"). "21:9" is Seedance/kling/"happywan"; "4:3"/"3:4" are not kling; '
-    + '"adaptive" is wan3/happywan/kling (kling: follows the first frame). '
+    + '"adaptive" is wan3/happywan/kling 4.0 (kling 4.0: follows the first frame; kling45 has no adaptive). '
     + 'Ignored for edit_video / extend_video on "2.5" / "2.5-flash" / "happywan" / "happywan-prime" (forced adaptive).',
   ),
   // 刻意用**朴素整数区间**而不是 union([literal(-1), int().min(4)])。
@@ -130,7 +134,7 @@ const cardInputSchema = z.object({
   // 代价是 0–3 这段在 schema 层放行了，由 validateSeedanceRequest 拦（它本来就要按
   // 模型分档校验 4–15 / 4–30 / 2–45，schema 这层从来就管不全）。
   duration: z.number().int().min(-1).max(45).optional().describe(
-    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash" (cn- / dreamina- names follow their namesakes), 2-30 for wan3/wan3-prime, 2-45 for "happywan", 3-30 for kling — or -1 = smart duration (model decides; '
+    'Seconds — 4-15 for the 2.0 family, 4-30 for "2.5" / "2.5-flash" (cn- / dreamina- names follow their namesakes), 2-30 for wan3/wan3-prime, 2-45 for "happywan", 3-30 for kling 4.0, 3-45 for kling45 — or -1 = smart duration (model decides; '
     + 'NOT accepted by kling). '
     + 'Default 5. (0-3 are not valid; they are rejected downstream with a model-aware message.) '
     + 'FORCED to -1 on mode edit_video: upstream taskMode="edit" accepts smart duration only, so the '
@@ -584,7 +588,7 @@ const irCardSchema = z.looseObject({
   ]).optional().describe(
     'edit_video / extend_video need model "2.5", "2.5-flash", "cn-seedance-2.5", "dreamina-seedance-2-5(-flash)" or "happywan(-prime)" plus at least one reference video, and force '
     + 'ratio adaptive; edit_video additionally forces duration -1. Model "kling4" only has '
-    + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref.',
+    + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref. "kling45" has the same three modes as "kling4" and nothing else.',
   ),
   seed: z.number().int().min(0).max(4294967295).optional(),
   webSearch: z.boolean().optional(),

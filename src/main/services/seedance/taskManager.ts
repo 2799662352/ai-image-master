@@ -167,6 +167,11 @@ export interface SeedanceTaskManagerDeps {
    */
   klingTransport?: VideoTransport
   /**
+   * 可灵 4.5 Preview 的传输层。缺省时提交 4.5 会**抛错**而不是回落到 4.0 或 Seedance
+   * —— 4.5 走 `/kling-tokenhub/*`，那两条都认不出这个模型名。
+   */
+  kling45Transport?: VideoTransport
+  /**
    * 没有显式意向时，这一次算平台余额还是自填 Key。
    *
    * 注入而不是自己去读:判据是「主进程手上有没有平台影子 token」,读它要碰
@@ -268,6 +273,7 @@ export class SeedanceTaskManager {
         ...(this.deps.wan3Transport ? { wan3: this.deps.wan3Transport } : {}),
         ...(this.deps.depthTransport ? { depth: this.deps.depthTransport } : {}),
         ...(this.deps.klingTransport ? { kling: this.deps.klingTransport } : {}),
+        ...(this.deps.kling45Transport ? { kling45: this.deps.kling45Transport } : {}),
         ...(this.deps.seedanceGatewayTransport
           ? { seedanceGateway: this.deps.seedanceGatewayTransport }
           : {}),

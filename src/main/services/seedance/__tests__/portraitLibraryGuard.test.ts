@@ -295,7 +295,11 @@ describe('两个提交入口都必须问过这个谓词', () => {
         // 从构造点往后取一段足够覆盖整个选项对象的窗口。用窗口而不是配对花括号:
         // 选项里有箭头函数和模板串,手写配对反而更容易出错,而这一段本来就不长。
         const block = runtimeSource.slice(start, start + 2000)
-        if (!block.includes('baseUrl: `${resolveGatewayOrigin()}/v1`')) {
+        // 插件路由（apihk、可灵 4.5）相对网关根，不带 `/v1`；其余视频客户端带 `/v1`。
+        const rooted =
+          block.includes('baseUrl: `${resolveGatewayOrigin()}/v1`') ||
+          block.includes('baseUrl: resolveGatewayOrigin()')
+        if (!rooted) {
           missing.push(`${fn}#${sites}`)
         }
       }
