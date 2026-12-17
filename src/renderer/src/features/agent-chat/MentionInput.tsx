@@ -1719,7 +1719,7 @@ export function MentionInput() {
                 setSlashHighlight((h) => Math.max(h - 1, 0))
                 return
               }
-              if (event.key === 'Enter' || event.key === 'Tab') {
+              if (event.key === 'Tab' || (event.key === 'Enter' && !event.nativeEvent.isComposing)) {
                 event.preventDefault()
                 commitPaletteItem(flatPaletteItems[slashHighlight])
                 return
@@ -1741,7 +1741,7 @@ export function MentionInput() {
                 setSkillHighlight((h) => Math.max(h - 1, 0))
                 return
               }
-              if (event.key === 'Enter' || event.key === 'Tab') {
+              if (event.key === 'Tab' || (event.key === 'Enter' && !event.nativeEvent.isComposing)) {
                 event.preventDefault()
                 commitSkill(filteredSkills[skillHighlight])
                 return
@@ -1763,7 +1763,7 @@ export function MentionInput() {
                 setFileHighlight((h) => Math.max(h - 1, 0))
                 return
               }
-              if (event.key === 'Enter' || event.key === 'Tab') {
+              if (event.key === 'Tab' || (event.key === 'Enter' && !event.nativeEvent.isComposing)) {
                 event.preventDefault()
                 commitAtPopupIndex(fileHighlight)
                 return
