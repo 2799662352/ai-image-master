@@ -20,11 +20,24 @@
 // `model` 必须显式传：工具不传时落到 "2.0"（见 taskManager 的 `input.model ?? '2.0'`），
 // 而底座默认按 2.5 写 —— 不传就是拿 2.5 模板去喂 2.0。
 
+/** 单次生成、工作台与 IR 共用；model 枚举给出准确 ID，这里说明同名模型在百度的差异。 */
+export const BAIDU_VIDEO_DIRECTIVE =
+  '百度智能云 (baidu): use the exact bd- model ID; PUBLIC URLs only upstream, no portrait registration. ' +
+  '"bd-seedance-2.0" / "bd-seedance-2.0-fast" / "bd-seedance-2.0-mini" / "bd-seedance-2.5" / "bd-seedance-2.5-flash" ' +
+  'follow the matching Seedance tiers; 2.0 and 2.5 support 1080p on either wallet; only "bd-seedance-2.5" can draft. ' +
+  '"bd-wan3.0-video" / "bd-wan3.0-video-prime" and "bd-happywan" / "bd-happywan-prime" follow wan3 and HappyWan respectively. ' +
+  'The following take fixed seconds only, no video/audio references or multiShot: ' +
+  '"bd-kling-4.0" (720p/1080p) and "bd-kling-4.0-flash" (720p only): 3–30s, text or first/first+last frames, no reference images. ' +
+  '"bd-kling-3.0-turbo": text only, 3–15s, 720p/1080p, 16:9/9:16/1:1. ' +
+  '海螺 "bd-minimax-h3" (4–15s, 768p/2k, ≤5 images) / "bd-minimax-h3-max" (5–15s, 480p/768p, ≤2 images): ' +
+  'text, frames OR reference images, never mix frames and references. "bd-magi-2": text only, 4–30s, 1080p only.'
+
 /** 视频出片面用：按 Seedance 档位二选一。 */
 export const PROMPT_BASE_DIRECTIVE =
-  'PROMPT BASE — load exactly ONE, keyed by `model`: "2.5" / "2.5-flash" / "cn-seedance-2.5" / "dreamina-seedance-2-5" / ' +
+  'PROMPT BASE for Seedance ONLY — load exactly ONE, keyed by `model`: "2.5" / "2.5-flash" / "bd-seedance-2.5" / ' +
+  '"bd-seedance-2.5-flash" / "cn-seedance-2.5" / "dreamina-seedance-2-5" / ' +
   '"dreamina-seedance-2-5-flash" (also the default when the model is unknown) → skill `sd25-pe`; "2.0" / "2.0-fast" / ' +
-  '"2.0-mini" / "cn-seedance-2.0*" / "dreamina-seedance-2-0*" → skill `sd2-pe` (the "cn-" and "dreamina-" names are the ' +
+  '"2.0-mini" / "bd-seedance-2.0*" / "cn-seedance-2.0*" / "dreamina-seedance-2-0*" → skill `sd2-pe` (the "bd-seedance-", "cn-" and "dreamina-" names are the ' +
   'same models on other channels — same base). Load it ONCE per task and reuse ' +
   'it across every card — re-reading it per shot is pure overhead. Never load both: they are ~40k characters ' +
   'combined and you can only follow one template anyway. The base owns the material reference syntax ' +
@@ -80,4 +93,5 @@ export const IMAGE_PROMPT_BASE_DIRECTIVE =
   '→ camera → lighting → composition → style/mood; English, ≤120 words) together with the ' +
   'cinematography-KB lookup rule — one read, no second hop. Reach for `director-prompt-engineering` only ' +
   'when that inline skeleton is genuinely not enough; it costs an extra round trip and mostly restates ' +
-  'the same seven fields. The Seedance bases (`sd2-pe` / `sd25-pe`) are VIDEO-ONLY — never load them for stills.'
+  'the same seven fields. The Seedance bases (`sd2-pe` / `sd25-pe`) are VIDEO-ONLY — never load them for stills. ' +
+  '百度智能云: image model "baidu" maps ONLY to "bd-seedream-5.5".'

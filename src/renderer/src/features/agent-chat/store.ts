@@ -38,7 +38,9 @@ import {
   type PlanReasoningEffort,
 } from '../../../../shared/collaborationMode'
 import {
+  ASTRA_DEFAULT_EFFORT,
   defaultContextWindowForModel,
+  isMiauAstra,
   isModelReasoningEffort,
   migrateLegacyModelSelection,
   type ModelReasoningEffort,
@@ -64,6 +66,7 @@ import { getAgentApi } from '../../utils/agentBridge'
 
 const LEGACY_SELECTED_MODEL_STORAGE_KEY = 'catimation.agent.selectedModel'
 const MODEL_REASONING_STORAGE_KEY = 'agent.modelReasoningByModel:v1'
+const ASTRA_FAST_STORAGE_KEY = 'agent.miauAstraFast:v1'
 const SELECTED_IMAGE_CHANNEL_STORAGE_KEY = 'catimation.agent.selectedImageChannel'
 const PLAN_EFFORT_STORAGE_KEY = 'agent.planReasoningEffort:v1'
 const THREAD_MODE_STORAGE_KEY = 'agent.collaborationModesByThread:v1'
@@ -86,6 +89,14 @@ let nextComposerAttachmentId = 0
 
 function isCollaborationModeKind(value: unknown): value is CollaborationModeKind {
   return value === 'default' || value === 'plan'
+}
+
+function readAstraFast(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(ASTRA_FAST_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
 }
 
 function readPlanReasoningEffort(): PlanReasoningEffort {
@@ -648,6 +659,8 @@ interface AgentChatState extends ModelRoutingSlice {
   modelReasoningEffortByModel: Record<string, ModelReasoningEffort>
   modelContextWindowByModel: Record<string, number>
   activeModelContextWindow: number
+  astraFast: boolean
+  setAstraFast: (enabled: boolean) => void
   modelContextPending?: {
     model: string
     contextWindow: number
@@ -1056,13 +1069,19 @@ function resolveOrdinaryModelSelection(
 function resolveModelSelectionForMode(
   state: Pick<
     AgentChatState,
-    'selectedModelId' | 'modelReasoningEffortByModel'
+    'selectedModelId' | 'modelReasoningEffortByModel' | 'modelSettingsCatalog' | 'astraFast'
   >,
   mode: CollaborationModeKind,
-): ReturnType<typeof resolveModelSelection> {
-  return mode === 'plan'
+): ReturnType<typeof resolveModelSelection> & { astraFast?: boolean } {
+  const selection = mode === 'plan'
     ? resolveModelSelection(state.selectedModelId, 'auto')
     : resolveOrdinaryModelSelection(state)
+  const row = state.modelSettingsCatalog?.models.find((entry) => entry.id === selection.model)
+  if (row && isMiauAstra(selection.model, row.route.channelId)) {
+    if (mode === 'default') selection.reasoningEffort ??= ASTRA_DEFAULT_EFFORT
+    return { ...selection, astraFast: state.astraFast }
+  }
+  return selection
 }
 
 /**
@@ -1806,6 +1825,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   chatScrollByThread: loadChatScrollByThread(),
   modelReasoningEffortByModel:
     restoredModelSettings.modelReasoningEffortByModel,
+  astraFast: readAstraFast(),
   modelContextWindowByModel:
     restoredModelSettings.modelContextWindowByModel,
   activeModelContextWindow:
@@ -2043,6 +2063,20 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   setInput: (input) => set({ input }),
   appendInputText: (text) => set((state) => ({ input: state.input + text })),
   setError: (error) => set({ error }),
+  setAstraFast: (enabled) => {
+    let warning: string | undefined
+    try {
+      globalThis.localStorage.setItem(ASTRA_FAST_STORAGE_KEY, String(enabled))
+    } catch {
+      warning = 'Fast 设置未保存，重启后可能恢复原值'
+    }
+    set((state) => ({
+      astraFast: enabled,
+      modelSettingsPersistenceWarnings: updateModelSettingsPersistenceWarning(
+        state.modelSettingsPersistenceWarnings, 'astraFast', warning,
+      ),
+    }))
+  },
   setModelReasoningEffort: (model, effort) => {
     if (!isSafeModelSettingsKey(model) || !isModelReasoningEffort(effort)) return
     set((state) => {

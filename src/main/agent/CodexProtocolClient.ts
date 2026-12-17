@@ -3,6 +3,7 @@
 // Rust binary. CodexLocalBackend composes this client with its spawn lifecycle.
 
 import WebSocket from 'ws'
+import { ASTRA_MODEL_ID } from '../../shared/modelSettings'
 import { connectWithRetry } from './connectWithRetry'
 import { resolveCodexSessionConfig } from './codexLaunch'
 import { CodexNotificationRouter } from './codexNotificationRouter'
@@ -334,6 +335,7 @@ export class CodexProtocolClient {
   private pending = new Map<number, PendingRpc>()
   private queues = new Map<string, TurnQueue>()
   private turnIdByThread = new Map<string, string>()
+  private readonly fastAstraThreads = new Set<string>()
   private readonly notificationRouter = new CodexNotificationRouter()
   /** 见 {@link tallyDiffChannel}。 */
   private diffChannelHits = { sawFileChange: false, patchUpdated: 0, outputDelta: 0, turnDiff: 0 }
@@ -439,6 +441,11 @@ export class CodexProtocolClient {
     return this.turnIdByThread.has(threadId)
   }
 
+  isFastAstraTurn(threadId: string, turnId?: string): boolean {
+    const current = this.turnIdByThread.get(threadId)
+    return this.fastAstraThreads.has(threadId) && (!current || !turnId || current === turnId)
+  }
+
   setSessionConfig(patch: Partial<CodexSessionConfig>): void {
     this.sessionConfig = resolveCodexSessionConfig({
       ...this.sessionConfig,
@@ -449,6 +456,7 @@ export class CodexProtocolClient {
 
   async *send(threadId: string | undefined, input: AgentInput): AsyncIterable<AgentStreamEvent> {
     this.activeSends += 1
+    let fastThreadId: string | undefined
     try {
       let actualThreadId = threadId
       if (!actualThreadId) {
@@ -457,6 +465,12 @@ export class CodexProtocolClient {
         yield { type: 'thread_created', threadId: actualThreadId }
       }
 
+      // Codex 0.177.1 filters serviceTierForTurn against its bundled catalog,
+      // which lacks 6.3. Arm the Miau bridge BEFORE turn/start can send HTTP.
+      if (input.model === ASTRA_MODEL_ID && input.astraFast === true) {
+        fastThreadId = actualThreadId
+        this.fastAstraThreads.add(actualThreadId)
+      }
       // `clientUserMessageId` (app-server v2): echoed back as `clientId` on
       // the turn's `userMessage` item, letting rollout history reconcile to
       // our persisted AgentMessage rows. Spread-omit when absent — older
@@ -488,6 +502,7 @@ export class CodexProtocolClient {
         this.closeTurnQueue(queue)
       }
     } finally {
+      if (fastThreadId) this.fastAstraThreads.delete(fastThreadId)
       this.activeSends -= 1
     }
   }

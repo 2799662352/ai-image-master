@@ -29,14 +29,20 @@ export const HAPPYWAN_PRIME_UPSTREAM_MODEL_ID = 'happywan-prime'
 /**
  * 别名 → 上游 slug。
  *
- * 四个万相档位共用整条链路（同一个组包器、同一个响应解析、同一枚 Key），**唯一的
- * 分叉就是这个 slug 与能力表规格**。收在一处而不是在 request.ts 里写 `alias === 'wan3-prime'
+ * 阿里与百度万相共用同一个组包器。收在一处而不是在 request.ts 里写 `alias === 'wan3-prime'
  * ? … : …`：那种三元一旦被复制到第二个地方，加新档时必然漏掉其中一处，而漏掉的
  * 后果是「界面选了 prime、实际扣的是标准档」—— 上游照常 200，没有任何报错。
  */
-export type Wan3Alias = 'wan3' | 'wan3-prime' | 'happywan' | 'happywan-prime'
+type BaiduWan3Alias = 'bd-wan3.0-video' | 'bd-wan3.0-video-prime' | 'bd-happywan' | 'bd-happywan-prime'
+export type Wan3Alias = 'wan3' | 'wan3-prime' | 'happywan' | 'happywan-prime' | BaiduWan3Alias
+
+export function isBaiduWan3Alias(model: string | undefined): model is BaiduWan3Alias {
+  return model === 'bd-wan3.0-video' || model === 'bd-wan3.0-video-prime' ||
+    model === 'bd-happywan' || model === 'bd-happywan-prime'
+}
 
 export function wan3UpstreamModelId(alias: Wan3Alias): string {
+  if (isBaiduWan3Alias(alias)) return alias
   if (alias === 'wan3-prime') return WAN3_PRIME_UPSTREAM_MODEL_ID
   if (alias === 'happywan') return HAPPYWAN_UPSTREAM_MODEL_ID
   if (alias === 'happywan-prime') return HAPPYWAN_PRIME_UPSTREAM_MODEL_ID
@@ -52,6 +58,7 @@ export function wan3UpstreamModelId(alias: Wan3Alias): string {
  * 抛出来则会变成一张带原因的失败卡片。
  */
 export function asWan3Alias(model: string | undefined): Wan3Alias {
+  if (isBaiduWan3Alias(model)) return model
   if (model === 'wan3' || model === 'wan3-prime' || model === 'happywan' || model === 'happywan-prime') return model
   throw new Error(`万相组包器收到了非万相模型：${String(model)}`)
 }

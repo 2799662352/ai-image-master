@@ -1,7 +1,10 @@
 // Seedance 视频生成计费估算 —— 文档 9.2 官方价格表(2026-07-22 口径)。
 // 费用 = completion_tokens / 1_000_000 × 单价;单价按 模型 × 分辨率档 × 是否含视频输入。
 
-import type { SeedanceDraftFinalResolution, SeedanceModelAlias } from '../../../../types/seedance'
+import {
+  isBaiduContentVideoModel, isBaiduVideoModel,
+  type BaiduContentVideoModel, type BaiduVideoModel, type SeedanceDraftFinalResolution, type SeedanceModelAlias,
+} from '../../../../types/seedance'
 import { runResolution } from './seedanceDraft'
 
 /**
@@ -20,7 +23,7 @@ type TokenPriceTier = { noVideo: number; withVideo: number }
 type TokenPriceEntry = { standard: TokenPriceTier; fhd?: TokenPriceTier } | typeof NOT_TOKEN_BILLED
 
 /** $ / 1M tokens。standard = 480p/720p;fhd = 1080p(仅 2.0 满血有此档)。 */
-const PRICE_TABLE: Record<SeedanceModelAlias, TokenPriceEntry> = {
+const PRICE_TABLE: Record<Exclude<SeedanceModelAlias, BaiduVideoModel>, TokenPriceEntry> = {
   '2.0': {
     standard: { noVideo: 7.0, withVideo: 4.3 },
     fhd: { noVideo: 7.7, withVideo: 4.7 },
@@ -142,8 +145,24 @@ const WAN3_PRIME_MULTIPLIER = 0.8 / 0.6
 /** HappyWan Prime（高速版）默认按标准版 1.5 倍计价（480P ¥0.45 / 720P ¥0.9 / 1080P ¥1.8），对齐 new-api #226。 */
 const HAPPYWAN_PRIME_MULTIPLIER = 1.5
 
+// 百度 VOD：网关基准价 × baiduaigc/profiles.go 分辨率倍率，不套用腾讯可灵价格。
+const BAIDU_PER_SECOND: Record<BaiduContentVideoModel, Record<string, number>> = {
+  'bd-kling-4.0': { '720p': 1, '1080p': 1.5, '4k': 3.5 },
+  'bd-kling-4.0-flash': { '720p': 0.6 },
+  'bd-kling-3.0-turbo': { '720p': 0.8, '1080p': 1 },
+  'bd-minimax-h3': { '768p': 0.5, '2k': 0.8 },
+  'bd-minimax-h3-max': { '480p': 0.33, '768p': 0.5 },
+  'bd-magi-2': { '1080p': 0.5 },
+}
+
 /** ¥/秒 单价。非按秒计费的模型、或未知分辨率返回 null。 */
 export function unitPriceCnyPerSecond(model: SeedanceModelAlias, resolution: string): number | null {
+  if (isBaiduContentVideoModel(model)) return BAIDU_PER_SECOND[model][resolution.toLowerCase()] ?? null
+  if (model === 'bd-wan3.0-video' || model === 'bd-happywan') return CNY_PER_SECOND[resolution.toLowerCase()] ?? null
+  if (model === 'bd-wan3.0-video-prime' || model === 'bd-happywan-prime') {
+    const base = CNY_PER_SECOND[resolution.toLowerCase()]
+    return base === undefined ? null : base * 1.5
+  }
   // 白名单而不是「凡是非 token 计费的都按秒」:深度捕捉同样不按 token,但它是按次收费,
   // 套万相的每秒价会得出一个看似精确的错数。
   if (model !== 'wan3' && model !== 'wan3-prime' && model !== 'happywan' && model !== 'happywan-prime') return null
@@ -222,6 +241,8 @@ export function unitPriceUsd(
   resolution: string,
   hasVideoInput: boolean,
 ): number | null {
+  // 百度 Seedance 的网关价格不是美元 token 刊例，不能套用火山估价。
+  if (isBaiduVideoModel(model)) return null
   const entry = PRICE_TABLE[model]
   if (!entry || entry === NOT_TOKEN_BILLED) return null
   const res = resolution.toLowerCase()
@@ -351,8 +372,11 @@ export function summarizeCostUsd<T extends CostCardLike>(
   for (const card of cards) {
     // 按秒计费那条路(万相)先走完 —— 它压根不回传 token,落到下面必然被记成
     // 「已出片但估不出价」,而它其实是算得出来的。
-    if (hasUsableSeconds(card.billedSeconds)) {
-      const cost = estimateCostCny(card.model, card.resolution, card.billedSeconds)
+    const seconds = isBaiduContentVideoModel(card.model) && card.status === 'succeeded'
+      ? card.billedSeconds ?? card.duration
+      : card.billedSeconds
+    if (hasUsableSeconds(seconds)) {
+      const cost = estimateCostCny(card.model, card.resolution, seconds)
       if (cost != null) {
         cny += cost
         counted += 1

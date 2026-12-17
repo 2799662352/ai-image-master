@@ -220,6 +220,47 @@ describe('ModelPicker model settings integration', () => {
     expect(screen.getByRole('option', { name: 'Max' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: /Ultra/i })).toBeNull()
     expect(screen.queryByRole('option', { name: /^Fast$/i })).toBeNull()
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Fast' })).toBeNull()
+  })
+
+  it('shows a Fast switch only for GPT-6.3 Astra and toggles it', () => {
+    const catalog = runtimeCatalog()
+    setPickerState({
+      selectedModelId: 'gpt-6.3-astra',
+      astraFast: false,
+      modelSettingsCatalog: {
+        ...catalog,
+        models: [
+          ...catalog.models,
+          {
+            id: 'gpt-6.3-astra',
+            displayName: 'GPT-6.3 Astra',
+            description: 'Baidu VOD',
+            hidden: false,
+            isDefault: false,
+            family: 'openai',
+            route: {
+              gatewayId: 'rightcode',
+              channelId: 'rightcode-baidu-vod-miau',
+              modelId: 'gpt-6.3-astra',
+              family: 'openai',
+            },
+            availability: { status: 'available' },
+            capabilities: mergeModelSettingsCapabilities({
+              model: 'gpt-6.3-astra',
+              gatewayId: 'rightcode',
+              channelId: 'rightcode-baidu-vod-miau',
+            }),
+          },
+        ],
+      },
+    })
+    render(<ModelPicker />)
+    openPicker()
+    const fast = screen.getByRole('menuitemcheckbox', { name: 'Fast' })
+    expect(fast.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(fast)
+    expect(useAgentChatStore.getState().astraFast).toBe(true)
   })
 
   it('uses the selected runtime row so Right Code 5.5 does not expose Max', () => {
@@ -532,10 +573,8 @@ describe('ModelPicker family grouping and route transition status', () => {
     expect(selectModel).toHaveBeenCalledWith('grok-4.5')
   })
 
-  it('renders Claude rows in their own ANTHROPIC group below OPENAI', () => {
-    // A family missing from the picker's order table is silently dropped, so
-    // this asserts Claude rows actually reach the list — and that they land
-    // last, since the Anthropic pool is the narrowest of the three.
+  it('renders Claude rows in their own ANTHROPIC group above GEMINI and OPENAI', () => {
+    // A family missing from the picker's order table is silently dropped.
     const catalog = gatewayFamilyCatalog()
     setPickerState({
       selectedModelId: 'gpt-5.5',
@@ -575,9 +614,16 @@ describe('ModelPicker family grouping and route transition status', () => {
     const openaiHeader = screen.getByText('OPENAI')
     const anthropicHeader = screen.getByText('ANTHROPIC')
     expect(
-      openaiHeader.compareDocumentPosition(anthropicHeader)
+      anthropicHeader.compareDocumentPosition(openaiHeader)
       & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+    const geminiHeader = screen.queryByText('GEMINI')
+    if (geminiHeader) {
+      expect(
+        anthropicHeader.compareDocumentPosition(geminiHeader)
+        & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
     expect(screen.getByRole('option', { name: 'Claude Opus 5' })).toBeTruthy()
   })
 

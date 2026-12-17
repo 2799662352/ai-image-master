@@ -9,7 +9,7 @@ import type {
 } from './codexLaunch'
 import type { ProviderPreset } from './codexProviders'
 import { MIAU_BASE_URL } from '../../shared/miau'
-import { isUncensoredModel, UNCENSORED_MODEL_IDS } from '../../shared/modelSettings'
+import { ASTRA_MODEL_ID, BAIDU_VOD_CHAT_MODELS, isUncensoredModel, UNCENSORED_MODEL_IDS } from '../../shared/modelSettings'
 
 /** User-facing gateway card with its internal channel ids. */
 export interface GatewayPreset extends AgentGatewayRecord {
@@ -501,6 +501,22 @@ const UNCENSORED_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze
   uncensoredMiauChannel('rightcode'),
 ])
 
+function baiduVodMiauChannel(gatewayId: 'apiyi' | 'rightcode'): ProviderChannelPreset {
+  return Object.freeze({
+    id: `${gatewayId}-baidu-vod-miau`,
+    gatewayId,
+    name: '百度 VOD (Miau)',
+    baseUrl: MIAU_BASE_URL,
+    envKey: 'MIAU_API_KEY',
+    credentialId: 'qwen',
+    model: ASTRA_MODEL_ID,
+    memoriesModel: 'qwen3.8-flash',
+    allowedModels: BAIDU_VOD_CHAT_MODELS,
+    // Claude 也经 Miau 的 /responses，不是第三方原生 /messages 池。
+    compatibilityPolicy: 'miau-responses-bridge',
+  })
+}
+
 const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
   Object.freeze({
     id: 'apiyi',
@@ -508,7 +524,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'API易 Responses 网关',
     credentialId: 'apiyi',
     defaultChannelId: 'apiyi-standard',
-    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau', 'apiyi-minimax-miau', 'apiyi-uncensored-miau'],
+    channelIds: ['apiyi-standard', 'apiyi-grok', 'apiyi-claude', 'apiyi-qwen', 'apiyi-deepseek-miau', 'apiyi-grok-miau', 'apiyi-gemini-miau', 'apiyi-glm-miau', 'apiyi-minimax-miau', 'apiyi-uncensored-miau', 'apiyi-baidu-vod-miau'],
   }),
   Object.freeze({
     id: 'rightcode',
@@ -516,7 +532,7 @@ const BUILTIN_GATEWAYS: readonly GatewayPreset[] = Object.freeze([
     description: 'Right.Codes Codex 与 Grok 网关',
     credentialId: 'rightcode',
     defaultChannelId: 'rightcode-standard',
-    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau', 'rightcode-minimax-miau', 'rightcode-uncensored-miau'],
+    channelIds: ['rightcode-standard', 'rightcode-grok', 'rightcode-deepseek-miau', 'rightcode-claude', 'rightcode-qwen', 'rightcode-grok-miau', 'rightcode-gemini-miau', 'rightcode-glm-miau', 'rightcode-minimax-miau', 'rightcode-uncensored-miau', 'rightcode-baidu-vod-miau'],
   }),
 ])
 
@@ -696,6 +712,8 @@ const BUILTIN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
   ...GLM_MIAU_CHANNELS,
   ...MINIMAX_MIAU_CHANNELS,
   ...UNCENSORED_MIAU_CHANNELS,
+  baiduVodMiauChannel('apiyi'),
+  baiduVodMiauChannel('rightcode'),
 ])
 
 /** Maps a model slug to its provider family for channel routing. */

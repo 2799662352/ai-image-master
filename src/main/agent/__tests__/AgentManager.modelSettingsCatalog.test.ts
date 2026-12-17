@@ -163,9 +163,9 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'gpt-6.3-astra' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
-          // 不是组装顺序：qwen 因此落在 gpt 与 grok 之间，claude 也按 canonical
-          // 排（sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。
+          // 不是组装顺序：Astra 在消融模型之后、千问之前。
           expect.objectContaining({ id: 'qwen3.7-plus-dashscope' }),
           expect.objectContaining({ id: 'qwen3.7-max-dashscope' }),
           expect.objectContaining({ id: 'qwen4-max' }),
@@ -182,6 +182,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // Gemini 4 三档（两个网关都挂了同一条 gemini-miau 渠道），夹在
           // DeepSeek 与 Grok 之间。
+          expect.objectContaining({ id: 'claude-sonnet-5-5' }),
+          expect.objectContaining({ id: 'claude-opus-5-5' }),
+          expect.objectContaining({ id: 'claude-fable-5-2' }),
+          expect.objectContaining({ id: 'gemini-4-hydrogen' }),
           expect.objectContaining({ id: 'gemini-4-neon' }),
           expect.objectContaining({ id: 'gemini-4-carbon' }),
           expect.objectContaining({ id: 'gemini-4-argon' }),
@@ -260,6 +264,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'gpt-6.3-astra' }),
           expect.objectContaining({ id: 'qwen3.7-plus-dashscope' }),
           expect.objectContaining({ id: 'qwen3.7-max-dashscope' }),
           expect.objectContaining({ id: 'qwen4-max' }),
@@ -272,6 +277,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'deepseek-flash' }),
           expect.objectContaining({ id: 'glm-5.4' }),
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
+          expect.objectContaining({ id: 'claude-sonnet-5-5' }),
+          expect.objectContaining({ id: 'claude-opus-5-5' }),
+          expect.objectContaining({ id: 'claude-fable-5-2' }),
+          expect.objectContaining({ id: 'gemini-4-hydrogen' }),
           expect.objectContaining({ id: 'gemini-4-neon' }),
           expect.objectContaining({ id: 'gemini-4-carbon' }),
           expect.objectContaining({ id: 'gemini-4-argon' }),
@@ -428,6 +437,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
             id: 'ling-3.2-flash-abliterated',
             route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
           }),
+          expect.objectContaining({
+            id: 'gpt-6.3-astra',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
           // qwen 走本网关下的 Miau 渠道（端点与 Key 都是 Miau 自己的）。
           expect.objectContaining({
             id: 'qwen3.7-plus-dashscope',
@@ -482,6 +495,22 @@ describe('AgentManager model settings catalog and snapshot', () => {
             route: expect.objectContaining({ channelId: 'rightcode-minimax-miau' }),
           }),
           // Gemini 4 三档落本网关下的 Miau 渠道（可吃平台余额）。
+          expect.objectContaining({
+            id: 'claude-sonnet-5-5',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'claude-opus-5-5',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'claude-fable-5-2',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'gemini-4-hydrogen',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
           expect.objectContaining({
             id: 'gemini-4-neon',
             route: expect.objectContaining({ channelId: 'rightcode-gemini-miau' }),
@@ -562,6 +591,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'gpt-6.3-astra',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
       'qwen4-max',
@@ -574,6 +604,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
       'deepseek-flash',
       'glm-5.4',
       'MiniMax/MiniMax-M4',
+      'claude-sonnet-5-5',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+      'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
       'gemini-4-argon',
@@ -619,9 +653,9 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'gpt-6.3-astra' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
-          // 不是组装顺序：qwen 因此落在 gpt 与 grok 之间，claude 也按 canonical
-          // 排（sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。
+          // 不是组装顺序：Astra 在消融模型之后、千问之前。
           expect.objectContaining({ id: 'qwen3.7-plus-dashscope' }),
           expect.objectContaining({ id: 'qwen3.7-max-dashscope' }),
           expect.objectContaining({ id: 'qwen4-max' }),
@@ -637,6 +671,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.4' }),
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // Gemini 4 三档走 Miau，两个网关目录里都有。
+          expect.objectContaining({ id: 'claude-sonnet-5-5' }),
+          expect.objectContaining({ id: 'claude-opus-5-5' }),
+          expect.objectContaining({ id: 'claude-fable-5-2' }),
+          expect.objectContaining({ id: 'gemini-4-hydrogen' }),
           expect.objectContaining({ id: 'gemini-4-neon' }),
           expect.objectContaining({ id: 'gemini-4-carbon' }),
           expect.objectContaining({ id: 'gemini-4-argon' }),

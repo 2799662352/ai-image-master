@@ -103,7 +103,7 @@ describe('面板结构', () => {
     expect(container.contains(panel)).toBe(false)
   })
 
-  it('左栏是 tablist:六个渠道按序排列,每栏带模型数量', () => {
+  it('左栏是 tablist:七个渠道按序排列,每栏带模型数量', () => {
     setup()
     const panel = openPanel()
     const list = within(panel).getByRole('tablist', { name: '视频渠道' })
@@ -112,10 +112,28 @@ describe('面板结构', () => {
       ['volcengine', '火山方舟', '5'],
       ['roneyun-cn', 'Roneyun-cn', '4'],
       ['apihk', 'apihk', '5'],
+      ['baidu', '百度智能云', '15'],
       ['wan', '阿里万相', '4'],
       ['kling', '可灵', '3'],
       ['audio', '音频', '1'],
     ])
+  })
+
+  it('百度二级栏按家族分隔，键盘跨小标题导航，选择返回网关原名', () => {
+    const { onSelect } = setup({ value: 'bd-seedance-2.0-mini' })
+    expect(trigger().textContent).toContain('Seedance 2.0 Mini · 百度智能云')
+    const panel = openPanel()
+    expect(within(panel).getAllByRole('heading').map(h => h.textContent)).toEqual([
+      'Seedance', '万相', '可灵', '海螺 MiniMax', 'Magi',
+    ])
+    expect(rows(panel)).toHaveLength(15)
+    expect(row(panel, 'bd-magi-2').textContent).toContain('仅文生视频')
+    expect(row(panel, 'bd-kling-3.0-turbo').textContent).not.toContain('首帧')
+    expect(row(panel, 'bd-minimax-h3').textContent).toContain('参考 5 图')
+    fireEvent.keyDown(row(panel, 'bd-seedance-2.0-mini'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(row(panel, 'bd-wan3.0-video'))
+    fireEvent.click(row(panel, 'bd-minimax-h3-max'))
+    expect(onSelect).toHaveBeenCalledWith('bd-minimax-h3-max')
   })
 
   it('打开时停在当前模型所在的渠道,右栏只列这个渠道的模型,当前那行标 aria-current', () => {

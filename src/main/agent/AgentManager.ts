@@ -80,7 +80,9 @@ import {
   type PlanReasoningEffort,
 } from '../../shared/collaborationMode'
 import {
+  ASTRA_DEFAULT_EFFORT,
   CANONICAL_MODEL_SETTINGS_ROWS,
+  isMiauAstra,
   mergeModelSettingsCapabilities,
   modelContextPinsEqual,
   resolveModelContextPin,
@@ -2393,7 +2395,8 @@ export class AgentManager {
 
   private modelRoute(providerId: string, modelId: string) {
     const persisted = this.providerStore.loadSync()
-    const gatewayId = credentialIdForProvider(providerId, persisted.customProviders)
+    // Miau 的凭据槽是 qwen，不能把它当作当前网关，否则 Plan 读不到模型档位。
+    const { gatewayId } = resolveProviderChannel(providerId, persisted.customProviders)
     return resolveGatewayModelRoute(gatewayId, modelId, persisted.customProviders)
   }
 
@@ -2542,7 +2545,9 @@ export class AgentManager {
         ...dynamicReasoning,
       })
       const supportedPlanEfforts = modelSettings.supportedReasoningEfforts
-      const preferredDefault = resolvePlanReasoningEffort('auto', planPresetEffort)
+      const preferredDefault = isMiauAstra(model, route.channelId)
+        ? ASTRA_DEFAULT_EFFORT
+        : resolvePlanReasoningEffort('auto', planPresetEffort)
       const planDefaultEffort: ConcretePlanReasoningEffort | null =
         supportedPlanEfforts.includes(preferredDefault)
           ? preferredDefault

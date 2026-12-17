@@ -17,7 +17,7 @@ import {
 } from './anthropicUsageRepair'
 import type { CodexProviderConfig } from './codexLaunch'
 import { notePlatformSpend } from '../services/auth/platformSpend'
-import { supportsRemoteImageUrl } from '../../shared/modelSettings'
+import { ASTRA_MODEL_ID, isMiauAstra, supportsRemoteImageUrl } from '../../shared/modelSettings'
 import { inferModelFamily } from './gatewayModelRouting'
 import { rewriteOmniMediaInput } from './omniMediaInput'
 import { evictStaleToolImages, type StaleToolImageOptions } from './staleToolImages'
@@ -75,6 +75,7 @@ export const PROXY_HEADERS_TIMEOUT_MS = 125_000
  */
 export interface CompatibilityProxyOptions {
   platformHeaders?: (target: URL) => Record<string, string> | null
+  isFastAstraTurn?: (threadId: string, turnId?: string) => boolean
   xaiServerTools?: () => XaiServerToolsSettings | null
   offloadInlineImages?: (body: JsonObject, signal: AbortSignal) => Promise<unknown> | unknown
 }
@@ -179,6 +180,9 @@ export function resolveCompatibilityBridge(
   if (!provider) return 'none'
   const policy = provider.compatibilityPolicy ?? 'none'
   switch (policy) {
+    case 'miau-responses-bridge':
+      // Miau also accepts Claude through Responses; retain platform billing.
+      return 'responses-namespace'
     case 'anthropic-messages-bridge':
       return 'anthropic-messages'
     case 'responses-namespace-bridge':
@@ -599,7 +603,7 @@ interface CompatibilityBridgeTransport {
   /** Optional per-request options for outbound stale tool image eviction. */
   staleToolImageOptions?: (body: JsonObject) => StaleToolImageOptions | undefined
   /** Optional in-place tweak applied to a `/responses` body after flattening. */
-  transformBody?: (body: JsonObject, signal: AbortSignal) => void | Promise<void>
+  transformBody?: (body: JsonObject, signal: AbortSignal, headers: IncomingHttpHeaders) => void | Promise<void>
 }
 
 /**
@@ -673,7 +677,7 @@ async function startCompatibilityBridgeServer(
         } catch (error) {
           console.warn('[bridge] 淘汰旧工具图失败,原样转发:', error)
         }
-        await transport.transformBody?.(flattened.body, abortController.signal)
+        await transport.transformBody?.(flattened.body, abortController.signal, request.headers)
         body = JSON.stringify(flattened.body)
         bindings = flattened.bindings
       }
@@ -785,6 +789,29 @@ function parseUpstreamBase(upstreamBaseUrl: string, label: string): URL {
   return upstreamBase
 }
 
+// Only Codex's own thread identity can opt a turn into priority pricing.
+// Never infer it from the active UI conversation, a cache key or the prompt.
+function applyAstraTier(
+  body: JsonObject,
+  headers: IncomingHttpHeaders,
+  isFast: NonNullable<CompatibilityProxyOptions['isFastAstraTurn']>,
+): void {
+  if (body.model !== ASTRA_MODEL_ID) return
+  delete body.service_tier
+  const raw = isJsonObject(body.client_metadata)
+    ? body.client_metadata['x-codex-turn-metadata']
+    : undefined
+  let metadata: unknown
+  if (typeof raw === 'string') {
+    try { metadata = JSON.parse(raw) } catch { return }
+  }
+  const threadId = isJsonObject(metadata) ? metadata.thread_id : headers.thread_id
+  const turnId = isJsonObject(metadata) ? metadata.turn_id : undefined
+  if (typeof threadId === 'string' && isFast(threadId, typeof turnId === 'string' ? turnId : undefined)) {
+    body.service_tier = 'priority'
+  }
+}
+
 function isInlineImageOffloadDisabledByEnv(): boolean {
   return (
     process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD === '1'
@@ -823,7 +850,8 @@ export async function startResponsesCompatibilityProxy(
       const model = typeof body.model === 'string' ? body.model : ''
       return supportsRemoteImageUrl(model) ? { maxBytes: Number.POSITIVE_INFINITY } : undefined
     },
-    transformBody: async (body, signal) => {
+    transformBody: async (body, signal, headers) => {
+      if (options.isFastAstraTurn) applyAstraTier(body, headers, options.isFastAstraTurn)
       rewriteOmniMediaInput(body)
       if (offloadInlineImages) {
         try {
@@ -991,7 +1019,10 @@ export async function startProviderCompatibilityProxies(
         })
         // 只有 Responses 这条给平台组头:Anthropic 桥的上游是 Claude,
         // 不在 Miau 网关上,平台凭据发过去既没用也不该发。
-        : await startResponsesCompatibilityProxy(provider.baseUrl, options)
+        : await startResponsesCompatibilityProxy(provider.baseUrl, {
+            ...options,
+            isFastAstraTurn: isMiauAstra(ASTRA_MODEL_ID, provider.id) ? options.isFastAstraTurn : undefined,
+          })
       proxies.push(proxy)
       rewritten.push({ ...provider, baseUrl: proxy.baseUrl })
     }

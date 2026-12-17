@@ -284,6 +284,7 @@ ratio × resolution × quality(例外见各条). Omit `model` for ordinary reque
 - **`gemini-nano-banana-3` (Nano Banana 3)** — nano 3 / nb3 / 新版 nano; 1K–8K,`transparentBackground`、`maskImage`、`modelParams`(放大/分层/SVG/思考)。
 - **`doubao-seedream-5-0-pro-260628` (Seedream 5.0 Pro)** — seedream / 即梦 / 豆包 / sd5,或 **多图融合**(≤10 张),或 **图层分离**(缺省用它). 单图(`count` 无效)、1K/2K、无 quality。**`doubao-seedream-5-5-261028`** 仅用户点名 5.5(未点名 apihk)时用,同样支持图层分离。
 - **`dola-seedream-5-5-261028` (apihk Seedream 5.5)** — 用户点名 apihk / dola;审核相对宽松(拒审换线须**先问**);单图、1K/2K、≤10 参考图、**无图层分离**。
+- **`bd-seedream-5.5` (百度智能云 Seedream 5.5)** — 用户点名百度 / 百度智能云才用。单图、1K/1.5K/2K、≤10 张公网参考图,**无图层分离**,不发 `asset://`。
 - **`custom-imagemodel-gt` (腾讯 image2)** — pick when the user says 腾讯 / tencent /
   image2 腾讯. 快(~30s),网关已关水印。
 - **`custom-model-og-v2` (腾讯 image2 fast)** — pick when the user says 便宜 / 快 /

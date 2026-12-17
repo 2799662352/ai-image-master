@@ -34,6 +34,41 @@ export interface SeedanceCancelResult {
 /** 落盘 bookkeeping 阶段 —— 与任务成功与否解耦。 */
 export type SeedancePersistence = 'idle' | 'running' | 'done' | 'failed'
 
+/** 百度别名就是网关 ID。键序也是工作台二级菜单顺序，标签不参与路由。 */
+export const BAIDU_VIDEO_MODELS = {
+  'bd-seedance-2.5': { family: 'Seedance', label: 'Seedance 2.5' },
+  'bd-seedance-2.5-flash': { family: 'Seedance', label: 'Seedance 2.5 Flash' },
+  'bd-seedance-2.0': { family: 'Seedance', label: 'Seedance 2.0' },
+  'bd-seedance-2.0-fast': { family: 'Seedance', label: 'Seedance 2.0 Fast' },
+  'bd-seedance-2.0-mini': { family: 'Seedance', label: 'Seedance 2.0 Mini' },
+  'bd-wan3.0-video': { family: '万相', label: '万相 3.0' },
+  'bd-wan3.0-video-prime': { family: '万相', label: '万相 3.0 Prime' },
+  'bd-happywan': { family: '万相', label: 'HappyWan' },
+  'bd-happywan-prime': { family: '万相', label: 'HappyWan Prime' },
+  'bd-kling-4.0': { family: '可灵', label: '可灵 4.0' },
+  'bd-kling-4.0-flash': { family: '可灵', label: '可灵 4.0 Flash' },
+  'bd-kling-3.0-turbo': { family: '可灵', label: '可灵 3.0 Turbo' },
+  'bd-minimax-h3': { family: '海螺 MiniMax', label: 'MiniMax H3' },
+  'bd-minimax-h3-max': { family: '海螺 MiniMax', label: 'MiniMax H3 Max' },
+  'bd-magi-2': { family: 'Magi', label: 'Magi-2' },
+} as const
+
+export type BaiduVideoModel = keyof typeof BAIDU_VIDEO_MODELS
+export const BAIDU_VIDEO_ALIASES = Object.keys(BAIDU_VIDEO_MODELS) as BaiduVideoModel[]
+
+export function isBaiduVideoModel(model: unknown): model is BaiduVideoModel {
+  return typeof model === 'string' && Object.prototype.hasOwnProperty.call(BAIDU_VIDEO_MODELS, model)
+}
+
+export function isBaiduSeedanceModel(model: unknown): model is Extract<BaiduVideoModel, `bd-seedance-${string}`> {
+  return isBaiduVideoModel(model) && model.startsWith('bd-seedance-')
+}
+
+export type BaiduContentVideoModel = Extract<BaiduVideoModel, `bd-${'kling' | 'minimax' | 'magi'}-${string}`>
+export function isBaiduContentVideoModel(model: unknown): model is BaiduContentVideoModel {
+  return isBaiduVideoModel(model) && /^bd-(kling|minimax|magi)-/.test(model)
+}
+
 /** 对外暴露的友好模型名（mini = 最便宜档,仅 480p/720p）。 */
 /**
  * 工作台能选的全部视频模型。
@@ -49,6 +84,7 @@ export type SeedancePersistence = 'idle' | 'running' | 'done' | 'failed'
  * 平行的 MCP 工具。它**不进工作台**(`modes` 为空)。
  */
 export type VideoModelAlias =
+  | BaiduVideoModel
   | '2.0'
   | '2.0-fast'
   | '2.0-mini'
@@ -85,7 +121,7 @@ export type VideoModelAlias =
  * 与能力表早已分叉(2.0 有 4k、万相有 2k / 4k),靠到处 `as` 才编译得过。
  * 可灵 4.0 把 `2k` 也带进来,趁机把联合补全成各模型档位的并集。
  */
-export type VideoResolution = '480p' | '720p' | '1080p' | '2k' | '4k'
+export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k'
 
 /**
  * @deprecated 用 `VideoModelAlias`。保留这个名字只是为了让既有的十几处引用不必
@@ -108,7 +144,7 @@ export type VideoModelProvider = 'vvdance' | 'miau'
  *
  * `other` 只给不进工作台的模型(深度捕捉)占位,选择器里不会出现。
  */
-export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'apihk' | 'wan' | 'kling' | 'audio' | 'other'
+export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'apihk' | 'baidu' | 'wan' | 'kling' | 'audio' | 'other'
 
 export interface VideoModelChannelInfo {
   id: VideoModelChannel
@@ -123,6 +159,7 @@ export const VIDEO_MODEL_CHANNELS: readonly VideoModelChannelInfo[] = [
   { id: 'volcengine', label: '火山方舟', caption: 'Seedance 官方线路，参考素材可走人像库' },
   { id: 'roneyun-cn', label: 'Roneyun-cn', caption: 'Seedance 的另一条线路，参考素材只发公网链接（不走人像库）' },
   { id: 'apihk', label: 'apihk', caption: 'Seedance 的 apihk 线路，审核相对宽松，参考素材只发公网链接（不走人像库）' },
+  { id: 'baidu', label: '百度智能云', caption: '百度点播模型服务，参考素材只发公网链接（不走人像库）' },
   { id: 'wan', label: '阿里万相', caption: '万相 3.0，按秒计费' },
   { id: 'kling', label: '可灵', caption: '可灵 4.0 / 4.5，按秒计费' },
   { id: 'audio', label: '音频', caption: 'Seed Audio 1.5。视频参考 / 翻配出带声成片，其余模式出音频' },
@@ -372,8 +409,8 @@ const KLING_OMNI_MODES: readonly VideoWorkbenchMode[] = [...KLING_MODES, 'multim
  * (版本 2026-08-08) 第 2.2.1（4k 归属）、2.3（时长区间）、2.4（擦字幕归属）、
  * 4.9（2.5 的素材上限与 taskMode）节。
  */
-export const SEEDANCE_MODEL_CAPABILITIES: Record<
-  SeedanceModelAlias,
+const BASE_VIDEO_CAPABILITIES: Record<
+  Exclude<SeedanceModelAlias, BaiduVideoModel>,
   SeedanceModelCapabilities
 > = {
   '2.0': {
@@ -1138,6 +1175,51 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
   },
 }
 
+// 同款模型沿用原生协议的素材上限和模式，但百度两种钱包都经网关，均只发公网 URL。
+function baiduProxy(base: keyof typeof BASE_VIDEO_CAPABILITIES): SeedanceModelCapabilities {
+  const { platformResolutions, ...caps } = BASE_VIDEO_CAPABILITIES[base]
+  return {
+    ...caps, channel: 'baidu', assetRefs: 'public-url', publicUrlMediaOnly: true,
+    resolutions: platformResolutions ?? caps.resolutions,
+    subtitleErase: false,
+    ...(caps.draft ? { draftBillings: ['platform', 'own-key'] as const } : {}),
+  }
+}
+
+// 百度可灵/海螺/Magi 走 content 数组，不是腾讯可灵的 metadata 协议。
+function baiduContent(
+  min: number, max: number, resolutions: readonly VideoResolution[], maxImages = 0,
+  references = false, ratios: readonly string[] = SEEDANCE_RATIOS,
+): SeedanceModelCapabilities {
+  return {
+    provider: 'vvdance', channel: 'baidu', assetRefs: 'public-url', publicUrlMediaOnly: true,
+    defaultRatio: '16:9', ratios, resolutions, duration: { min, max }, smartDuration: false,
+    modes: references ? [...KLING_MODES, 'reference_images'] : maxImages ? KLING_MODES : ['text2video'],
+    maxImages, maxVideos: 0, maxAudios: 0, maxMaterialsTotal: maxImages,
+    draft: false, seedMax: 0, taskModes: [], subtitleErase: false, audioOnlyReference: false,
+    sourceVideoTransform: false, documentSlot: false, webSearch: false, multiShot: false,
+  }
+}
+
+export const SEEDANCE_MODEL_CAPABILITIES: Record<SeedanceModelAlias, SeedanceModelCapabilities> = {
+  ...BASE_VIDEO_CAPABILITIES,
+  'bd-seedance-2.5': baiduProxy('2.5'),
+  'bd-seedance-2.5-flash': baiduProxy('2.5-flash'),
+  'bd-seedance-2.0': baiduProxy('2.0'),
+  'bd-seedance-2.0-fast': baiduProxy('2.0-fast'),
+  'bd-seedance-2.0-mini': baiduProxy('2.0-mini'),
+  'bd-wan3.0-video': baiduProxy('wan3'),
+  'bd-wan3.0-video-prime': baiduProxy('wan3-prime'),
+  'bd-happywan': baiduProxy('happywan'),
+  'bd-happywan-prime': baiduProxy('happywan-prime'),
+  'bd-kling-4.0': baiduContent(3, 30, ['720p', '1080p', '4k'], 2),
+  'bd-kling-4.0-flash': baiduContent(3, 30, ['720p'], 2),
+  'bd-kling-3.0-turbo': baiduContent(3, 15, ['720p', '1080p'], 0, false, ['16:9', '9:16', '1:1']),
+  'bd-minimax-h3': baiduContent(4, 15, ['768p', '2k'], 5, true),
+  'bd-minimax-h3-max': baiduContent(5, 15, ['480p', '768p'], 2, true),
+  'bd-magi-2': baiduContent(4, 30, ['1080p']),
+}
+
 export function capabilitiesFor(alias: SeedanceModelAlias): SeedanceModelCapabilities {
   return SEEDANCE_MODEL_CAPABILITIES[alias]
 }
@@ -1379,7 +1461,7 @@ export function validateSeedanceRequest(
     }
     if (
       taskMode === 'extend' &&
-      (alias === 'happywan' || alias === 'happywan-prime') &&
+      (alias === 'happywan' || alias === 'happywan-prime' || alias === 'bd-happywan' || alias === 'bd-happywan-prime') &&
       (images > 0 || audios > 0)
     ) {
       errors.push(`模型 ${alias} 的 taskMode="extend" 仅支持参考视频，不支持图片或音频`)

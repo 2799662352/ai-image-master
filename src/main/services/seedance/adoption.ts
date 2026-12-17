@@ -14,6 +14,7 @@
 
 import { coerceVideoBillingSource } from './billing'
 import { SeedanceApiError } from './client'
+import { defaultVideoResolution } from './modelIds'
 import type { AdoptParams } from './taskManager'
 import type { SeedanceModelAlias, VideoBillingSource } from './types'
 import { SEEDANCE_MODEL_CAPABILITIES } from './types'
@@ -78,7 +79,7 @@ function normalizeAdoptParams(item: VideoWorkbenchReconcileItem): AdoptParams {
     ...(typeof raw.clientId === 'string' && raw.clientId ? { clientId: raw.clientId } : {}),
     prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
     model,
-    resolution: typeof raw.resolution === 'string' ? raw.resolution : '720p',
+    resolution: typeof raw.resolution === 'string' ? raw.resolution : defaultVideoResolution(model),
     ratio: typeof raw.ratio === 'string' ? raw.ratio : '16:9',
     duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : 5,
     ...(Number.isFinite(Number(raw.createdAt)) && raw.createdAt !== undefined

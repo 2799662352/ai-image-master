@@ -1332,7 +1332,8 @@ const historyIdByCard = new Map<string, number | string>()
 /** 历史条目 model 字段:带上分辨率/时长,历史页徽章一眼可见规格。 */
 function workbenchHistoryModel(card: VideoWorkbenchCard): string {
   const dur = card.duration === -1 ? '智能时长' : `${card.duration}s`
-  return `seedance-${card.model} · ${card.resolution} · ${dur}`
+  const model = capabilitiesFor(card.model)?.channel === 'baidu' ? card.model : `seedance-${card.model}`
+  return `${model} · ${card.resolution} · ${dur}`
 }
 
 /**
@@ -2092,10 +2093,14 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
         if (patch.model !== undefined && patch.model !== card.model) {
           const fit = conformToModel(updated)
           const legal = resolutionsFor(nextModel, undefined)
+          const caps = capabilitiesFor(nextModel)
           updated = {
             ...updated,
             ...(patch.mode === undefined ? { mode: fit.mode } : {}),
             ...(patch.duration === undefined ? { duration: fit.duration } : {}),
+            ...(patch.ratio === undefined && !caps.ratios.includes(updated.ratio)
+              ? { ratio: caps.defaultRatio as VideoWorkbenchCard['ratio'] }
+              : {}),
             // 换模型没另写分辨率、而旧档对新模型非法（可灵 4.5 没有 720p）时落到缺省档。
             // 同一个 patch 里显式给了分辨率的，仍原样留下，由 canStart 说明。
             ...(patch.resolution === undefined && !legal.includes(updated.resolution)

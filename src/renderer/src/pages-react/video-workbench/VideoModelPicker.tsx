@@ -33,6 +33,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  BAIDU_VIDEO_MODELS,
+  isBaiduVideoModel,
   isGrayTestVideoModel,
   type SeedanceModelAlias,
   type VideoBillingSource,
@@ -201,7 +203,7 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
     const below = a.bottom + GAP
     const above = a.top - GAP - p.height
     const fitsBelow = below + p.height <= window.innerHeight - EDGE
-    const top = fitsBelow || above < EDGE ? below : above
+    const top = fitsBelow ? below : Math.max(EDGE, above)
     const left = Math.max(EDGE, Math.min(a.left, window.innerWidth - p.width - EDGE))
     setPos((cur) => (cur && cur.left === left && cur.top === top ? cur : { left, top }))
   }, [anchor])
@@ -396,12 +398,12 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
           <span className="vw-mp-head__title">{active.label}</span>
           <span className="vw-mp-head__caption">{active.caption}</span>
         </div>
-        <div className="vw-mp-rows">
-          {active.models.map((model) => {
+        <div className="vw-mp-rows" key={active.id}>
+          {active.models.flatMap((model, index) => {
             const selected = model === value
             const hint = modelHint(model, billing)
             const gray = isGrayTestVideoModel(model)
-            return (
+            const option = (
               <button
                 key={model}
                 type="button"
@@ -424,6 +426,11 @@ function ModelPanel({ anchor, value, models, billing, onClose, onSelect }: Model
                 {hint ? <span className="vw-mp-opt__desc">{hint}</span> : null}
               </button>
             )
+            if (!isBaiduVideoModel(model)) return option
+            const family = BAIDU_VIDEO_MODELS[model].family
+            const previous = active.models[index - 1]
+            if (isBaiduVideoModel(previous) && BAIDU_VIDEO_MODELS[previous].family === family) return option
+            return [<h3 className="vw-mp-family" key={`family-${model}`}>{family}</h3>, option]
           })}
         </div>
       </div>

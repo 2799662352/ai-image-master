@@ -8,6 +8,7 @@ import type {
 } from '../../types/agent'
 import { credentialIdForProvider, type ProviderPreset } from './codexProviders'
 import {
+  BAIDU_VOD_CHAT_MODELS,
   CANONICAL_MODEL_SETTINGS_ROWS,
   isPickerHiddenModel,
   mergeModelSettingsCapabilities,
@@ -226,6 +227,10 @@ export function buildGatewayModelCatalog(
       input.customProviders ?? [],
     )
     if (!route) continue
+    if (
+      conservativeContext && route.channelId.startsWith('custom:')
+      && BAIDU_VOD_CHAT_MODELS.some((id) => id === row.id)
+    ) continue
     const subGroup = row.subGroup ?? staticDisplayMetadata(row.id).subGroup
     byId.set(row.id, {
       id: row.id,

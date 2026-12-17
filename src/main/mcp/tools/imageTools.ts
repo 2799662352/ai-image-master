@@ -427,11 +427,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
     .enum(IMAGE_CHANNEL_IDS)
     .optional()
     .describe(
-      'Rendering channel OVERRIDE. By default the render channel follows the user\'s ' +
-      "composer picker (default 腾讯 2.6-s) — OMIT this to honor the user's pick. Set it " +
-      'ONLY when you have a concrete reason to ' +
-      'override: pass "wan2.7-image-pro" for a CONSISTENT 组图 series (count>1), or the specific ' +
-      'channel the user explicitly asked for this turn (' +
+      "OMIT to honor the user's picker (default 腾讯 2.6-s). Override ONLY for a specific request " +
+      'or wan2.7-image-pro for CONSISTENT 组图 (count>1). Channels: ' +
       'gpt-image-2.5-flare = OpenAI 官转·速度优先 / 文生图首选, ' +
       'gpt-image-2.5-sunburst = OpenAI 官转·画质优先 / 改图首选, ' +
       'gpt-image-2.6-flare / -sunburst = those two on GPT Image 2.6 (平台额度), ' +
@@ -451,6 +448,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       '即梦/seedream/豆包, multi-ref fusion (Pro ≤10 refs), 1K/2K, single image, ' +
       // apihk 线路的 5.5。「审核较宽松」是选它的理由,但换线路是用户的决定:先问、别自己换。
       'dola-seedream-5-5-261028 = Seedream 5.5 via apihk (≤10 refs, 1K/2K, no layer split); ask before switching, ' +
+      'bd-seedream-5.5 = 百度智能云 Seedream 5.5 (≤10 URL refs, 1K/1.5K/2K, single, no layer split), ' +
       'qwen-image-3.0-pro = 千问 Image 3.0 Pro (≤3 refs, >3 rejected; upstream may rewrite size; no negative prompt), ' +
       'youchuan-v8.2 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 快速/极速 (≤20 http refs, knobs in modelParams), ' +
       'nai-diffusion-5-full / nai-diffusion-5-curated / nai-diffusion-4-5-full / nai-diffusion-4-5-curated = ' +
@@ -482,7 +480,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'per image). Other channels ignore `count`; for ' +
       'unrelated images use generate_images. ' +
       'This tool ALSO does 图层分离 / layer splitting (turn one image into a base + transparent PNG ' +
-      'layers) — set `layerDecomposition: true` with a Seedream model (5.0 Pro default, or 5.5); see that ' +
+      'layers) — set `layerDecomposition: true` with a doubao-seedream model (5.0 Pro default, or 5.5); see that ' +
       'parameter for the rules. ' +
       'For gemini-nano-banana-3 (1K–8K, 14 ratios, transparent PNG without "checkerboard" prose, UPSCALE, ' +
       'pixel-registered multi-layer RGBA, SVG_LAYERING, binary mask), consult skill `nano-banana-3-pe`. ' +
@@ -506,9 +504,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .enum(['auto', '1K', '1.5K', '2K', '4K', '8K'])
         .optional()
         .describe(
-          'Resolution tier. Ordinary gen: 2K default; 1K for fast/cheap; 4K print; 8K only on gemini-nano-banana-3 (~$0.20). ' +
-          'For `layerDecomposition`, only `auto` / `1K` / `1.5K` / `2K` apply (`auto` default). ' +
-          '`auto` / `1.5K` are split-only.',
+          '2K default; 1K draft; 1.5K on bd-seedream-5.5; 4K print; 8K only on gemini-nano-banana-3 (~$0.20). ' +
+          'Layer split: auto (default, split-only) / 1K / 1.5K / 2K.',
         ),
       quality: z
         .enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
@@ -588,7 +585,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
           'Split ONE input image into a layer stack instead of generating a new image — use it for ' +
           '图层分离 / 拆图层 / 分层 / "把前景抠出来" / "把背景单独给我" / "拆成 PSD 那样的图层". ' +
           'Returns a base image plus up to 16 transparent PNG layers (with order, bbox, name). REQUIREMENTS (all enforced — a violation is rejected up front, ' +
-          'never silently degraded): model must be a Seedream channel (5.0 Pro default; 5.5 if the ' +
+          'never silently degraded): model must be doubao-seedream (5.0 Pro default; 5.5 if the ' +
           'user asks) and you MUST pass exactly the image to split as the first ' +
           '`referenceImages` entry. `prompt` is what to split out ("只拆出前景人物"); an empty prompt ' +
           'means "split everything automatically" (right for a bare 图层分离 request). `ratio` and ' +
@@ -716,9 +713,9 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       model: modelSchema,
       ratio: ratioSchema,
       resolution: z
-        .enum(['1K', '2K', '4K', '8K'])
+        .enum(['1K', '1.5K', '2K', '4K', '8K'])
         .optional()
-        .describe('Resolution tier shared by all images. Prefer 2K by default; 1K fast/draft; 4K print; 8K only on gemini-nano-banana-3.'),
+        .describe('Shared tier: 2K default; 1K draft; 1.5K on bd-seedream-5.5; 4K print; 8K only on gemini-nano-banana-3.'),
       quality: z
         .enum(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
         .optional()
@@ -752,7 +749,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       // 手抄一份就意味着每加一个渠道都要记得同步两处,而漏掉的那处不会报错。
       model?: z.infer<typeof modelSchema>
       ratio?: string
-      resolution?: '1K' | '2K' | '4K' | '8K'
+      resolution?: '1K' | '1.5K' | '2K' | '4K' | '8K'
       quality?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
       transparentBackground?: boolean
       referenceImages?: string[]

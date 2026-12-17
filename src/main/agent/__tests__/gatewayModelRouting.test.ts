@@ -241,6 +241,7 @@ describe('gatewayModelRouting', () => {
       'apiyi-glm-miau',
       'apiyi-minimax-miau',
       'apiyi-uncensored-miau',
+      'apiyi-baidu-vod-miau',
     ])
   })
 

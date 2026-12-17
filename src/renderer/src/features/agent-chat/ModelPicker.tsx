@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  ASTRA_MODEL_ID,
   CANONICAL_MODEL_SETTINGS_ROWS,
   isModelReasoningEffort,
   mergeModelSettingsCapabilities,
@@ -35,9 +36,8 @@ import { useAgentChatStore } from './store'
 import { useFloatingPopoverPlacement } from './usePopoverPlacement'
 import { getAgentApi } from '../../utils/agentBridge'
 
-// UNCENSORED 排在最顶部（千问上方），仅在「Codex 设置」打开 Uncensored 开关时显示；
-// 组内按实测开放程度从高到低排列（见 CANONICAL_MODEL_SETTINGS_ROWS）。
-// 其余分组次序：QWEN > DEEPSEEK > GLM > MINIMAX > GEMINI > XAI > OPENAI > ANTHROPIC > OTHER。
+// UNCENSORED 在最上方；GPT-6.3 Astra 单独插在它和千问之间。
+// 其余：QWEN > DEEPSEEK > GLM > MINIMAX > ANTHROPIC > GEMINI > XAI > OPENAI > OTHER。
 // Every `AgentModelFamily` member must appear here or it is silently dropped.
 const FAMILY_ORDER: readonly AgentModelFamily[] = [
   'uncensored',
@@ -45,12 +45,13 @@ const FAMILY_ORDER: readonly AgentModelFamily[] = [
   'deepseek',
   'glm',
   'minimax',
+  'anthropic',
   'gemini',
   'xai',
   'openai',
-  'anthropic',
   'other',
 ]
+const ASTRA_PINNED_MODEL_ID = 'gpt-6.3-astra'
 
 const FAMILY_LABEL: Record<AgentModelFamily, string> = {
   uncensored: 'UNCENSORED',
@@ -315,6 +316,8 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
   const setModelContextWindow = useAgentChatStore(
     (state) => state.setModelContextWindow,
   )
+  const astraFast = useAgentChatStore((state) => state.astraFast)
+  const setAstraFast = useAgentChatStore((state) => state.setAstraFast)
   const loadModelSettingsCatalog = useAgentChatStore(
     (state) => state.loadModelSettingsCatalog,
   )
@@ -448,12 +451,41 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
       FAMILY_ORDER.map((family) => [family, []]),
     )
     for (const model of filtered) buckets.get(model.family)?.push(model)
-    return FAMILY_ORDER
-      .map((family) => {
-        const items = buckets.get(family) ?? []
-        return { family, items, sections: partitionBySubGroup(items) }
+    const groups: Array<{
+      key: string
+      family: AgentModelFamily
+      label: string
+      items: PickerModel[]
+      sections: PickerModelSection[]
+    }> = []
+    for (const family of FAMILY_ORDER) {
+      let items = buckets.get(family) ?? []
+      if (family === 'openai') {
+        const pinned = items.filter((model) => model.id === ASTRA_PINNED_MODEL_ID)
+        items = items.filter((model) => model.id !== ASTRA_PINNED_MODEL_ID)
+        if (pinned.length > 0) {
+          const qwenAt = groups.findIndex((group) => group.family === 'qwen')
+          const uncensoredAt = groups.findIndex((group) => group.family === 'uncensored')
+          const at = qwenAt >= 0 ? qwenAt : uncensoredAt >= 0 ? uncensoredAt + 1 : 0
+          groups.splice(at, 0, {
+            key: 'gpt-6.3-astra',
+            family,
+            label: 'GPT-6.3 ASTRA',
+            items: pinned,
+            sections: partitionBySubGroup(pinned),
+          })
+        }
+      }
+      if (items.length === 0) continue
+      groups.push({
+        key: family,
+        family,
+        label: FAMILY_LABEL[family],
+        items,
+        sections: partitionBySubGroup(items),
       })
-      .filter((group) => group.items.length > 0)
+    }
+    return groups
   }, [availableModels, query])
   const flatModels = grouped.flatMap((group) => group.items)
   const flatIndexById = useMemo(
@@ -693,6 +725,21 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
           layout === 'stacked' ? 'w-full' : 'w-[196px] shrink-0'
         } rounded-xl border border-cyan-400/25 bg-zinc-950/95 p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.65)] backdrop-blur`}
       >
+        {selected.id === ASTRA_MODEL_ID ? (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={astraFast}
+            aria-label="Fast"
+            disabled={settingsInteractionsDisabled}
+            onClick={() => setAstraFast(!astraFast)}
+            className={level1ItemClass(false)}
+          >
+            <span className="shrink-0 font-medium">Fast</span>
+            <span className="text-[11px] text-zinc-400">{astraFast ? 'On' : 'Off'}</span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           role="menuitem"
@@ -868,13 +915,13 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
                 </div>
               ) : (
                 grouped.map((group) => (
-                  <div key={group.family} className="mb-1">
+                  <div key={group.key} className="mb-1">
                     <div
                       className={`px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] ${
                         group.family === 'uncensored' ? 'text-rose-300/85' : 'text-zinc-500'
                       }`}
                     >
-                      {FAMILY_LABEL[group.family]}
+                      {group.label}
                     </div>
                     {group.sections.map((section, sectionIndex) => {
                       const hasNextSection = sectionIndex < group.sections.length - 1

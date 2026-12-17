@@ -116,6 +116,8 @@ export interface AgentSendMessagePayload {
    * independent from the model slug and is forwarded as `turn/start.effort`.
    */
   reasoningEffort?: ConcreteModelReasoningEffort
+  /** Request priority processing only for this Miau GPT-6.3 Astra turn. */
+  astraFast?: boolean
   /**
    * Skills explicitly invoked via `$skill-name` tokens in `content`. When the
    * renderer can resolve the path locally (e.g. via `getSkillsSummary`) it

@@ -15,6 +15,7 @@ import type { PortraitAssetItem } from '../../features/portrait-library/portrait
 import {
   capabilitiesFor,
   draftFinalResolutionsFor,
+  isBaiduContentVideoModel,
   resolutionsFor,
   supportsSeedanceDraft,
 } from '../../../../types/seedance'
@@ -80,7 +81,7 @@ import { ResultVideoPlayer, hasPlaybackSource, type PlaybackSource } from './Res
 import { RichPromptInput, type PageMaterialRef, type PromptMediaRef } from './RichPromptInput'
 import { TaskDetailDialog } from './TaskDetailDialog'
 import { VersionSwitcher } from './VersionSwitcher'
-import { isActiveStatus } from '../../features/video-workbench/cardSpec'
+import { defaultResolutionFor, isActiveStatus } from '../../features/video-workbench/cardSpec'
 import { cardHasVideoInput, canStart, useVideoWorkbenchStore } from '../../features/video-workbench/store'
 import {
   dragCarriesChatMedia,
@@ -1316,14 +1317,9 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               const legalResolutions = resolutionsFor(model, billingSource)
               // 非法档不能一律落到 720p：可灵 4.5 没有 720p，卡片默认又是 720p，
               // 换过去会把非法档再写回去，canStart 一直拦着。有 720p 的模型仍用 720p。
-              const fallbackResolution = legalResolutions.includes('720p')
-                ? ('720p' as const)
-                : legalResolutions.includes('1080p')
-                  ? ('1080p' as const)
-                  : (legalResolutions[0] as VideoResolution | undefined)
               const resolution = legalResolutions.includes(card.resolution)
                 ? undefined
-                : fallbackResolution
+                : defaultResolutionFor(model, billingSource)
               const duration =
                 card.duration !== -1 &&
                 (card.duration < caps.duration.min || card.duration > caps.duration.max)
@@ -1677,6 +1673,15 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               )}
               {/* 可灵:网关不回传出片秒数,只能按所选时长 × 刊例价估(带参考视频的计价秒数含输入时长,
                   估不出,如实说明)。失败 / 取消的任务网关会退款,不显示。 */}
+              {isBaiduContentVideoModel(card.model) && card.status === 'succeeded' && card.billedSeconds === undefined && (
+                <span title="百度智能云按所选时长和分辨率估算，不含分组倍率，以账单为准">
+                  {card.duration}s
+                  {(() => {
+                    const cost = estimateCostCny(card.model, runResolution(card), card.duration)
+                    return cost != null ? ` ≈ ${formatCostCny(cost)}` : ''
+                  })()}
+                </span>
+              )}
               {isKlingModel(card.model) && card.status === 'succeeded' && (
                 <span title="可灵按秒计费,按所选时长 × 单价估算,不含分组倍率,以账单为准">
                   {card.duration}s

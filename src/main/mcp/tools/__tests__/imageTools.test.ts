@@ -211,6 +211,18 @@ describe('registerImageTools / generate_image schema', () => {
     expect(batchSchema.safeParse({ prompts: ['a', 'b'], model: 'nope' }).success).toBe(false)
   })
 
+  it('百度智能云只允许 bd-seedream-5.5，单张和批量均可传 1.5K', () => {
+    const { tools, server, router } = capture()
+    registerImageTools(server, router)
+    for (const name of ['generate_image', 'generate_images']) {
+      const schema = tools.find((t) => t.name === name)!.config.inputSchema
+      const input = name === 'generate_image' ? { prompt: 'x' } : { prompts: ['x', 'y'] }
+      expect(schema.safeParse({ ...input, model: 'bd-seedream-5.5', resolution: '1.5K' }).success).toBe(true)
+      expect(schema.safeParse({ ...input, model: 'bd-seedream-5.0-pro' }).success).toBe(false)
+      expect((schema.shape.model as { description?: string }).description).toContain('bd-seedream-5.5 = 百度智能云')
+    }
+  })
+
   describe('悠船 modelParams', () => {
     function schemas() {
       const { tools, server, router } = capture()

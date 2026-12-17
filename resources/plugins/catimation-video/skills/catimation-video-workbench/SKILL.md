@@ -27,7 +27,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 > 2.0 家族(含 `cn-seedance-2.0*` 与 `dreamina-seedance-2-0*`)→ `sd2-pe`;`wan3` / `wan3-prime`(万相 3.0)→ wan3-cinematic-30s;`happywan` / `happywan-prime`(HappyWan)→ `feis-happywan-prompt`;`kling4` / `kling4-omni`
 > (可灵 4.0)与 `kling45`(可灵 4.5 Preview)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
-> **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 `dreamina-seedance-2-5` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
+> **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 `dreamina-seedance-2-5` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。百度智能云是工作台里的「百度智能云」渠道,模型 id 为 `bd-seedance-*`、`bd-wan3.0-video(-prime)`、`bd-happywan(-prime)`、`bd-kling-*`、`bd-minimax-h3(-max)`、`bd-magi-2`;只发公网 https,不发 `asset://`。底座跟去掉 `bd-` 后的同名模型。只有 `bd-seedance-2.5` 有样片,两个钱包都能出,成片必须同一钱包。`bd-magi-2` 仅文生、1080p。可灵 4.0 Flash 仅 720p;海螺 H3 默认 768p。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
 > (素材绑定、多镜拆卡、资产门、摘要、跨卡锚点)与模型无关,三个底座上都成立。

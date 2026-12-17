@@ -684,6 +684,9 @@ function validateAgentTurnPayload(
       `${label} reasoningEffort must be a supported concrete model effort`,
     )
   }
+  if (input.astraFast !== undefined && typeof input.astraFast !== 'boolean') {
+    throw new Error(`${label} astraFast must be a boolean`)
+  }
   if (input.clientMessageId !== undefined && typeof input.clientMessageId !== 'string') {
     throw new Error(`${label} clientMessageId must be a string`)
   }

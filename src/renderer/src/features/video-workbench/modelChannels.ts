@@ -6,6 +6,9 @@
 
 import type { SeedanceModelAlias, VideoBillingSource, VideoModelChannel } from '../../../../types/seedance'
 import {
+  BAIDU_VIDEO_ALIASES,
+  BAIDU_VIDEO_MODELS,
+  type BaiduVideoModel,
   VIDEO_MODEL_CHANNELS,
   capabilitiesFor,
   resolutionsFor,
@@ -19,6 +22,9 @@ import {
  * 第二条渠道上的同名模型带上渠道名,否则「Seedance 2.0 满血」在界面上有两个、分不清。
  */
 export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
+  ...Object.fromEntries(BAIDU_VIDEO_ALIASES.map((id) => [
+    id, `${BAIDU_VIDEO_MODELS[id].label} · ${videoModelChannelLabel(id)}`,
+  ])) as Record<BaiduVideoModel, string>,
   '2.5': 'Seedance 2.5',
   '2.5-flash': 'Seedance 2.5 Flash',
   '2.0': 'Seedance 2.0 满血',
@@ -121,6 +127,8 @@ export function modelHint(alias: SeedanceModelAlias, billing: VideoBillingSource
       caps.maxAudios > 0 ? `${caps.maxAudios} 音频` : '',
     ].filter(Boolean)
     if (materials.length > 0) parts.push(`参考 ${materials.join(' / ')}`)
+  } else if (caps.maxImages === 0) {
+    parts.push('仅文生视频')
   } else {
     parts.push('只收首帧 / 尾帧')
   }

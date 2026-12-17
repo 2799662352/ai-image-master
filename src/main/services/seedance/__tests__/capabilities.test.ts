@@ -69,6 +69,21 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       '2.0-mini',
       '2.5',
       '2.5-flash',
+      'bd-happywan',
+      'bd-happywan-prime',
+      'bd-kling-3.0-turbo',
+      'bd-kling-4.0',
+      'bd-kling-4.0-flash',
+      'bd-magi-2',
+      'bd-minimax-h3',
+      'bd-minimax-h3-max',
+      'bd-seedance-2.0',
+      'bd-seedance-2.0-fast',
+      'bd-seedance-2.0-mini',
+      'bd-seedance-2.5',
+      'bd-seedance-2.5-flash',
+      'bd-wan3.0-video',
+      'bd-wan3.0-video-prime',
       'cn-seedance-2.0',
       'cn-seedance-2.0-fast',
       'cn-seedance-2.0-mini',
@@ -199,7 +214,9 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       expect(capabilitiesFor(alias).webSearch).toBe(false)
     }
     for (const alias of Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]) {
-      expect(capabilitiesFor(alias).documentSlot).toBe(alias === 'wan3' || alias === 'wan3-prime')
+      expect(capabilitiesFor(alias).documentSlot).toBe(
+        ['wan3', 'wan3-prime', 'bd-wan3.0-video', 'bd-wan3.0-video-prime'].includes(alias),
+      )
     }
   })
 
@@ -480,12 +497,12 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
    * 样片是 2.5 独有的:2.0-mini 带 draft 上游回 400「draft is not supported」(2026-11-18 实测),
    * 界面开着样片开关,用户点下去换来的是一个失败;反过来 cn-2.5 关掉样片就是把已修好的链路藏起来。
    */
-  it('样片只有 2.5 家族:火山 2.5 与 Roneyun-cn 的 2.5,其余(含 Flash、cn 的 2.0 三档)都没有', () => {
+  it('样片只有火山、Roneyun-cn、apihk、百度的 2.5 支持，不含 Flash', () => {
     const withDraft = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter((alias) =>
       supportsSeedanceDraft(alias),
     )
     // apihk 的 2.5 也有(文档:「仅适用于 Seedance 2.5」);它的 Flash / 2.0 三档没有证据,不开。
-    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5'])
+    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5', 'bd-seedance-2.5'])
     expect(supportsSeedanceDraft('cn-seedance-2.0-mini')).toBe(false)
     expect(supportsSeedanceDraft(undefined)).toBe(false)
   })
@@ -499,13 +516,13 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
     for (const [cn] of PAIRS) expect(capabilitiesFor(cn).webSearch, cn).toBe(true)
   })
 
-  it('素材策略:走人像库的只有火山方舟,换公网地址的只有 Roneyun-cn 与 apihk,其余都不认 asset://', () => {
+  it('素材策略:走人像库的只有火山方舟，Roneyun-cn、apihk 与百度换公网地址', () => {
     for (const alias of Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]) {
       const caps = capabilitiesFor(alias)
       const expected =
         caps.channel === 'volcengine'
           ? 'library'
-          : caps.channel === 'roneyun-cn' || caps.channel === 'apihk'
+          : caps.channel === 'roneyun-cn' || caps.channel === 'apihk' || caps.channel === 'baidu'
             ? 'public-url'
             : 'none'
       expect(caps.assetRefs, alias).toBe(expected)
@@ -705,6 +722,7 @@ describe('视频渠道(模型选择器的一级)', () => {
       ['volcengine', '火山方舟'],
       ['roneyun-cn', 'Roneyun-cn'],
       ['apihk', 'apihk'],
+      ['baidu', '百度智能云'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
       ['audio', '音频'],

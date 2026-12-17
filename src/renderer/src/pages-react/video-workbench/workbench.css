@@ -631,6 +631,8 @@
 .vw-mp-head__title { font-size: 12px; font-weight: 700; color: #fff; }
 .vw-mp-head__caption { font-size: 10px; line-height: 1.4; color: #71717a; }
 .vw-mp-rows { flex: 1; min-height: 0; padding: 4px 0; overflow-y: auto; }
+.vw-mp-family { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #a1a1aa; }
+.vw-mp-family::after { content: ''; flex: 1; height: 1px; background: #3f3f46; }
 .vw-mp-opt { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 12px; color: #e4e4e7; text-align: left; background: transparent; }
 .vw-mp-opt:hover, .vw-mp-opt:focus-visible { background: #18181b; color: #fff; outline: none; box-shadow: inset 2px 0 0 #fce300; }
 .vw-mp-opt.is-gray-test { width: calc(100% - 12px); margin: 2px 6px; padding: 6px 8px; border: 1px dashed rgba(161, 161, 170, 0.48); background: rgba(113, 113, 122, 0.08); }

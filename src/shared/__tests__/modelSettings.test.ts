@@ -279,8 +279,8 @@ describe('model settings capabilities', () => {
       expect(isPickerHiddenModel('glm-5.4')).toBe(false)
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
       const lastDeepseek = Math.max(...ids.flatMap((id, idx) => (id.startsWith('deepseek') ? [idx] : [])))
-      const firstGemini = ids.findIndex((id) => id.startsWith('gemini'))
-      expect(ids.slice(lastDeepseek + 1, firstGemini)).toEqual(['glm-5.4', 'MiniMax/MiniMax-M4'])
+      const firstClaude = ids.indexOf('claude-sonnet-5-5')
+      expect(ids.slice(lastDeepseek + 1, firstClaude)).toEqual(['glm-5.4', 'MiniMax/MiniMax-M4'])
     })
 
     it.each([
@@ -326,7 +326,7 @@ describe('model settings capabilities', () => {
   })
 
   describe('Gemini 4 (Miau)', () => {
-    const GEMINI_4 = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon']
+    const GEMINI_4 = ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon']
 
     it('三行都是 canonical 行:选择器里可见,不是默认模型', () => {
       const row = (id: string) => CANONICAL_MODEL_SETTINGS_ROWS.find((entry) => entry.id === id)
@@ -341,12 +341,15 @@ describe('model settings capabilities', () => {
 
     it('紧挨着排在 GLM / MiniMax 之后、Grok 组之前,组内由新到旧', () => {
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
-      // Gemini 只有这三行,且次序固定。
       expect(ids.filter((id) => id.startsWith('gemini'))).toEqual(GEMINI_4)
       const minimaxIdx = ids.indexOf('MiniMax/MiniMax-M4')
       const firstGrok = ids.findIndex((id) => id.startsWith('grok'))
-      // 三行连续,正好填满 MiniMax M4 与 Grok 第一行之间。
-      expect(ids.slice(minimaxIdx + 1, firstGrok)).toEqual(GEMINI_4)
+      expect(ids.slice(minimaxIdx + 1, firstGrok)).toEqual([
+        'claude-sonnet-5-5',
+        'claude-opus-5-5',
+        'claude-fable-5-2',
+        ...GEMINI_4,
+      ])
     })
 
     it.each([
