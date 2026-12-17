@@ -303,6 +303,34 @@ function eraseStrokeAtPoint(ann: AnnotationStroke, p: AnnotationPoint, r: number
   return segments
 }
 
+/**
+ * 撤销一步。空历史原样返回(同一引用),调用方可以据此跳过 setState。
+ * 纯函数:不要在 setState 的 updater 里再 setState —— StrictMode 会把 updater 跑两遍,
+ * 撤销一次就会往重做栈里塞两份。
+ */
+export function undoAnnotationHistory(
+  annotations: readonly FrameAnnotation[],
+  redoStack: readonly FrameAnnotation[],
+): { annotations: readonly FrameAnnotation[]; redoStack: readonly FrameAnnotation[] } {
+  if (annotations.length === 0) return { annotations, redoStack }
+  return {
+    annotations: annotations.slice(0, -1),
+    redoStack: [...redoStack, annotations[annotations.length - 1]],
+  }
+}
+
+/** 重做一步。重做栈空时原样返回。 */
+export function redoAnnotationHistory(
+  annotations: readonly FrameAnnotation[],
+  redoStack: readonly FrameAnnotation[],
+): { annotations: readonly FrameAnnotation[]; redoStack: readonly FrameAnnotation[] } {
+  if (redoStack.length === 0) return { annotations, redoStack }
+  return {
+    annotations: [...annotations, redoStack[redoStack.length - 1]],
+    redoStack: redoStack.slice(0, -1),
+  }
+}
+
 /** 删掉钉之后重新编号,让序号始终是连续的 1..n —— 提示词里按序号指代,断号会指错。 */
 export function renumberPins(annotations: readonly FrameAnnotation[]): FrameAnnotation[] {
   let n = 0

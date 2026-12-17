@@ -57,6 +57,17 @@ describe('MentionInput unified @ popup skills group', () => {
     expect(screen.queryByText('$compactor')).toBeNull()
   })
 
+  it('Enter during IME composition does not commit the highlighted skill', () => {
+    render(<MentionInput />)
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+    typeAt(textarea, '@compac')
+
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })
+
+    expect(useAgentChatStore.getState().input).toBe('@compac')
+    expect(screen.getByText('Compact things')).toBeTruthy()
+  })
+
   it('Enter on a highlighted skill inserts `$name ` (official MentionsV2 insertion)', () => {
     render(<MentionInput />)
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
@@ -105,6 +116,9 @@ describe('MentionInput unified @ popup skills group', () => {
     render(<MentionInput />)
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
     typeAt(textarea, '$compac')
+
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })
+    expect(useAgentChatStore.getState().input).toBe('$compac')
 
     fireEvent.keyDown(textarea, { key: 'Enter' })
 

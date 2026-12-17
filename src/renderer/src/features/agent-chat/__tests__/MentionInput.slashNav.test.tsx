@@ -87,6 +87,9 @@ describe('MentionInput `/goal` command prefills instead of executing', () => {
     textarea.selectionStart = textarea.selectionEnd = 5
     fireEvent.keyUp(textarea, { key: 'l' })
 
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })
+    expect(useAgentChatStore.getState().input).toBe('/goal')
+
     // Commit the highlighted item (the goal command) with Enter.
     fireEvent.keyDown(textarea, { key: 'Enter' })
 

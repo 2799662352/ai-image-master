@@ -60,6 +60,28 @@ describe('MediaThumbnail', () => {
     expect(container.firstChild).toBeNull()
   })
 
+  it('keeps hook order when src crosses the empty boundary', () => {
+    const fallbacks = ['local-file:///C:/a.png']
+    const { container, rerender } = render(
+      <MediaThumbnail src="" kind="image" originalFallbackSrcs={fallbacks} />,
+    )
+    expect(container.firstChild).toBeNull()
+
+    rerender(
+      <MediaThumbnail
+        src="https://x.test/a.png"
+        kind="image"
+        name="a.png"
+        originalFallbackSrcs={fallbacks}
+      />,
+    )
+    const wrap = container.querySelector('[data-media-kind="image"]')
+    expect(wrap?.getAttribute('data-original-fallbacks')).toBe(JSON.stringify(fallbacks))
+
+    rerender(<MediaThumbnail src="" kind="image" originalFallbackSrcs={fallbacks} />)
+    expect(container.firstChild).toBeNull()
+  })
+
   describe('active=false(调用方做「滚到附近才加载」门控)', () => {
     it('图:只画空底框,不放 <img>,也不画「加载失败」占位;激活后才放图', () => {
       const { container, rerender } = render(
