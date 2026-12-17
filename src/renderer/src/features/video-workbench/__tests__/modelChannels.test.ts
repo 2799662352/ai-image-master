@@ -22,13 +22,14 @@ import {
 describe('groupModelsByChannel', () => {
   const groups = groupModelsByChannel(WORKBENCH_VIDEO_MODEL_ALIASES)
 
-  it('渠道顺序:火山方舟 → Roneyun-cn → apihk → 阿里万相 → 可灵,组内顺序就是能力表键序', () => {
+  it('渠道顺序:火山方舟 → Roneyun-cn → apihk → 阿里万相 → 可灵 → 音频,组内顺序就是能力表键序', () => {
     expect(groups.map((g) => [g.id, g.label])).toEqual([
       ['volcengine', '火山方舟'],
       ['roneyun-cn', 'Roneyun-cn'],
       ['apihk', 'apihk'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
+      ['audio', '音频'],
     ])
     expect(groups.map((g) => g.models)).toEqual([
       ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.5-flash'],
@@ -42,6 +43,7 @@ describe('groupModelsByChannel', () => {
       ],
       ['wan3', 'wan3-prime', 'happywan', 'happywan-prime'],
       ['kling4', 'kling4-omni', 'kling45'],
+      ['seed-audio-1.5'],
     ])
   })
 

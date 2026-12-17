@@ -515,7 +515,7 @@ export interface VideoRouteOptions {
   billing?: GatewayBillingSource
 }
 
-type VideoTransportKey = 'seedance' | 'apihk' | 'wan3' | 'depth' | 'kling' | 'kling45'
+type VideoTransportKey = 'seedance' | 'apihk' | 'wan3' | 'depth' | 'kling' | 'kling45' | 'seedAudio'
 
 /**
  * 每个别名的**默认**上游。`Record<VideoModelAlias, …>` 的穷尽性就是护栏：
@@ -556,6 +556,8 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   'kling4-omni': 'kling',
   // 4.5 是另一条路由（TokenHub），不能落到 4.0 的 /v1/video/generations。
   kling45: 'kling45',
+  // 同步音频接口。视频任务通道认不得它，落到 Seedance 会组错请求体。
+  'seed-audio-1.5': 'seedAudio',
 }
 
 /**
@@ -603,6 +605,9 @@ export function transportFor(
       throw new Error('可灵 4.5 通道未就绪，无法提交。请重启应用后重试；若仍失败请反馈给开发者。')
     }
     return registry.kling45
+  }
+  if (key === 'seedAudio') {
+    throw new Error('Seed Audio 1.5 不走视频任务。在视频工作台的音频渠道里生成。')
   }
   if (key === 'apihk') {
     // 两个钱包各一条、互不回落,理由同下面的 Seedance。

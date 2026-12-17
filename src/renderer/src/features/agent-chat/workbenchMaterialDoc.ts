@@ -9,7 +9,7 @@ import { stripCosThumb } from '../../utils/cosThumb'
  * 除了把素材原图本身挂给模型看，还同时附带这份精简的来源索引 `.md`，让 AI 一眼知道：
  *  - 这张素材来自视频工作台的哪部项目、哪个分段、哪张卡片（`#NN` 与 `cardId`）；
  *  - 它在卡片里处于哪个槽位（参考图 / 首帧图 / 首尾帧 / 视频素材 / 音频素材）与第几个位置
- *    （对应卡片提示词里的 `【@图片N】` / `【@视频N】` / `【@音频N】`）；
+ *    （对应卡片提示词里的 `@ImageN` / `@VideoN` / `@AudioN`，前后各有一个空格）；
  *  - 它的原始路径 / 永久云端 URL / 人像库资产 ID；
  *  - 如何用 `video_workbench_*` 工具按 `cardId` 读取或修改这张卡片。
  *
@@ -23,9 +23,9 @@ const MAX_LABEL_CHARS = 80
 const MAX_PROMPT_HEAD_CHARS = 120
 
 const TOKEN_PREFIX: Record<WorkbenchMaterialDragItem['kind'], string> = {
-  image: '图片',
-  video: '视频',
-  audio: '音频',
+  image: 'Image',
+  video: 'Video',
+  audio: 'Audio',
 }
 
 const DEFAULT_SLOT_LABEL: Record<WorkbenchMaterialDragItem['kind'], string> = {
@@ -65,7 +65,7 @@ export function buildWorkbenchMaterialDoc(item: WorkbenchMaterialDragItem): stri
   const assetId = typeof item.src === 'string' ? extractAssetId(item.src) : null
   const cloudUrl = pickBestRemoteUrl(item)
   const positionText = total !== null ? `第 ${idx} / ${total} 个` : `第 ${idx} 个`
-  const tokenText = `【@${TOKEN_PREFIX[item.kind]}${idx}】`
+  const tokenText = `@${TOKEN_PREFIX[item.kind]}${idx}`
 
   const lines: string[] = [
     '# 视频工作台参考素材索引',

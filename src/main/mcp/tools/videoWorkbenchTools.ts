@@ -36,6 +36,7 @@ import {
   WORKBENCH_STATUS_PAGE_SIZE,
 } from '../../../types/videoWorkbench'
 import { MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE } from './promptBaseDirective'
+import { missingRequiredAtMentions, type AtMentionInput } from './requireAtMentions'
 import { zMultiShot } from './klingMultiShotSchema'
 import { DESTRUCTIVE, READ_ONLY, WRITE_ADDITIVE, WRITE_ADDITIVE_REMOTE, WRITE_IDEMPOTENT } from './annotations'
 import {
@@ -75,7 +76,11 @@ const zDocumentOrLink = () =>
   )
 
 const cardInputSchema = z.object({
-  prompt: z.string().optional().describe('Video description (shot language / dialogue / -- style params).'),
+  prompt: z.string().optional().describe(
+    'Video description (shot language / dialogue / -- style params). If this call also sets referenceImages / '
+    + 'referenceVideos / referenceAudios, the prompt MUST name each one as @Image1 / @Video1 / @Audio1 with a '
+    + 'space on each side. Omitting @ is rejected. audio_dub sends no prompt.',
+  ),
   model: zModelAlias().optional().describe(
     'Video model. Default "2.0" (full quality); "2.5" for长镜头 up to 30s, 30/10/10 materials and edit/extend '
     + '(but caps at 720p); "2.5-flash" = 2.5 Flash, same 4–30s and edit/extend as "2.5" but ONLY 480p/720p, '
@@ -111,7 +116,11 @@ const cardInputSchema = z.object({
     + '"kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text2video / first_frame / first_last_frame ONLY, '
     + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9 '
     + '(image-to-video ignores ratio; no adaptive), NO reference images/videos/audio, NO multiShot, NO draft, '
-    + 'NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p.',
+    + 'NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p. '
+    + '"seed-audio-1.5" is the 音频 channel (Seed Audio 1.5), not a Seedance task. '
+    + 'audio_video / audio_av / audio_dub return a finished video with a new soundtrack; '
+    + 'audio_text / audio_ref / audio_image / audio_separate return audio only. '
+    + 'audio_dub needs no prompt. The skill seed-audio-1-5-pe only rewrites text and must not generate audio.',
   ),
   resolution: zResolution().optional().describe(
     'Default 720p. 1080p requires model "2.0" / "dreamina-seedance-2-0" / "dreamina-seedance-2-5", "wan3" / "wan3-prime" / "happywan", kling, or "2.5" on platform balance ("2.5-flash" is 480p/720p only); "2k" is kling-only '
@@ -585,6 +594,7 @@ const irCardSchema = z.looseObject({
   mode: z.enum([
     'text2video', 'first_frame', 'first_last_frame', 'reference_images',
     'multimodal_ref', 'edit_video', 'extend_video',
+    'audio_video', 'audio_av', 'audio_dub', 'audio_text', 'audio_ref', 'audio_image', 'audio_separate',
   ]).optional().describe(
     'edit_video / extend_video need model "2.5", "2.5-flash", "cn-seedance-2.5", "dreamina-seedance-2-5(-flash)" or "happywan(-prime)" plus at least one reference video, and force '
     + 'ratio adaptive; edit_video additionally forces duration -1. Model "kling4" only has '
@@ -903,6 +913,11 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
     outputSchema: addTasksOutputSchema,
   }, async (params, ctx?: unknown) => {
     try {
+      const tasks = (params as { tasks?: AtMentionInput[] }).tasks ?? []
+      for (const task of tasks) {
+        const atMention = missingRequiredAtMentions(task)
+        if (atMention) return errorResult('video_workbench_add_tasks', new Error(atMention))
+      }
       const result = await router.call('video_workbench_add_tasks', params as Record<string, unknown>, extractCodexThreadId(ctx))
       // 按**结果**决定第二句,不按 params.autoStart —— 用户可能把总闸关了,
       // 那时一张都没提交,宣布「已开始渲染」就是对用户说假话。
@@ -978,6 +993,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       mode: z.enum([
         'text2video', 'first_frame', 'first_last_frame', 'reference_images',
         'multimodal_ref', 'edit_video', 'extend_video',
+        'audio_video', 'audio_av', 'audio_dub', 'audio_text', 'audio_ref', 'audio_image', 'audio_separate',
       ] satisfies readonly VideoWorkbenchMode[]).optional().describe(
         'Workbench mode. Changing it re-checks material caps and may TRUNCATE materials that no longer fit. '
         + 'Switching to edit_video also resets duration to -1 (smart) — upstream takes nothing else there, '
@@ -1050,7 +1066,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       'ON AN edit_video CARD, when the user says WHERE to change something and words are not enough ' +
       '("把左边第二个人的外套换掉"), stop writing prose and tell them to click 「✎ 高级编辑」 on that card: ' +
       'it opens the reference video, lets them circle / arrow / label a frame, and drops the annotated ' +
-      'frame back in as a reference image with a 【@图片N】 token. A circle on the frame beats any wording. ' +
+      'frame back in as a reference image with an @ImageN token. A circle on the frame beats any wording. ' +
       'You cannot open it yourself — it is a UI action on their screen. ' +
       `${PROMPT_BASE_DIRECTIVE} ${MATERIAL_ROLE_DIRECTIVE}`,
     inputSchema: z.object({
@@ -1069,6 +1085,8 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
     outputSchema: updateTaskOutputSchema,
   }, async (params, ctx?: unknown) => {
     try {
+      const atMention = missingRequiredAtMentions(params as AtMentionInput)
+      if (atMention) return errorResult('video_workbench_update_task', new Error(atMention))
       const result = await router.call('video_workbench_update_task', params as Record<string, unknown>, extractCodexThreadId(ctx))
       if ((result as { ok?: unknown } | null | undefined)?.ok === false) {
         // 冲突不是错误:没有写入,但回了这张卡现在的样子 —— 横幅防止模型把它当成已经改好。
@@ -1573,6 +1591,10 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
         // id / rev 是身份与令牌,不算内容。其余任何一个字段都算。
         return keys.some((k) => k !== 'id' && k !== 'rev')
       })
+      for (const card of contentCards) {
+        const atMention = missingRequiredAtMentions(card as AtMentionInput)
+        if (atMention) return errorResult('video_workbench_apply', new Error(atMention))
+      }
       if (contentCards.length > WORKBENCH_APPLY_MAX_CONTENT_CARDS) {
         return errorResult(
           'video_workbench_apply',

@@ -351,6 +351,8 @@ Shot Card 里没有、需要你决定的:`model`(默认 `2.0`)、`resolution`(�
 > (没有 `720p`,换到这张卡时非法分辨率会落到 `1080p`),画幅默认 `16:9`(没有 `adaptive`,图生不传画幅)。
 > 没有参考素材、分镜、样片、联网、`asset://`。按秒 ¥0.40 / ¥1.50。用户点名 4.5 才建这种卡。
 >
+> **Seed Audio 1.5（`seed-audio-1.5`）**：音频渠道。默认 `audio_video`（视频参考）出带声成片；`audio_av` 还要 1–6 段参考音频；`audio_dub` 翻配，不写提示词，选目标语言。`audio_text` / `audio_ref` / `audio_image` / `audio_separate` 只出音频。成功视频卡上的「视频配音/配乐」会在下面新建一张卡，并把当前视频放进参考。带了素材就必须写 `@Image1` / `@Video1` / `@Audio1`，前后各一个空格；不写 `@` 会被拒。提示词优化用 `seed-audio-1-5-pe`，那个技能只改文字、不生成。
+>
 > **可灵卡的分镜**:`multiShot` 是每张卡的内容(`add_tasks` / `update_task` / `apply` 的 IR 卡都能带,
 > **`set_spec` 批量规格不带**)。`{ type: "intelligence" }` = 只写总提示词让模型自己切镜头;
 > `{ type: "customize", shots: [{ prompt, duration }] }` = 自己分镜,**1–6 个镜头,每镜描述 ≤512 字、

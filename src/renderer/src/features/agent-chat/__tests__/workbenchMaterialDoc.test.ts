@@ -43,7 +43,7 @@ describe('workbenchMaterialDoc', () => {
     expect(doc).toContain('分段 1 (`board-seg-1`)')
     expect(doc).toContain('#01 · `card-0123456789`（状态:succeeded）')
     expect(doc).toContain('所在槽位:参考图')
-    expect(doc).toContain('第 2 / 5 个（卡片内引用标记 【@图片2】）')
+    expect(doc).toContain('第 2 / 5 个（卡片内引用标记 @Image2）')
     expect(doc).toContain('素材名称:赛博雨巷角色.png')
     expect(doc).toContain('本地路径:`D:\\assets\\赛博雨巷角色.png`')
     expect(doc).toContain('云端原图地址:https://assets.catimation.com/image-history/2026/12/10/role.png')

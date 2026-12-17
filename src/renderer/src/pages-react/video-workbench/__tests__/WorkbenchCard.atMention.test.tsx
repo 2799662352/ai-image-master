@@ -40,7 +40,7 @@ async function typeAt(editor: HTMLElement, text = '@'): Promise<void> {
 }
 
 describe('WorkbenchCard 跨卡 @ 素材来源标注与加入本卡', () => {
-  it('按页面 order 标出来源卡号与槽位(#01 图片1),选中后加入本卡并写入【@图片N】', async () => {
+  it('按页面 order 标出来源卡号与槽位(#01 Image1),选中后加入本卡并写入 @ImageN', async () => {
     const store = useVideoWorkbenchStore.getState()
     const [c1, c2] = store.addCards([
       {
@@ -68,11 +68,11 @@ describe('WorkbenchCard 跨卡 @ 素材来源标注与加入本卡', () => {
     // 本卡素材组与本页其他卡片素材组分明
     const groups = Array.from(popup.querySelectorAll('.vw-at-group-label')).map((el) => el.getAttribute('data-group'))
     expect(groups).toEqual(['existing', 'material'])
-    // 来源清晰标出 #01 图片1、真实文件名 0001.jpg、卡片摘要、以及加入本卡后的目标槽位 +图片2
-    const crossBtn = screen.getByRole('button', { name: /#01 图片1/ })
+    // 来源清晰标出 #01 Image1、真实文件名 0001.jpg、卡片摘要、以及加入本卡后的目标槽位 +Image2
+    const crossBtn = screen.getByRole('button', { name: /#01 Image1/ })
     expect(crossBtn.textContent).toContain('0001.jpg')
     expect(crossBtn.textContent).toContain('绿青馆大广间开场镜头')
-    expect(crossBtn.textContent).toContain('+图片2')
+    expect(crossBtn.textContent).toContain('+Image2')
     // 缩略图直接展示
     const img = crossBtn.querySelector<HTMLImageElement>('img.vw-at-thumb')
     expect(img?.src).toBe('data:image/png;base64,CARD1IMG')
@@ -85,7 +85,8 @@ describe('WorkbenchCard 跨卡 @ 素材来源标注与加入本卡', () => {
     expect(updated.referenceImages).toHaveLength(2)
     expect(updated.referenceImages[1].name).toBe('0001.jpg')
     expect(updated.referenceImages[1].src).toBe('data:image/png;base64,CARD1IMG')
-    expect(updated.prompt).toContain('【@图片2】')
+    expect(updated.prompt).toContain('@Image2')
+    expect(updated.prompt.startsWith('@Image2 ') || updated.prompt.includes(' @Image2 ')).toBe(true)
     expect(c1).toBeTruthy()
   })
 

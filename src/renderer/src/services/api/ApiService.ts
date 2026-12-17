@@ -5,6 +5,7 @@
  */
 
 import { BILLING_MARKER_HEADER, BILLING_MARKER_VALUE } from '../../../../types/authApi'
+import type { SeedAudio15SpeechBody } from '../../../../shared/seedAudio15'
 import { setCustomGatewaySelected } from '../../stores/effectiveBilling'
 import { useQuotaStore } from '../../stores/useQuotaStore'
 import { getAgentApi } from '../../utils/agentBridge'
@@ -3051,6 +3052,91 @@ export class ApiService {
     } catch (error) {
       if (signal?.aborted) return { success: false, error: '操作已取消' }
       console.error('[ApiService] generateAudio 失败:', error)
+      return { success: false, error: this.formatErrorMessage(error as Error) }
+    }
+  }
+
+  /**
+   * Seed Audio 1.5。请求体由工作台按模式组好。
+   * 视频参考 / 音视频参考 / 视频翻配会带 metadata.include=video_url，成片在 video_url。
+   */
+  async generateSeedAudio15(params: {
+    body: SeedAudio15SpeechBody
+    signal?: AbortSignal
+  }): Promise<{
+    success: boolean
+    videoUrl?: string
+    audioUrl?: string
+    audioBase64?: string
+    error?: string
+    cancelled?: boolean
+  }> {
+    const { body, signal } = params
+    const effectiveSiteKey = this.resolveSiteForCustomGateway(SEED_AUDIO_SITE_KEY)
+    const site = this.apiSites[effectiveSiteKey]
+    const apiKey =
+      effectiveSiteKey === this.currentSite ? this.apiKey : this.getStoredApiKey(effectiveSiteKey)
+    const url = `${site?.baseURL}/v1/audio/speech`
+    if (!apiKey && !this.shouldUsePlatformBilling(url)) {
+      return { success: false, error: '请先设置 API Key（或登录 Miau 账号走平台余额）' }
+    }
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      }
+      this.applyAuthHeaders(headers, site, apiKey ?? '', url)
+      const response = await this.withRetry(
+        async () => {
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+            signal: this.composeTimeoutSignal(signal, 600_000),
+          })
+          if ([429, 500, 502, 503, 504].includes(resp.status)) {
+            const errText = await resp.clone().text().catch(() => '')
+            const err = new Error(`音频服务暂时不可用（HTTP ${resp.status}）${errText ? `：${errText.slice(0, 200)}` : ''}`) as Error & { status?: number }
+            err.status = resp.status
+            throw err
+          }
+          return resp
+        },
+        { maxRetries: 1, retryDelay: 2000 },
+      )
+      const rawText = await response.text()
+      if (!response.ok) {
+        let message = rawText.replace(/\s+/g, ' ').slice(0, 300) || `HTTP ${response.status}`
+        try {
+          const parsed = JSON.parse(rawText) as { error?: { message?: string } | string; message?: string }
+          const nested = parsed.error
+          if (typeof nested === 'string' && nested) message = nested
+          else if (nested && typeof nested === 'object' && nested.message) message = nested.message
+          else if (parsed.message) message = parsed.message
+        } catch { /* 保留原文 */ }
+        return { success: false, error: message }
+      }
+      let data: { audio?: unknown; url?: unknown; video_url?: unknown; content?: { video_url?: unknown } }
+      try {
+        data = JSON.parse(rawText) as typeof data
+      } catch {
+        return { success: false, error: '音频服务返回了非 JSON' }
+      }
+      const videoUrl = typeof data.video_url === 'string' && data.video_url
+        ? data.video_url
+        : typeof data.content?.video_url === 'string' && data.content.video_url
+          ? data.content.video_url
+          : undefined
+      const audioUrl = typeof data.url === 'string' && data.url ? data.url : undefined
+      const audioBase64 = typeof data.audio === 'string' && data.audio.length > 0 ? data.audio : undefined
+      if (!videoUrl && !audioUrl && !audioBase64) {
+        return { success: false, error: '音频服务没有返回可播放的结果' }
+      }
+      return { success: true, videoUrl, audioUrl, audioBase64 }
+    } catch (error) {
+      if (signal?.aborted) return { success: false, cancelled: true, error: '已停止等待' }
+      console.error('[ApiService] generateSeedAudio15 失败:', error)
       return { success: false, error: this.formatErrorMessage(error as Error) }
     }
   }

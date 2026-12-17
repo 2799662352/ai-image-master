@@ -75,6 +75,8 @@ export type VideoModelAlias =
   | 'kling4-omni'
   // TokenHub 可灵 4.5 Preview。别名是短名，上游 id 在 `kling45/model.ts`。
   | 'kling45'
+  // Seed Audio 1.5。别名是网关认的短名，上游 id 在 modelIds。
+  | 'seed-audio-1.5'
   | 'depth'
 
 /**
@@ -106,7 +108,7 @@ export type VideoModelProvider = 'vvdance' | 'miau'
  *
  * `other` 只给不进工作台的模型(深度捕捉)占位,选择器里不会出现。
  */
-export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'apihk' | 'wan' | 'kling' | 'other'
+export type VideoModelChannel = 'volcengine' | 'roneyun-cn' | 'apihk' | 'wan' | 'kling' | 'audio' | 'other'
 
 export interface VideoModelChannelInfo {
   id: VideoModelChannel
@@ -123,6 +125,7 @@ export const VIDEO_MODEL_CHANNELS: readonly VideoModelChannelInfo[] = [
   { id: 'apihk', label: 'apihk', caption: 'Seedance 的 apihk 线路，审核相对宽松，参考素材只发公网链接（不走人像库）' },
   { id: 'wan', label: '阿里万相', caption: '万相 3.0，按秒计费' },
   { id: 'kling', label: '可灵', caption: '可灵 4.0 / 4.5，按秒计费' },
+  { id: 'audio', label: '音频', caption: 'Seed Audio 1.5。视频参考 / 翻配出带声成片，其余模式出音频' },
 ]
 
 /**
@@ -1056,6 +1059,38 @@ export const SEEDANCE_MODEL_CAPABILITIES: Record<
     taskModes: [],
     subtitleErase: false,
     audioOnlyReference: false,
+    sourceVideoTransform: false,
+  },
+  /**
+   * Seed Audio 1.5。同步 `/v1/audio/speech`，不走视频任务。
+   *
+   * 视频参考 / 音视频参考 / 视频翻配带 `include: ["video_url"]`，成品是能播放的视频。
+   * 文生、音频参考、图片参考、分轨只出音频。分辨率和时长不发给上游，列在这里只是让
+   * 从别的卡片带过来的档位能通过 `canStart`。默认模式是视频参考（`modes[0]`）。
+   */
+  'seed-audio-1.5': {
+    provider: 'miau',
+    channel: 'audio',
+    assetRefs: 'none',
+    draft: false,
+    ratios: ['16:9'],
+    seedMax: 0,
+    defaultRatio: '16:9',
+    smartDuration: false,
+    documentSlot: false,
+    publicUrlMediaOnly: true,
+    webSearch: false,
+    multiShot: false,
+    modes: ['audio_video', 'audio_av', 'audio_dub', 'audio_text', 'audio_ref', 'audio_image', 'audio_separate'],
+    duration: { min: 4, max: 15 },
+    resolutions: ['480p', '720p', '1080p', '2k', '4k'],
+    maxImages: 1,
+    maxVideos: 1,
+    maxAudios: 6,
+    maxMaterialsTotal: 7,
+    taskModes: [],
+    subtitleErase: false,
+    audioOnlyReference: true,
     sourceVideoTransform: false,
   },
   /**

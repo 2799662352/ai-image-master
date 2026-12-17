@@ -772,7 +772,16 @@ export interface ElectronAPI {
      * 手动「重新保存」:拿卡片上还留着的上游地址再抓一次字节落盘。
      * **不重新生成、不花钱** —— 自动重试只覆盖到 21 分钟，而地址还能用约一天。
      */
-    repersist: (payload: { videoUrl: string; model?: string; taskId?: string; threadId?: string })
+    repersist: (payload: {
+      videoUrl?: string
+      /** 纯音频的 https 地址或 data URL。没有视频地址时走音频落盘。 */
+      audioUrl?: string
+      /** 上游只回了裸 base64 时用。 */
+      audioBase64?: string
+      model?: string
+      taskId?: string
+      threadId?: string
+    })
       => Promise<{ ok: boolean; localPath?: string; remoteUrl?: string; error?: string }>
     /**
      * 工程文件 `*.catwb.json` 的文件 IO。解析/校验在渲染端(projectFile.ts),这里只管
@@ -1864,7 +1873,11 @@ const electronAPI: ElectronAPI = {
     // billing:这张卡是哪种计费模式建的。重查地址得打回同一条通道，否则一律
     // 回「任务不存在」——而重查是上游地址过期后唯一不用花钱的补救。
     repersist: (payload: {
-      videoUrl: string
+      videoUrl?: string
+      /** 纯音频的 https 地址或 data URL。没有视频地址时走音频落盘。 */
+      audioUrl?: string
+      /** 上游只回了裸 base64 时用。 */
+      audioBase64?: string
       model?: string
       taskId?: string
       threadId?: string

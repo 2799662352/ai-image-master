@@ -43,6 +43,7 @@ export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
   'kling4-omni': '可灵 4.0 Omni',
   // TokenHub 可灵 4.5 Preview。不是上面两条腾讯云点播。
   kling45: '可灵 4.5 Preview',
+  'seed-audio-1.5': 'Seed Audio 1.5',
   // 深度捕捉没有工作台模式,不会出现在选择器里;这里只为穷尽性(编译期保证新别名不漏标签)。
   depth: '深度捕捉',
 }
@@ -101,6 +102,9 @@ export function channelGroupOf(
  * (2.5 的 1080p / 4k 只有平台余额有),和卡片上分辨率下拉看到的是同一份。
  */
 export function modelHint(alias: SeedanceModelAlias, billing: VideoBillingSource): string {
+  if (alias === 'seed-audio-1.5') {
+    return '视频参考 / 翻配出带声成片 · 文生、参考、分轨出音频'
+  }
   const caps = capabilitiesFor(alias)
   if (!caps) return ''
   const resolutions = resolutionsFor(alias, billing)

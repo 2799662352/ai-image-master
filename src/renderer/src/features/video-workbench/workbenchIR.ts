@@ -115,6 +115,10 @@ function exportCard(card: VideoWorkbenchCard): WorkbenchIRCard {
     referenceImages: card.referenceImages.map((m, i) => exportMaterial(m, card.id, 'referenceImages', i)),
     referenceVideos: card.referenceVideos.map((m, i) => exportMaterial(m, card.id, 'referenceVideos', i)),
     referenceAudios: card.referenceAudios.map((m, i) => exportMaterial(m, card.id, 'referenceAudios', i)),
+    ...(card.seedAudioLanguage && card.seedAudioLanguage !== 'zh'
+      ? { seedAudioLanguage: card.seedAudioLanguage }
+      : {}),
+    ...(card.seedAudioClarity ? { seedAudioClarity: true } : {}),
     result: {
       status: card.status,
       ...(card.taskId ? { taskId: card.taskId } : {}),
@@ -333,6 +337,7 @@ const IR_CARD_CONTENT_KEYS = [
   'prompt', 'model', 'resolution', 'ratio', 'duration',
   'generateAudio', 'mode', 'seed', 'webSearch', 'draft', 'outputFormat', 'documentOrLink', 'multiShot',
   'referenceImages', 'referenceVideos', 'referenceAudios',
+  'seedAudioLanguage', 'seedAudioClarity',
 ] as const satisfies readonly (keyof WorkbenchIRCard)[]
 
 /**
@@ -381,6 +386,8 @@ function irCardToInput(
     referenceImages: resolveMaterials(card.referenceImages, cardById, skipped, card.id),
     referenceVideos: resolveMaterials(card.referenceVideos, cardById, skipped, card.id),
     referenceAudios: resolveMaterials(card.referenceAudios, cardById, skipped, card.id),
+    seedAudioLanguage: card.seedAudioLanguage,
+    seedAudioClarity: card.seedAudioClarity === true,
   }
 }
 

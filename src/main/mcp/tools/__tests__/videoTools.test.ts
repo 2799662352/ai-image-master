@@ -387,7 +387,7 @@ describe('registerVideoTools / schemas', () => {
     registerVideoTools(server, router)
 
     await tools[0].handler({
-      prompt: '编辑视频1',
+      prompt: '编辑 @Video1 ，衣服参考 @Image1',
       model: 'happywan',
       taskMode: 'edit',
       referenceVideos: ['https://cos.example/v.mp4'],
@@ -412,7 +412,7 @@ describe('registerVideoTools / schemas', () => {
     expect((badExtend.content[0] as { text: string }).text).toContain('仅支持参考视频')
 
     await tools[0].handler({
-      prompt: '延长视频1',
+      prompt: '延长 @Video1',
       model: 'happywan-prime',
       taskMode: 'extend',
       duration: 10,

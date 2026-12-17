@@ -110,7 +110,7 @@ describe('MentionInput Video Workbench individual reference material drop', () =
     expect(md).toContain('未命名剧 25')
     expect(md).toContain('分段 1')
     expect(md).toContain('#01 · `card-0123456789`')
-    expect(md).toContain('【@图片2】')
+    expect(md).toContain('@Image2')
     expect(md).toContain('D:\\work\\hero.png')
 
     // .md 索引芯片对用户可见且可移除

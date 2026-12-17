@@ -141,7 +141,7 @@ test('storyboard grids and art-direction boards use explicit loose or exact refe
     assert.ok(industrialBoard.includes(requiredModule), `industrial board missing ${requiredModule}`)
   }
   assert.match(industrialBoard, /视频交接必带前缀/)
-  assert.match(industrialBoard, /图片N 是故事板\/多宫格氛围参考/)
+  assert.match(industrialBoard, /@ImageN 是故事板\/多宫格氛围参考/)
 })
 
 test('video and storyboard instructions match runtime limits and orchestration contracts', async () => {
@@ -222,11 +222,10 @@ test('video and storyboard instructions match runtime limits and orchestration c
   assert.match(videoEntry, /自动修正[\s\S]*最多 2 次/)
   assert.doesNotMatch(videoEntry, /iterate at MOST 2–3 times/)
 
-  // 引用原样发送(用户 2026-09 拍板):`@图片N` 就是火山 OpenAPI 的提示词写法,运行时
-  // 不删 `@`、不翻译 `@Image1` / `<图片1>` 别名、不改排版;唯一动的是工作台 chip 的
-  // `【@图片N】` 外壳。skill、工具描述、运行时三处必须说同一句话。
-  assert.match(sd2, /Skill 写作主形式.*`@图片N` \/ `@视频N` \/ `@音频N`/s)
-  assert.match(sd2, /工具边界规范形式就是 `@图片N` \/ `@视频N` \/ `@音频N` 本身/)
+  // 引用必须是 @ImageN / @VideoN / @AudioN（前后各一个空格）。运行时不删 `@`、
+  // 不把英文标记翻回中文；旧工作台 chip `【@图片N】` 会收成 `@ImageN`。
+  assert.match(sd2, /Skill 写作主形式.*`@ImageN` \/ `@VideoN` \/ `@AudioN`/s)
+  assert.match(sd2, /工具边界规范形式就是 `@ImageN` \/ `@VideoN` \/ `@AudioN` 本身/)
   assert.match(sd2, /原样发给上游，不删 `@`/)
   assert.doesNotMatch(sd2, /归一为 `图片N`|自动归一/, 'sd2-pe 不得再声称运行时会剥掉 @')
   assert.match(sd2, /接口支持时间戳\/scene-cut 指令/)
@@ -356,10 +355,10 @@ test('skill-authored media tokens use @ while runtime canonicalization stays exp
     industrialBoard,
     artBoard,
   ]) {
-    assert.match(source, /@图片N|@图片1/)
+    assert.match(source, /@ImageN|@Image1/)
   }
-  assert.match(capabilities, /Skill 写作.*@图片1 \/ @视频1 \/ @音频1/)
-  assert.match(capabilities, /工具边界规范就是同一形式 `@图片1 \/ @视频1 \/ @音频1`/)
+  assert.match(capabilities, /Skill 写作.*@Image1 \/ @Video1 \/ @Audio1/)
+  assert.match(capabilities, /工具边界规范就是同一形式 `@Image1 \/ @Video1 \/ @Audio1`/)
   assert.match(capabilities, /不删 `@`/)
   assert.doesNotMatch(videoCraft, /单次前向/)
   assert.doesNotMatch(gridRules, /独立的推理过程|不会"记住"前一镜/)

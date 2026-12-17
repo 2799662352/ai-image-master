@@ -43,6 +43,12 @@ import type {
 } from '../../../../types/videoWorkbench'
 import { WORKBENCH_MODES, getModeSpec, modeLimit } from '../../features/video-workbench/modes'
 import {
+  SEED_AUDIO_15_LANGUAGES,
+  seedAudio15FollowUpCard,
+  seedAudio15LanguageLabel,
+  seedAudio15SourceVideoUrl,
+} from '../../../../shared/seedAudio15'
+import {
   estimateCostCny,
   estimateCostUsd,
   estimateKlingCostCny,
@@ -52,6 +58,7 @@ import {
 } from '../../features/video-workbench/pricing'
 import {
   mediaToken,
+  normalizeSeedAudioAtTokens,
   remapTokensForMove,
   removeTokenAndReindex,
   type MediaTokenKind,
@@ -68,6 +75,7 @@ import { MaterialStack, type MaterialStackDragContext } from './MaterialStack'
 import { useMaterialThumbSrcs, type MaterialThumbEntry } from './MaterialThumb'
 import { AdvancedVideoEditModal, type AdvancedEditFrame } from './AdvancedVideoEditModal'
 import { PortraitPickerModal } from './PortraitPickerModal'
+import { toStreamableUri } from '../../features/file-explorer/uri'
 import { ResultVideoPlayer, hasPlaybackSource, type PlaybackSource } from './ResultVideoPlayer'
 import { RichPromptInput, type PageMaterialRef, type PromptMediaRef } from './RichPromptInput'
 import { TaskDetailDialog } from './TaskDetailDialog'
@@ -411,6 +419,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const removeMaterial = useVideoWorkbenchStore((s) => s.removeMaterial)
   const moveMaterial = useVideoWorkbenchStore((s) => s.moveMaterial)
   const startCards = useVideoWorkbenchStore((s) => s.startCards)
+  const addCards = useVideoWorkbenchStore((s) => s.addCards)
   const finalizeDrafts = useVideoWorkbenchStore((s) => s.finalizeDrafts)
   const cancelCards = useVideoWorkbenchStore((s) => s.cancelCards)
   const billingSource = useEffectiveBillingSource()
@@ -436,6 +445,11 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   // 可选档位 = 能力表里开放了工作台模式的模型(见 useSeedanceModels),不在渲染端自己枚举能力表。
   const availableModels = useSeedanceModels()
   const modelCaps = capabilitiesFor(card.model)
+  const isAudioChannel = modelCaps.channel === 'audio'
+  useEffect(() => {
+    const next = normalizeSeedAudioAtTokens(card.prompt)
+    if (next !== card.prompt) updateCard(card.id, { prompt: next })
+  }, [card.prompt, card.id, updateCard])
   // 可选分辨率按计费来源算:2.5 自填 Key 只有 480p/720p,平台余额还有 1080p / 4k。
   const modelResolutions = resolutionsFor(card.model, billingSource)
   // 样片:开关只在 2.5 + 平台余额下生效;不满足时开关置灰并说明原因,提交也照常出正片。
@@ -846,7 +860,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   )
 
   /**
-   * 高级编辑保存:拍平帧进参考图,并在提示词末尾补上对应的 `【@图片N】` + 备注。
+   * 高级编辑保存:拍平帧进参考图,并在提示词末尾补上对应的 `@ImageN` + 备注。
    *
    * 序号按**加入后**的位置算,所以要在 addMaterials 之后重新读一次卡片 —— 中途
    * 可能被模式上限截断,拿加入前的长度去推会指到不存在的素材上。
@@ -929,6 +943,22 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
   const downloadSourceUri = (!localGone && playbackSource.localPath)
     ? playbackSource.localPath
     : (playbackSource.remoteUrl ?? playbackSource.videoUrl)
+  const shownAudioUrl = showingLatest ? card.resultAudioUrl : shownVersion?.resultAudioUrl
+  const audioOnly = !playbackSource.videoUrl && Boolean(
+    shownAudioUrl || (card.model === 'seed-audio-1.5' && (playbackSource.localPath || playbackSource.remoteUrl)),
+  )
+  const audioSrc = audioOnly
+    ? (
+      (!localGone && playbackSource.localPath)
+        ? toStreamableUri(playbackSource.localPath)
+        : (playbackSource.remoteUrl || shownAudioUrl)
+    )
+    : undefined
+  const canResave = Boolean(
+    card.taskId
+    || card.videoUrl
+    || (shownAudioUrl && (/^https?:\/\//i.test(shownAudioUrl) || shownAudioUrl.startsWith('data:audio/'))),
+  )
 
   const handleDownloadVideo = async (): Promise<void> => {
     if (!downloadSourceUri || savingVideo) return
@@ -1102,12 +1132,21 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                       : '失败'}
         </span>
         <span className="text-white/30 text-[10px] ml-auto">
-          {modeSpec.label} · {card.model} ·{' '}
-          {draftOn ? `${submitResolution(card)} 样片` : card.resolution} · {card.ratio} ·{' '}
-          {card.duration === -1 ? '智能时长' : `${card.duration}s`}
-          {card.generateAudio ? ' · 有声' : ''}
-          {card.seed !== undefined ? ` · seed ${card.seed}` : ''}
-          {card.webSearch && modelCaps.webSearch ? ' · 联网' : ''}
+          {modeSpec.label} · {card.model}
+          {isAudioChannel
+            ? card.mode === 'audio_dub'
+              ? ` · ${seedAudio15LanguageLabel(card.seedAudioLanguage)}${card.seedAudioClarity ? ' · 人声更清晰' : ''}`
+              : ''
+            : (
+              <>
+                {' · '}
+                {draftOn ? `${submitResolution(card)} 样片` : card.resolution} · {card.ratio} ·{' '}
+                {card.duration === -1 ? '智能时长' : `${card.duration}s`}
+                {card.generateAudio ? ' · 有声' : ''}
+                {card.seed !== undefined ? ` · seed ${card.seed}` : ''}
+                {card.webSearch && modelCaps.webSearch ? ' · 联网' : ''}
+              </>
+            )}
         </span>
         {/* 任务详情:只有提交过的卡才有东西可看 —— 草稿上这个入口只会打开一页空白。
             脚注那行 `task: …` 露的是网关号,用户找供应商对账要的「上游任务号」在这里。 */}
@@ -1217,7 +1256,15 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
         <RichPromptInput
           value={card.prompt}
           disabled={busy}
-          placeholder="描述你想要的视频:镜头语言 / 台词 / 风格;输入 @ 引用素材(图片1 / 视频1 / 音频1)…"
+          placeholder={
+            isAudioChannel
+              ? card.mode === 'audio_dub'
+                ? '视频翻配不使用提示词。选好目标语言后直接生成。'
+                : card.mode === 'audio_av' || card.mode === 'audio_ref'
+                  ? '写怎么用这些声音。没点名参考音频时，发送会自动补上 @Audio1。'
+                  : '写台词、表演、音乐和环境声。输入 @ 插入 @Audio1、@Video1、@Image1。'
+              : '描述你想要的视频:镜头语言 / 台词 / 风格;输入 @ 插入 @Image1、@Video1、@Audio1。'
+          }
           mediaRefs={mediaRefs}
           onChange={(v) => updateCard(card.id, { prompt: v })}
           getPageMaterials={getPageMaterials}
@@ -1295,6 +1342,34 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               })
             }}
           />
+          {card.mode === 'audio_dub' && (
+            <>
+              <select
+                aria-label="目标语言"
+                value={card.seedAudioLanguage ?? 'zh'}
+                disabled={busy}
+                title="视频翻配的目标语言。源语音官方只保证中文或英文。"
+                className="bg-[#18181B] border border-[#3F3F46] text-white/80 px-2 py-1.5 focus:outline-none focus:border-[#FCE300] disabled:opacity-60"
+                onChange={(e) => updateCard(card.id, { seedAudioLanguage: e.target.value })}
+              >
+                {SEED_AUDIO_15_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>{lang.label}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1.5 text-white/70 cursor-pointer select-none" title="打开后人声更清晰。默认关闭。">
+                <input
+                  type="checkbox"
+                  checked={card.seedAudioClarity === true}
+                  disabled={busy}
+                  className="accent-[#FCE300]"
+                  onChange={(e) => updateCard(card.id, { seedAudioClarity: e.target.checked })}
+                />
+                人声更清晰
+              </label>
+            </>
+          )}
+          {!isAudioChannel && (
+          <>
           <select
             aria-label="分辨率"
             // 样片固定 480p:显示实际要发的那一档并锁住;关掉样片后回到卡片原来的设置。
@@ -1345,6 +1420,8 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             />
             配音/音效
           </label>
+          </>
+          )}
           {/* seed:留空=随机(soraui 🎲 pill 的 InputNumber)。`seedMax: 0` = 这个模型没有 seed 参数(可灵) */}
           {modelCaps.seedMax > 0 && (
             <label className="flex items-center gap-1 text-white/70 select-none" title="随机种子:留空=随机,固定后同参数可复现">
@@ -1467,15 +1544,27 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
         )}
 
         {/* 有历史版本时,渲染中也要保持结果区可见 —— 「重新生成不该隐藏之前的视频」。 */}
-        {(hasResultVideo || versions.length > 0) && (
+        {audioSrc && (
+          <audio
+            data-testid="vw-seed-audio-result"
+            className="w-full"
+            controls
+            src={audioSrc}
+          />
+        )}
+
+        {(hasResultVideo || versions.length > 0 || audioOnly) && (
           <div className="space-y-2">
             {/* 本地字节经 IPC 转 blob: 播放(local-file:// 直塞 <video> 会空白,
-                见 ResultVideoPlayer 注释);失败自动降级远程源/错误兜底 */}
-            <ResultVideoPlayer
-              source={playbackSource}
-              downloadName={downloadName}
-              onLocalUnavailable={showingLatest ? () => setLocalGone(true) : undefined}
-            />
+                见 ResultVideoPlayer 注释);失败自动降级远程源/错误兜底。
+                纯音频用上面的 <audio>，不要再塞进 video 播放器。 */}
+            {!audioOnly && (
+              <ResultVideoPlayer
+                source={playbackSource}
+                downloadName={downloadName}
+                onLocalUnavailable={showingLatest ? () => setLocalGone(true) : undefined}
+              />
+            )}
             {isActiveStatus(card.status) && versions.length > 0 && (
               <p className="text-[10px] text-white/40">新版本生成中,当前显示历史版本</p>
             )}
@@ -1515,10 +1604,10 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                   <span className={localGone ? 'truncate text-orange-400' : 'truncate'} title={card.localPath}>
                     {localGone ? '本地副本已丢失: ' : '已保存: '}{card.localPath}
                   </span>
-                  {localGone && (card.taskId || card.videoUrl) && (
+                  {localGone && canResave && (
                     <button
                       type="button"
-                      title="按任务号重新取一次视频并保存，不重新生成、不花钱"
+                      title="重新下载并保存到本地和存储桶，不重新生成、不花钱"
                       className="shrink-0 border border-orange-400/50 px-1.5 py-0.5 text-[10px] text-orange-400 hover:border-[#FCE300] hover:text-[#FCE300] transition-colors"
                       onClick={() => { void resaveCard(card.id) }}
                     >
@@ -1526,19 +1615,19 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                     </button>
                   )}
                 </span>
-              ) : card.persistence === 'failed' ? (
+              ) : card.persistence === 'failed' || (audioOnly && card.persistence === 'done' && !card.localPath) ? (
                 <span className="flex items-center gap-1.5 text-orange-400">
                   {/* 不能写「视频仍可播放/下载」—— 本地和 COS 都没副本时只剩上游那条会
                       过期的地址，等用户回来点播放它多半已经不通，那句话就成了假话。 */}
                   <span title="上游地址通常一天后过期；后台已在 1/5/15 分钟各重试过一次">
                     未保存到本地(仅剩上游临时地址)
                   </span>
-                  {(card.taskId || card.videoUrl) && (
+                  {canResave && (
                     // 免费的补救。有任务号就一定值得点:主进程会拿它向上游重查出一条
                     // 新签发的地址，不受那条旧地址 24 小时过期的限制。
                     <button
                       type="button"
-                      title="按任务号重新取一次视频并保存，不重新生成、不花钱"
+                      title="重新下载并保存到本地和存储桶，不重新生成、不花钱"
                       className="border border-orange-400/50 px-1.5 py-0.5 text-[10px] hover:border-[#FCE300] hover:text-[#FCE300] transition-colors"
                       onClick={() => { void resaveCard(card.id) }}
                     >
@@ -1628,6 +1717,53 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
                       ? '↻ 重新生成'
                       : '▶ 生成'}
                 </button>
+                {hasResultVideo && (
+                  <details className="relative">
+                    <summary
+                      data-testid="vw-seed-audio-menu"
+                      className="list-none cursor-pointer border border-[#FCE300]/60 text-[#FCE300] text-sm font-bold px-3 py-2 hover:bg-[#FCE300]/10"
+                      title="在这张视频下面新建一张 Seed Audio 1.5 卡片。视频参考出带声成片；翻配换语言。上游同步请求可能要几分钟，边缘超时是 10 分钟。"
+                    >
+                      视频配音/配乐
+                    </summary>
+                    <div className="absolute left-0 top-full z-20 mt-1 min-w-[11rem] border border-[#3F3F46] bg-[#18181B] py-1 shadow-lg">
+                      <button
+                        type="button"
+                        className="block w-full px-3 py-2 text-left text-sm text-white/80 hover:bg-[#FCE300]/10 hover:text-[#FCE300]"
+                        onClick={(event) => {
+                          const root = (event.currentTarget.parentElement?.parentElement as HTMLDetailsElement | null)
+                          if (root) root.open = false
+                          const src = seedAudio15SourceVideoUrl(playbackSource)
+                            ?? playbackSource.localPath
+                            ?? ''
+                          addCards(
+                            [seedAudio15FollowUpCard('score', { src, name: '参考视频' })],
+                            { afterCardId: card.id },
+                          )
+                        }}
+                      >
+                        视频配音
+                      </button>
+                      <button
+                        type="button"
+                        className="block w-full px-3 py-2 text-left text-sm text-white/80 hover:bg-[#FCE300]/10 hover:text-[#FCE300]"
+                        onClick={(event) => {
+                          const root = (event.currentTarget.parentElement?.parentElement as HTMLDetailsElement | null)
+                          if (root) root.open = false
+                          const src = seedAudio15SourceVideoUrl(playbackSource)
+                            ?? playbackSource.localPath
+                            ?? ''
+                          addCards(
+                            [seedAudio15FollowUpCard('dub', { src, name: '参考视频' })],
+                            { afterCardId: card.id },
+                          )
+                        }}
+                      >
+                        视频翻配
+                      </button>
+                    </div>
+                  </details>
+                )}
                 {!gate.ok && gate.reason !== '提示词为空' && (
                   <span className="text-orange-400 text-[10px]">⚠ {gate.reason}</span>
                 )}

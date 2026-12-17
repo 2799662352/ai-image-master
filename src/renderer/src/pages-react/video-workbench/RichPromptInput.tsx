@@ -1,6 +1,6 @@
 // 富文本提示词输入 —— 移植自 soraui JimengRichInput(contentEditable 方案)。
 //
-// 机制:对外 value 始终是**纯文本**(内含 `【@图片1】` 等 token);渲染时 token
+// 机制:对外 value 始终是**纯文本**(内含 ` @Image1 ` / ` @Video1 ` / ` @Audio1 `);渲染时 token
 // 换成不可编辑的内联 chip(缩略图+标签),编辑时再从 DOM 反解析回纯文本。
 // `@` 触发建议弹层,三个独立分组(带分隔线):
 //   1. 「本卡素材」= 本卡已有素材(直接插 token);
@@ -97,7 +97,10 @@ interface RichPromptInputProps {
 
 const KIND_EMOJI: Record<MediaTokenKind, string> = { image: '🖼', video: '🎬', audio: '🎵' }
 const KIND_ZH_LABEL: Record<MediaTokenKind, string> = { image: '图片', video: '视频', audio: '音频' }
+const KIND_EN_LABEL: Record<MediaTokenKind, string> = { image: 'Image', video: 'Video', audio: 'Audio' }
+const EN_KIND: Record<string, MediaTokenKind> = { Image: 'image', Video: 'video', Audio: 'audio' }
 const TOKEN_RE_G = /【@(图片|视频|音频)(\d+)】/g
+const SEED_AUDIO_TOKEN_RE_G = /(^|[^A-Za-z0-9])@(Audio|Video|Image)(\d+)/g
 /** @ 弹层里两个补充分组各自的上限;本卡素材没有上限(见 suggestions 注释)。 */
 const PAGE_MATERIAL_SUGGESTION_CAP = 40
 const ASSET_SUGGESTION_CAP = 6
@@ -217,20 +220,27 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+function tokenChip(token: string, kind: MediaTokenKind, idx: string, label: string, refs: PromptMediaRef[]): string {
+  const ref = refs.find((item) => item.kind === kind && item.index1 === parseInt(idx, 10))
+  const thumb = ref?.thumbSrc
+    ? `<img src="${escapeHtml(ref.thumbSrc)}" class="vw-token-thumb" draggable="false" />`
+    : `<span class="vw-token-emoji">${KIND_EMOJI[kind]}</span>`
+  return (
+    `<span class="vw-token-node" contenteditable="false" data-token="${escapeHtml(token)}"` +
+    ` data-kind="${kind}" data-index="${idx}">${thumb}<span class="vw-token-label">${label}</span></span>`
+  )
+}
+
 /** 纯文本(含 token)→ 编辑器 HTML(token 渲染为 chip)。 */
 export function textToHtml(text: string, refs: PromptMediaRef[]): string {
   if (!text) return ''
   let html = escapeHtml(text).replace(/\n/g, '<br>')
   html = html.replace(TOKEN_RE_G, (match, zh: string, idx: string) => {
-    const kind = parseTokenZh(zh)
-    const ref = refs.find((r) => r.kind === kind && r.index1 === parseInt(idx, 10))
-    const thumb = ref?.thumbSrc
-      ? `<img src="${escapeHtml(ref.thumbSrc)}" class="vw-token-thumb" draggable="false" />`
-      : `<span class="vw-token-emoji">${KIND_EMOJI[kind]}</span>`
-    return (
-      `<span class="vw-token-node" contenteditable="false" data-token="${escapeHtml(match)}"` +
-      ` data-kind="${kind}" data-index="${idx}">${thumb}<span class="vw-token-label">${zh}${idx}</span></span>`
-    )
+    return tokenChip(match, parseTokenZh(zh), idx, `${zh}${idx}`, refs)
+  })
+  html = html.replace(SEED_AUDIO_TOKEN_RE_G, (_match, lead: string, en: string, idx: string) => {
+    const kind = EN_KIND[en] ?? 'audio'
+    return `${lead}${tokenChip(`@${en}${idx}`, kind, idx, `${en}${idx}`, refs)}`
   })
   return html
 }
@@ -517,12 +527,13 @@ export function RichPromptInput({
   const suggestions = useMemo<SuggestionItem[]>(() => {
     if (!popupOpen) return []
     const list: SuggestionItem[] = []
+    const slotLabel = (kind: MediaTokenKind, index1: number): string => `${KIND_EN_LABEL[kind]}${index1}`
     const ownCounts: Record<MediaTokenKind, number> = { image: 0, video: 0, audio: 0 }
     for (const ref of mediaRefs) {
       ownCounts[ref.kind] = Math.max(ownCounts[ref.kind], ref.index1)
+      const label = slotLabel(ref.kind, ref.index1)
       const zh = KIND_ZH_LABEL[ref.kind]
-      const label = `${zh}${ref.index1}`
-      if (!prefix || label.includes(prefix) || ref.name.toLowerCase().includes(prefix) || ref.kind.includes(prefix)) {
+      if (!prefix || label.toLowerCase().includes(prefix) || zh.includes(prefix) || ref.name.toLowerCase().includes(prefix) || ref.kind.includes(prefix)) {
         list.push({
           key: mediaToken(ref.kind, ref.index1),
           label,
@@ -538,14 +549,16 @@ export function RichPromptInput({
     for (let idx = 0; idx < pageHits.length; idx++) {
       if (pageCount >= PAGE_MATERIAL_SUGGESTION_CAP) break
       const hit = pageHits[idx]
+      const kindWord = KIND_EN_LABEL[hit.kind]
       const zh = KIND_ZH_LABEL[hit.kind]
       const fileName = resolveDisplayFileName(hit.material)
       const cardTag =
         hit.sourceCardNumber !== undefined ? `#${String(hit.sourceCardNumber).padStart(2, '0')}` : ''
-      const slotTag = hit.sourceIndex1 !== undefined ? `${zh}${hit.sourceIndex1}` : ''
+      const slotTag = hit.sourceIndex1 !== undefined ? slotLabel(hit.kind, hit.sourceIndex1) : ''
       const sourceLabel = cardTag && slotTag ? `${cardTag} ${slotTag}` : cardTag || fileName
       const nextIndex = ownCounts[hit.kind] + 1
-      const targetToken = `${zh}${nextIndex}`
+      const targetToken = slotLabel(hit.kind, nextIndex)
+      const inserted = mediaToken(hit.kind, nextIndex)
       const searchable = [
         fileName,
         sourceLabel,
@@ -553,6 +566,7 @@ export function RichPromptInput({
         slotTag,
         hit.sourceCardSummary ?? '',
         hit.kind,
+        kindWord,
         zh,
       ]
         .join(' ')
@@ -568,8 +582,8 @@ export function RichPromptInput({
           ? detailParts.join(' · ')
           : `其他卡片素材 · 选中加入本卡为${targetToken}`
       const title = hasOriginLabel
-        ? `来自 ${sourceLabel}（${fileName}${hit.sourceCardSummary ? ` · ${hit.sourceCardSummary}` : ''}）· 选中后自动加入本卡作为「${targetToken}」并插入【@${targetToken}】`
-        : `${fileName} · 选中后自动加入本卡作为「${targetToken}」并插入【@${targetToken}】`
+        ? `来自 ${sourceLabel}（${fileName}${hit.sourceCardSummary ? ` · ${hit.sourceCardSummary}` : ''}）· 选中后自动加入本卡作为「${targetToken}」并插入${inserted}`
+        : `${fileName} · 选中后自动加入本卡作为「${targetToken}」并插入${inserted}`
       list.push({
         key: `material:${hit.kind}:${hit.material.src.slice(0, 128)}`,
         label: sourceLabel,
@@ -585,7 +599,7 @@ export function RichPromptInput({
     for (const asset of assetHits.slice(0, ASSET_SUGGESTION_CAP)) {
       const kind: MediaTokenKind =
         asset.kind === 'video' ? 'video' : asset.kind === 'audio' ? 'audio' : 'image'
-      const targetToken = `${KIND_ZH_LABEL[kind]}${ownCounts[kind] + 1}`
+      const targetToken = slotLabel(kind, ownCounts[kind] + 1)
       list.push({
         key: `asset:${asset.assetId}`,
         label: asset.name,

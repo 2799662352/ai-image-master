@@ -1,13 +1,10 @@
-// 提示词素材引用 token 工具 —— 移植自 soraui 旧工作台。
-//
-// token 形态:`【@图片1】/【@视频2】/【@音频1】`(序号 1 起,对应同类素材列表
-// 下标+1)。提交时主进程 normalizeSeedancePromptReferences 只把这层 chip 外壳解成
-// 上游认识的 `@图片1`(`@` 保留,其余提示词原样发送),渲染端只负责 token 的插入/
-// 删除/序号维护与 chip 展示。
+// 提示词素材引用 token。所有模型都用 `@Image1` / `@Video1` / `@Audio1`
+// (序号 1 起,对应同类素材列表下标+1)。插入时前后各留一个空格。
+// 旧的 `【@图片1】` 会换成带空格的英文 token。渲染端负责插入、删除和序号。
 
 export type MediaTokenKind = 'image' | 'video' | 'audio'
 
-export const MEDIA_TOKEN_RE = /【@(图片|视频|音频)(\d+)】/g
+export const MEDIA_TOKEN_RE = /(?:【@(图片|视频|音频)(\d+)】)|(?:@(Image|Video|Audio)(\d+))/g
 
 export const KIND_ZH: Record<MediaTokenKind, '图片' | '视频' | '音频'> = {
   image: '图片',
@@ -17,8 +14,41 @@ export const KIND_ZH: Record<MediaTokenKind, '图片' | '视频' | '音频'> = {
 
 const ZH_KIND: Record<string, MediaTokenKind> = { 图片: 'image', 视频: 'video', 音频: 'audio' }
 
-export function mediaToken(kind: MediaTokenKind, index1: number): string {
-  return `【@${KIND_ZH[kind]}${index1}】`
+/** 保留旧参数。所有模型现在都插入英文 token。 */
+export type PromptTokenStyle = 'zh' | 'seed-audio'
+
+const TOKEN_EN: Record<MediaTokenKind, 'Image' | 'Video' | 'Audio'> = {
+  image: 'Image',
+  video: 'Video',
+  audio: 'Audio',
+}
+
+const ZH_TO_EN: Record<string, 'Image' | 'Video' | 'Audio'> = {
+  图片: 'Image',
+  视频: 'Video',
+  音频: 'Audio',
+}
+
+export function mediaToken(kind: MediaTokenKind, index1: number, _style?: PromptTokenStyle): string {
+  return `@${TOKEN_EN[kind]}${index1}`
+}
+
+/** 旧 `【@图片1】` 换成 `@Image1`，并在两侧补上空格。已经是英文 token 的不动。 */
+export function normalizeSeedAudioAtTokens(prompt: string): string {
+  return prompt.replace(/【@(图片|视频|音频)(\d+)】/g, (match, zh: string, index: string, offset: number, source: string) => {
+    const token = `@${ZH_TO_EN[zh] ?? 'Image'}${index}`
+    const before = offset > 0 ? source[offset - 1] : ''
+    const after = source[offset + match.length] ?? ''
+    const lead = before && !/\s/.test(before) ? ' ' : ''
+    const trail = after && !/\s/.test(after) ? ' ' : ''
+    return `${lead}${token}${trail}`
+  }).replace(/[ \t]{2,}/g, ' ')
+}
+
+function replaceSeedAudioToken(prompt: string, kind: MediaTokenKind, index1: number, replacement: string): string {
+  const word = TOKEN_EN[kind]
+  const pattern = new RegExp(`(^|[^A-Za-z])@${word}${index1}(?!\\d)`, 'g')
+  return prompt.replace(pattern, (_match, lead: string) => `${lead}${replacement}`)
 }
 
 export function parseTokenZh(zh: string): MediaTokenKind {
@@ -30,20 +60,22 @@ export function parseTokenZh(zh: string): MediaTokenKind {
  * 移植自 soraui JimengStyleEditor.removeMedia(占位符法防连环替换)。
  * @param removedIndex1 被删素材的 1 起序号
  */
-export function removeTokenAndReindex(prompt: string, kind: MediaTokenKind, removedIndex1: number): string {
-  const zh = KIND_ZH[kind]
-  let next = prompt
-  // 1. 删除被移除素材的 token(可能带前后空格,压成单空格)
-  next = next.split(`【@${zh}${removedIndex1}】`).join('')
-  // 2. 更大的序号整体 -1:先换成占位符再回填,避免 4→3 之后又被 3→2 二次替换
-  const PH = (i: number) => `\u0000PH_${zh}_${i}\u0000`
-  for (let i = removedIndex1 + 1; i <= 99; i++) {
-    next = next.split(`【@${zh}${i}】`).join(PH(i - 1))
+export function removeTokenAndReindex(
+  prompt: string,
+  kind: MediaTokenKind,
+  removedIndex1: number,
+  _style?: PromptTokenStyle,
+): string {
+  const word = TOKEN_EN[kind]
+  let next = replaceSeedAudioToken(normalizeSeedAudioAtTokens(prompt), kind, removedIndex1, '')
+  const placeholder = (index: number) => `\u0000PH_${word}_${index}\u0000`
+  for (let index = removedIndex1 + 1; index <= 99; index += 1) {
+    next = replaceSeedAudioToken(next, kind, index, placeholder(index - 1))
   }
-  for (let i = removedIndex1; i <= 98; i++) {
-    next = next.split(PH(i)).join(`【@${zh}${i}】`)
+  for (let index = removedIndex1; index <= 98; index += 1) {
+    next = next.split(placeholder(index)).join(`@${word}${index}`)
   }
-  return next
+  return next.replace(/[ \t]{2,}/g, ' ')
 }
 
 /**
@@ -56,26 +88,27 @@ export function remapTokensForMove(
   kind: MediaTokenKind,
   fromIndex1: number,
   toIndex1: number,
+  _style?: PromptTokenStyle,
 ): string {
-  if (fromIndex1 === toIndex1) return prompt
-  const zh = KIND_ZH[kind]
+  if (fromIndex1 === toIndex1) return normalizeSeedAudioAtTokens(prompt)
+  const word = TOKEN_EN[kind]
+  const source = normalizeSeedAudioAtTokens(prompt)
   const lo = Math.min(fromIndex1, toIndex1)
   const hi = Math.max(fromIndex1, toIndex1)
-  /** 旧序号 → 新序号(区间外不动)。 */
-  const mapIndex = (i: number): number => {
-    if (i === fromIndex1) return toIndex1
-    if (fromIndex1 < toIndex1) return i > fromIndex1 && i <= toIndex1 ? i - 1 : i
-    return i >= toIndex1 && i < fromIndex1 ? i + 1 : i
+  const mapIndex = (index: number): number => {
+    if (index === fromIndex1) return toIndex1
+    if (fromIndex1 < toIndex1) return index > fromIndex1 && index <= toIndex1 ? index - 1 : index
+    return index >= toIndex1 && index < fromIndex1 ? index + 1 : index
   }
-  const PH = (i: number) => `\u0000MV_${zh}_${i}\u0000`
-  let next = prompt
-  for (let i = lo; i <= hi; i++) {
-    next = next.split(`【@${zh}${i}】`).join(PH(mapIndex(i)))
+  const placeholder = (index: number) => `\u0000MV_${word}_${index}\u0000`
+  let next = source
+  for (let index = lo; index <= hi; index += 1) {
+    next = replaceSeedAudioToken(next, kind, index, placeholder(mapIndex(index)))
   }
-  for (let i = lo; i <= hi; i++) {
-    next = next.split(PH(i)).join(`【@${zh}${i}】`)
+  for (let index = lo; index <= hi; index += 1) {
+    next = next.split(placeholder(index)).join(`@${word}${index}`)
   }
-  return next
+  return next.replace(/[ \t]{2,}/g, ' ')
 }
 
 export interface AtDetection {

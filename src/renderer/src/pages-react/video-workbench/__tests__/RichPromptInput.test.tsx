@@ -47,6 +47,13 @@ describe('textToHtml / extractPlainText 互转', () => {
     expect(html).toContain('vw-token-emoji') // 视频无缩略图 → emoji
   })
 
+  it('Seed Audio 的 @Audio1 / @Video1 / @Image1 也渲染成 chip', () => {
+    const html = textToHtml('用 @Audio1 配 @Video2', [])
+    expect(html).toContain('data-token="@Audio1"')
+    expect(html).toContain('data-token="@Video2"')
+    expect(html).toContain('vw-token-label">Audio1')
+  })
+
   it('HTML 特殊字符被转义,换行转 br', () => {
     const html = textToHtml('<b>x</b>\ny', [])
     expect(html).toBe('&lt;b&gt;x&lt;/b&gt;<br>y')
@@ -80,12 +87,12 @@ describe('RichPromptInput @ 建议', () => {
       fireEvent.input(editor)
     })
     const popup = await screen.findByTestId('vw-at-popup')
-    expect(popup.textContent).toContain('图片1')
+    expect(popup.textContent).toContain('Image1')
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /图片1/ }))
+      fireEvent.click(screen.getByRole('button', { name: /Image1/ }))
     })
-    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('【@图片1】'))
+    expect(onChange).toHaveBeenLastCalledWith('@Image1 ')
   })
 
   it('人像库建议:选中先 onPickAsset 回填素材,再按返回序号插 token', async () => {
@@ -126,7 +133,7 @@ describe('RichPromptInput @ 建议', () => {
       fireEvent.click(item)
     })
     expect(onPickAsset).toHaveBeenCalledWith(asset)
-    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('【@图片3】'))
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('@Image3'))
   })
 })
 
@@ -164,11 +171,11 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
 
     const text = popup.textContent ?? ''
     const iOwnHeader = text.indexOf('本卡素材')
-    const iExisting = text.indexOf('图片1')
+    const iExisting = text.indexOf('Image1')
     const iPageHeader = text.indexOf('本页其他卡片素材')
-    const iCross = text.indexOf('#01 图片1')
+    const iCross = text.indexOf('#01 Image1')
     const iCrossFile = text.indexOf('0001.jpg')
-    const iTargetBadge = text.indexOf('+图片2')
+    const iTargetBadge = text.indexOf('+Image2')
     const iAssetHeader = text.indexOf('人像库')
     const iAsset = text.indexOf('赛博猫')
     expect(iOwnHeader).toBeGreaterThanOrEqual(0)
@@ -207,13 +214,13 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
     const editor = screen.getByRole('textbox')
     await typeInEditor(editor, '@#04')
     const popup = await screen.findByTestId('vw-at-popup')
-    expect(popup.textContent).toContain('#04 图片2')
+    expect(popup.textContent).toContain('#04 Image2')
     expect(popup.textContent).toContain('0024.jpg')
-    expect(popup.textContent).not.toContain('#01 图片1')
+    expect(popup.textContent).not.toContain('#01 Image1')
 
     await typeInEditor(editor, '@金冠')
-    expect(popup.textContent).toContain('#04 图片2')
-    expect(popup.textContent).not.toContain('#01 图片1')
+    expect(popup.textContent).toContain('#04 Image2')
+    expect(popup.textContent).not.toContain('#01 Image1')
   })
 
   it('本页其他卡片的本地路径图片自动经缩略图解析出 <img> 而非 emoji 占位', async () => {
@@ -276,7 +283,7 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
     )
     const editor = screen.getByRole('textbox')
     await typeInEditor(editor, '@')
-    const item = await screen.findByRole('button', { name: /#01 图片1/ })
+    const item = await screen.findByRole('button', { name: /#01 Image1/ })
     await act(async () => {
       fireEvent.click(item)
     })
@@ -321,10 +328,10 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
     await screen.findByRole('button', { name: /赛博猫/ })
 
     // 本卡素材全在:第 13 张、第 22 张、视频 3、音频 2 都要能选到
-    expect(screen.getByRole('button', { name: /图片13/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /图片22/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /视频3/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /音频2/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Image13/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Image22/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Video3/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Audio2/ })).toBeTruthy()
     const existing = popup.querySelectorAll('button[data-source="existing"]')
     expect(existing).toHaveLength(27)
     // 其他卡片素材与人像库不被本卡素材挤掉
@@ -349,7 +356,7 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
     await screen.findByRole('button', { name: /赛博猫/ })
 
     // 初始高亮在「本卡素材」组第 1 项
-    expect(screen.getByRole('button', { name: /图片1/ }).className).toContain('vw-at-active')
+    expect(screen.getByRole('button', { name: /Image1/ }).className).toContain('vw-at-active')
     // ↓ 跨过组边界移到「人像库」项
     await act(async () => {
       fireEvent.keyDown(editor, { key: 'ArrowDown' })
@@ -359,7 +366,7 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
     await act(async () => {
       fireEvent.keyDown(editor, { key: 'ArrowUp' })
     })
-    expect(screen.getByRole('button', { name: /图片1/ }).className).toContain('vw-at-active')
+    expect(screen.getByRole('button', { name: /Image1/ }).className).toContain('vw-at-active')
 
     await act(async () => {
       fireEvent.keyDown(editor, { key: 'ArrowDown' })
@@ -368,7 +375,7 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
       fireEvent.keyDown(editor, { key: 'Enter' })
     })
     expect(onPickAsset).toHaveBeenCalledWith(ASSET)
-    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('【@图片2】'))
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('@Image2'))
   })
 
   it('选中其他卡片素材:onPickMaterial 入本卡并按返回序号插 token', async () => {
@@ -384,12 +391,12 @@ describe('@ 建议分组(本卡素材 / 本页其他卡片素材 / 人像库)', 
       />,
     )
     await typeInEditor(screen.getByRole('textbox'), '@')
-    const item = await screen.findByRole('button', { name: /#01 图片1/ })
+    const item = await screen.findByRole('button', { name: /#01 Image1/ })
     await act(async () => {
       fireEvent.click(item)
     })
     expect(onPickMaterial).toHaveBeenCalledWith(PAGE_MATERIAL)
-    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('【@图片5】'))
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining('@Image5'))
   })
 })
 

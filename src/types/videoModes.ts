@@ -22,8 +22,19 @@ export type VideoWorkbenchMode =
   | 'multimodal_ref'
   | 'edit_video'
   | 'extend_video'
+  | 'audio_video'
+  | 'audio_av'
+  | 'audio_dub'
+  | 'audio_text'
+  | 'audio_ref'
+  | 'audio_image'
+  | 'audio_separate'
 
-/** 全部模式，按 UI 里的展示顺序。能力表的 `modes` 从中取子集。 */
+/**
+ * Seedance / 万相 / 可灵共用的视频模式，按 UI 展示顺序。
+ * 能力表里写 `modes: ALL_VIDEO_WORKBENCH_MODES` 的模型拿到的就是这一份。
+ * Seed Audio 的模式不在这里，否则每张视频卡都会多出「视频参考 / 翻配」。
+ */
 export const ALL_VIDEO_WORKBENCH_MODES: readonly VideoWorkbenchMode[] = [
   'text2video',
   'first_frame',

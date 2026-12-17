@@ -19,6 +19,7 @@ import {
   mutatePortraitOverlay,
   onPortraitOverlayChange,
 } from './portraitOverlay'
+import { persistAudioBytes } from './persistAudio'
 import { persistVideoBytes, type PersistVideoDeps } from './persistVideo'
 import { normalizeSeedancePromptReferences } from './promptReferences'
 import {
@@ -808,6 +809,34 @@ export function initSeedanceRuntime(opts: {
   ipcMain.removeHandler('video-workbench:repersist')
   ipcMain.handle('video-workbench:repersist', async (_event, payload: Record<string, unknown>) => {
     const videoUrl = typeof payload?.videoUrl === 'string' ? payload.videoUrl : undefined
+    const audioUrl = typeof payload?.audioUrl === 'string' ? payload.audioUrl : undefined
+    const audioBase64 = typeof payload?.audioBase64 === 'string' ? payload.audioBase64 : undefined
+    // 纯音频没有视频任务可重查。有地址或 base64 就当次下载 / 落盘再上传。
+    if (!videoUrl && (audioUrl || audioBase64)) {
+      try {
+        const saved = await persistAudioBytes({
+          audioUrl,
+          audioBase64,
+          model: String(payload?.model ?? 'seed-audio-1.5'),
+          threadId: typeof payload?.threadId === 'string' ? payload.threadId : undefined,
+        }, {
+          download: persistDeps.downloadVideo,
+          writeFile: (p, data) => fs.writeFile(p, data),
+          ingest: persistDeps.ingest,
+          relayFileToCos: persistDeps.relayFileToCos,
+          stat: persistDeps.stat,
+          mkdir: persistDeps.mkdir,
+          unlink: persistDeps.unlink,
+          downloadsDir: persistDeps.downloadsDir,
+          fallbackThreadId: persistDeps.fallbackThreadId,
+          uuid: persistDeps.uuid,
+          join: persistDeps.join,
+        })
+        return { ok: true, localPath: saved.localPath, remoteUrl: saved.remoteUrl }
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+    }
     const taskId = typeof payload?.taskId === 'string' ? payload.taskId : ''
     // taskId 是持久句柄，凭它就能重查出一条新签发的地址；旧地址只是兜底。
     // 两个都没有才是真没救。
