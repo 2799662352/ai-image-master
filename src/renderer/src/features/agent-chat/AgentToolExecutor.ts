@@ -13,7 +13,7 @@ import {
   resolveLayerSplitChannel,
 } from './imageChannels'
 import { gifSvgUnsupportedReason, nb3UnsupportedReason } from '../../../../shared/imageModelParams'
-import { recordCodexArtifact } from './codexArtifactPersistence'
+import { imageInsertCursorFields, recordCodexArtifact, takeImageInsertCursor } from './codexArtifactPersistence'
 import { buildLightArtifacts, deriveArtifactFileName } from './buildLightArtifacts'
 import {
   DETACHED_OUTPUT_THREAD_ID,
@@ -1698,7 +1698,7 @@ export class AgentToolExecutor {
     // immediately with empty paths and let persistence settle in the
     // background. Codex must NEVER wait on bookkeeping for an image the user
     // is already looking at.
-    const persistence = this.persistArtifacts(request, images, requestThreadId)
+    const persistence = this.persistArtifacts(request, images, requestThreadId, bubble.itemId)
     const settled = await Promise.race([
       persistence,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), PERSISTENCE_BUDGET_MS)),
@@ -1823,6 +1823,7 @@ export class AgentToolExecutor {
     request: GenerateImageParams,
     images: string[],
     threadId: string | undefined,
+    bubbleItemId: string | undefined,
   ): Promise<{ historyId: number | string | null; paths: string[] }> {
     try {
       const [historyId, paths] = await Promise.all([
@@ -1842,6 +1843,7 @@ export class AgentToolExecutor {
       // ONLY for a call a chat owns. This anchor is what makes an image
       // reappear in a chat after every reload — written under a guessed thread
       // it turned a one-off misplaced bubble into a permanent one.
+      const cursor = takeImageInsertCursor(bubbleItemId)
       if (historyId != null && threadId) {
         recordCodexArtifact(threadId, {
           id: `codex-artifact-${historyId}`,
@@ -1849,10 +1851,12 @@ export class AgentToolExecutor {
           prompt: request.prompt,
           historyId,
           paths,
+          ...imageInsertCursorFields(cursor),
         })
       }
       return { historyId, paths }
     } catch (error) {
+      takeImageInsertCursor(bubbleItemId)
       console.error('[AgentToolExecutor] post-generation persistence failed:', error)
       return { historyId: null, paths: [] }
     }

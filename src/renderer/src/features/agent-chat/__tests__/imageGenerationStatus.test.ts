@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAgentChatStore } from '../store'
+import { takeImageInsertCursor } from '../codexArtifactPersistence'
 import type { ArtifactItem, AttachmentRef } from '../../../../../types/agent-timeline'
 
 function ref(id: string): AttachmentRef {
@@ -80,6 +81,76 @@ describe('image-generation status machine', () => {
     expect(item.artifacts).toHaveLength(1)
     expect(item.artifacts[0].uri).toBe('D:\\imgs\\a.png')
     expect(item.artifacts[0].uri.startsWith('data:')).toBe(false)
+  })
+
+  it('beginImageGeneration remembers the text it was inserted after', () => {
+    useAgentChatStore.setState({
+      messages: [
+        {
+          id: 'a',
+          role: 'assistant',
+          createdAt: 1,
+          items: [{ type: 'text', id: 'text-1', startedAt: 1, content: 'hello' }],
+        },
+      ],
+    })
+    const id = useAgentChatStore.getState().beginImageGeneration('a cat')
+    expect(takeImageInsertCursor(id)).toEqual({ afterItemId: 'text-1', afterOffset: 5 })
+    expect(takeImageInsertCursor(id)).toBeUndefined()
+  })
+
+  it('beginImageGeneration on a background thread reads that thread, not the open one', () => {
+    useAgentChatStore.setState({
+      threadId: 'active',
+      messages: [
+        {
+          id: 'a',
+          role: 'assistant',
+          createdAt: 1,
+          items: [{ type: 'text', id: 'active-text', startedAt: 1, content: 'nope' }],
+        },
+      ],
+      threadSlices: {
+        other: {
+          messages: [
+            {
+              id: 'o',
+              role: 'assistant',
+              createdAt: 1,
+              items: [{ type: 'text', id: 'other-text', startedAt: 1, content: 'yes' }],
+            },
+          ],
+          isRunning: true,
+        },
+      },
+    })
+    try {
+      const id = useAgentChatStore.getState().beginImageGeneration('a cat', 'other')
+      expect(takeImageInsertCursor(id)).toEqual({ afterItemId: 'other-text', afterOffset: 3 })
+      expect(useAgentChatStore.getState().messages).toHaveLength(1)
+      expect(useAgentChatStore.getState().threadSlices.other.messages).toHaveLength(2)
+    } finally {
+      useAgentChatStore.setState({ threadId: undefined, threadSlices: {} })
+    }
+  })
+
+  it('does not remember a cursor for audio, and a failed image drops its cursor', () => {
+    useAgentChatStore.setState({
+      messages: [
+        {
+          id: 'a',
+          role: 'assistant',
+          createdAt: 1,
+          items: [{ type: 'text', id: 'text-1', startedAt: 1, content: 'hello' }],
+        },
+      ],
+    })
+    const audioId = useAgentChatStore.getState().beginImageGeneration('a sound', undefined, 'audio')
+    expect(takeImageInsertCursor(audioId)).toBeUndefined()
+
+    const imageId = useAgentChatStore.getState().beginImageGeneration('a cat')
+    useAgentChatStore.getState().failImageGeneration(imageId, 'rate limit')
+    expect(takeImageInsertCursor(imageId)).toBeUndefined()
   })
 
   it('replaceImageArtifacts on an unknown id is a no-op (same array reference)', () => {

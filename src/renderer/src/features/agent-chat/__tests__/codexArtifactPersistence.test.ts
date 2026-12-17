@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { Message } from '../../../../../types/agent-timeline'
+import type { Message, TimelineItem } from '../../../../../types/agent-timeline'
 import {
+  captureImageInsertCursor,
   clearCodexArtifacts,
   getCodexArtifacts,
   mergeCodexArtifacts,
@@ -16,6 +17,23 @@ function userMsg(id: string, createdAt: number): Message {
     createdAt,
     items: [{ type: 'text', id: `${id}-t`, startedAt: createdAt, content: 'hi' }],
   }
+}
+
+function assistantMsg(id: string, createdAt: number): Message {
+  return {
+    id,
+    role: 'assistant',
+    createdAt,
+    items: [{ type: 'text', id: `${id}-t`, startedAt: createdAt, content: 'reply' }],
+  }
+}
+
+function textItem(id: string, content: string): TimelineItem {
+  return { type: 'text', id, startedAt: 1, content }
+}
+
+function textOf(message: Message): string[] {
+  return message.items.flatMap((item) => (item.type === 'text' ? [item.content] : []))
 }
 
 describe('codexArtifactPersistence', () => {
@@ -44,7 +62,7 @@ describe('codexArtifactPersistence', () => {
     expect(getCodexArtifacts(THREAD)).toEqual([])
   })
 
-  it('rebuilds an artifact bubble from the history URLs and appends it after the server messages', () => {
+  it('rebuilds an artifact bubble from the history URLs and puts it back on its turn', () => {
     recordCodexArtifact(THREAD, { id: 'codex-artifact-7', createdAt: 150, prompt: 'orange cat', historyId: 7 })
     const server = [userMsg('u1', 100), userMsg('u2', 200)]
 
@@ -52,9 +70,10 @@ describe('codexArtifactPersistence', () => {
       id === 7 ? ['https://cdn.example/cat.png'] : undefined,
     )
 
-    // Appended at the END — matches where `beginImageGeneration` put it live.
-    expect(merged.map((m) => m.id)).toEqual(['u1', 'u2', 'msg-codex-artifact-7'])
-    const bubble = merged[2]
+    // The image finished during the first turn, so it sits before the next
+    // user message instead of sliding to the bottom of the thread.
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'msg-codex-artifact-7', 'u2'])
+    const bubble = merged[1]
     expect(bubble.role).toBe('assistant')
     const item = bubble.items[0]
     expect(item.type).toBe('artifact')
@@ -116,19 +135,167 @@ describe('codexArtifactPersistence', () => {
     expect(merged.map((m) => m.id)).toEqual(['u1', 'u2', 'msg-codex-artifact-7'])
   })
 
-  it('appends multiple anchors after the server messages, ordered among themselves by createdAt', () => {
-    recordCodexArtifact(THREAD, { id: 'codex-artifact-2', createdAt: 320, historyId: 2 })
-    recordCodexArtifact(THREAD, { id: 'codex-artifact-1', createdAt: 120, historyId: 1 })
-    const server = [userMsg('u1', 100), userMsg('u2', 300)]
+  it('puts each image under the turn that produced it, after that turn’s reply', () => {
+    recordCodexArtifact(THREAD, { id: 'late', createdAt: 350, historyId: 2 })
+    recordCodexArtifact(THREAD, { id: 'early', createdAt: 150, historyId: 1 })
+    const server = [
+      userMsg('u1', 100),
+      assistantMsg('a1', 180),
+      userMsg('u2', 300),
+      assistantMsg('a2', 400),
+    ]
+
+    const merged = mergeCodexArtifacts(THREAD, server, (id) => [`https://cdn.example/${id}.png`])
+
+    // Anchor time is before turn_completed, but the bubble still stays under
+    // that turn’s assistant text — not above it, and not piled at the bottom.
+    expect(merged.map((m) => m.id)).toEqual([
+      'u1',
+      'a1',
+      'msg-early',
+      'u2',
+      'a2',
+      'msg-late',
+    ])
+  })
+
+  it('keeps two images from the same turn together, in the order they finished', () => {
+    recordCodexArtifact(THREAD, { id: 'second', createdAt: 160, historyId: 2 })
+    recordCodexArtifact(THREAD, { id: 'first', createdAt: 140, historyId: 1 })
+    const server = [userMsg('u1', 100), assistantMsg('a1', 200), userMsg('u2', 300)]
 
     const merged = mergeCodexArtifacts(THREAD, server, (id) => [`https://cdn.example/${id}.png`])
 
     expect(merged.map((m) => m.id)).toEqual([
       'u1',
+      'a1',
+      'msg-first',
+      'msg-second',
       'u2',
-      'msg-codex-artifact-1',
-      'msg-codex-artifact-2',
     ])
+  })
+
+  it('remembers the insert cursor on the anchor', () => {
+    recordCodexArtifact(THREAD, {
+      id: 'mid',
+      createdAt: 150,
+      historyId: 1,
+      afterItemId: 'before',
+      afterOffset: 5,
+    })
+    expect(getCodexArtifacts(THREAD)[0]).toMatchObject({ afterItemId: 'before', afterOffset: 5 })
+  })
+
+  it('puts an image back between the two text items it interrupted', () => {
+    recordCodexArtifact(THREAD, {
+      id: 'mid',
+      createdAt: 150,
+      historyId: 1,
+      afterItemId: 'before',
+      afterOffset: 'hello'.length,
+    })
+    const server: Message[] = [
+      userMsg('u1', 100),
+      {
+        id: 'a1',
+        role: 'assistant',
+        createdAt: 9_000_000_000_000,
+        items: [textItem('before', 'hello'), textItem('after', 'world')],
+      },
+      userMsg('u2', 9_000_000_000_000),
+    ]
+
+    const merged = mergeCodexArtifacts(THREAD, server, () => ['https://cdn.example/mid.png'])
+
+    // Server timestamps are the reopen clock. The cursor still wins, so the
+    // image does not drop to the bottom of the thread or sit under the reply.
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'msg-mid', 'a1:after:1', 'u2'])
+    expect(textOf(merged[1])).toEqual(['hello'])
+    expect(merged[2].items[0].type).toBe('artifact')
+    expect(textOf(merged[3])).toEqual(['world'])
+  })
+
+  it('splits one text item where the image was opened, and keeps a second image in order', () => {
+    recordCodexArtifact(THREAD, {
+      id: 'later',
+      createdAt: 180,
+      historyId: 2,
+      afterItemId: 'body',
+      afterOffset: 8,
+    })
+    recordCodexArtifact(THREAD, {
+      id: 'earlier',
+      createdAt: 140,
+      historyId: 1,
+      afterItemId: 'body',
+      afterOffset: 3,
+    })
+    const server: Message[] = [
+      userMsg('u1', 100),
+      {
+        id: 'a1',
+        role: 'assistant',
+        createdAt: 200,
+        items: [textItem('body', 'abcdefghij')],
+      },
+    ]
+
+    const merged = mergeCodexArtifacts(THREAD, server, (id) => [`https://cdn.example/${id}.png`])
+
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'msg-earlier', 'a1:after:1', 'msg-later', 'a1:after:2'])
+    expect(textOf(merged[1])).toEqual(['abc'])
+    expect(textOf(merged[3])).toEqual(['defgh'])
+    expect(textOf(merged[5])).toEqual(['ij'])
+    expect(merged[3].items[0]).toMatchObject({ type: 'text', id: 'body:c3' })
+    expect(merged[5].items[0]).toMatchObject({ type: 'text', id: 'body:c8' })
+  })
+
+  it('keeps an image that opened before any assistant text above that text', () => {
+    recordCodexArtifact(THREAD, {
+      id: 'first',
+      createdAt: 120,
+      historyId: 1,
+      afterItemId: 'u1-t',
+      afterOffset: 2,
+    })
+    const server = [userMsg('u1', 100), assistantMsg('a1', 200)]
+
+    const merged = mergeCodexArtifacts(THREAD, server, () => ['https://cdn.example/first.png'])
+
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'msg-first', 'a1'])
+    expect(textOf(merged[0])).toEqual(['hi'])
+    expect(textOf(merged[2])).toEqual(['reply'])
+  })
+
+  it('falls back to the bottom of the turn when the recorded item is gone', () => {
+    recordCodexArtifact(THREAD, {
+      id: 'orphan',
+      createdAt: 150,
+      historyId: 1,
+      afterItemId: 'missing',
+      afterOffset: 3,
+    })
+    const server = [userMsg('u1', 100), assistantMsg('a1', 180), userMsg('u2', 300)]
+
+    const merged = mergeCodexArtifacts(THREAD, server, () => ['https://cdn.example/orphan.png'])
+
+    expect(merged.map((m) => m.id)).toEqual(['u1', 'a1', 'msg-orphan', 'u2'])
+  })
+
+  it('captureImageInsertCursor skips a live artifact bubble and records the text in front of it', () => {
+    const cursor = captureImageInsertCursor([
+      {
+        id: 'a',
+        role: 'assistant',
+        createdAt: 1,
+        items: [
+          textItem('t', 'hello'),
+          { type: 'artifact', id: 'img', startedAt: 2, artifacts: [], status: 'generating' },
+        ],
+      },
+    ])
+    expect(cursor).toEqual({ afterItemId: 't', afterOffset: 5 })
+    expect(captureImageInsertCursor([])).toBeUndefined()
   })
 
   it('skips anchors whose history record no longer resolves to a URL', () => {

@@ -22,7 +22,7 @@
 import { ServiceRegistry, SERVICE_KEYS } from '../../services/ServiceBridge'
 import type { HistoryDataService } from '../history'
 import { openGenerationBubble, type GenerationBubble } from './detachedToolOutput'
-import { recordCodexArtifact } from './codexArtifactPersistence'
+import { imageInsertCursorFields, recordCodexArtifact, takeImageInsertCursor } from './codexArtifactPersistence'
 import type { AttachmentRef } from '../../../../types/agent-timeline'
 import type { SeedanceTaskUpdate } from '../../../../types/seedance'
 
@@ -98,8 +98,13 @@ function dirOf(filePath: string): string | undefined {
 async function persistHistory(update: SeedanceTaskUpdate, task: TrackedTask): Promise<void> {
   // 历史记录优先存永久 COS URL(remoteUrl):重启 / 链接过期都不丢；
   // 仅当 COS 转存失败时退回本地 file:// 路径。
-  if (task.historyRecorded || (!update.remoteUrl && !update.localPath)) return
+  if (task.historyRecorded) return
+  if (!update.remoteUrl && !update.localPath) {
+    takeImageInsertCursor(task.bubble.itemId)
+    return
+  }
   task.historyRecorded = true
+  const cursor = takeImageInsertCursor(task.bubble.itemId)
   const durableUrl = update.remoteUrl ?? (update.localPath ? toFileUrl(update.localPath) : undefined)
   if (!durableUrl) return
   try {
@@ -124,6 +129,7 @@ async function persistHistory(update: SeedanceTaskUpdate, task: TrackedTask): Pr
         // 本地路径仅作为 COS URL 未解析时的兜底(anchor.paths)。
         ...(update.localPath ? { paths: [update.localPath] } : {}),
         kind: 'video',
+        ...imageInsertCursorFields(cursor),
       })
     }
   } catch (error) {
@@ -186,6 +192,7 @@ export function handleSeedanceTaskUpdate(update: SeedanceTaskUpdate): void {
           bubble.annotate({ status: 'pending' })
           return
         case 'failed':
+          takeImageInsertCursor(bubble.itemId)
           bubble.annotate({ status: 'failed' })
           tracked.delete(key)
           return

@@ -61,7 +61,12 @@ import {
 import { contextUsedPercent } from './contextWindowDefaults'
 import { DEFAULT_IMAGE_CHANNEL_ID, isSelectableImageChannel } from './imageChannels'
 import { useFileExplorerStore } from '../file-explorer/store'
-import { rehydrateCodexArtifacts } from './codexArtifactPersistence'
+import {
+  captureImageInsertCursor,
+  rehydrateCodexArtifacts,
+  rememberImageInsertCursor,
+  takeImageInsertCursor,
+} from './codexArtifactPersistence'
 import { appendStreamedDiff } from '../../../../shared/diffUtils'
 import { getAgentApi } from '../../utils/agentBridge'
 
@@ -1899,6 +1904,17 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   beginImageGeneration: (prompt, threadId, mediaKind) => {
     const itemId = createId()
     set((s) => {
+      // Audio is not rehydrated from this anchor. Image and video are, and the
+      // slot has to be captured now: later text lands on this bubble, so the
+      // cursor would no longer be "what was already on screen".
+      if (mediaKind !== 'audio') {
+        const target = threadId ?? s.threadId
+        const current =
+          target == null || target === s.threadId
+            ? s.messages
+            : (s.threadSlices[target]?.messages ?? EMPTY_THREAD_SLICE.messages)
+        rememberImageInsertCursor(itemId, captureImageInsertCursor(current))
+      }
       const now = Date.now()
       const item: TimelineItem = {
         type: 'artifact',
@@ -1925,7 +1941,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         })),
       ),
     ),
-  failImageGeneration: (itemId, error, threadId) =>
+  failImageGeneration: (itemId, error, threadId) => {
+    takeImageInsertCursor(itemId)
     set((s) =>
       patchThreadMessages(s, threadId, (msgs) =>
         mapArtifactItem(msgs, itemId, (item) => ({
@@ -1935,7 +1952,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
           endedAt: Date.now(),
         })),
       ),
-    ),
+    )
+  },
   updateGenerationProgress: (itemId, progressText, threadId) =>
     set((s) =>
       patchThreadMessages(s, threadId, (msgs) =>
