@@ -11,6 +11,7 @@ import { RewoundTurnsDrawer } from './RewoundTurnsDrawer'
 import { ThreadCommandPalette } from './ThreadCommandPalette'
 import { ThreadSidebar } from './ThreadSidebar'
 import { GoalChip } from './GoalChip'
+import { PersistentChip } from './PersistentChip'
 import { TokenUsageMeter } from './TokenUsageMeter'
 import { CodexApprovalPrompt } from './CodexApprovalPrompt'
 import { CodexUserInputPrompt } from './CodexUserInputPrompt'
@@ -452,6 +453,7 @@ export function AgentChatPanel() {
               </button>
             </div>
           ) : null}
+          <PersistentChip />
           {activeGoal ? <GoalChip goal={activeGoal} /> : null}
         </header>
 

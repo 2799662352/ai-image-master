@@ -22,8 +22,8 @@ describe('resolvePlanReasoningEffort', () => {
 describe('normaliseSupportedPlanEfforts', () => {
   it('keeps every model effort in canonical order and filters unknown values', () => {
     expect(
-      normaliseSupportedPlanEfforts(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
-    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+      normaliseSupportedPlanEfforts(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']),
+    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
   })
 
   it('deduplicates known efforts in display order', () => {

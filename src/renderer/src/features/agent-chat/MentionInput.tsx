@@ -199,7 +199,7 @@ export function scoreFileMatch(query: string, relPath: string, name: string): nu
 // ---------------------------------------------------------------------------
 
 /** Discriminated action key — keeps SLASH_COMMANDS pure data (testable). */
-export type SlashCommandAction = 'clear' | 'cancel' | 'help' | 'compact' | 'init' | 'goal' | 'pets'
+export type SlashCommandAction = 'clear' | 'cancel' | 'help' | 'compact' | 'init' | 'goal' | 'persistent' | 'pets'
 
 export interface SlashCommand {
   id: string
@@ -249,6 +249,12 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
     label: '/goal',
     description: '长期目标 · /goal 目标 · pause|resume|edit|clear · budget <n>(对齐 codex /goal)',
     action: 'goal',
+  },
+  {
+    id: 'persistent',
+    label: '/persistent',
+    description: '开关持久推理 · 休眠时直接发送会插话(对齐 codex /persistent)',
+    action: 'persistent',
   },
   {
     id: 'pets',
@@ -756,7 +762,7 @@ export function MentionInput() {
           kind: 'configWarning',
           level: 'info',
           message:
-            'Triggers: `@` searches plugins, skills and files in one popup · `$skill-name` invokes a skill directly · `/` opens this palette · ⌘/Ctrl+Enter sends · Esc closes any popup.',
+            'Triggers: `@` searches plugins, skills and files in one popup · `$skill-name` invokes a skill directly · `/` opens this palette · `/persistent` 开关持久推理 · ⌘/Ctrl+Enter sends · Esc closes any popup.',
         })
         break
       case 'compact':
@@ -789,6 +795,9 @@ export function MentionInput() {
         }
         setInput(INIT_AGENTS_MD_PROMPT)
         void send()
+        break
+      case 'persistent':
+        useAgentChatStore.getState().togglePersistentMode()
         break
       case 'pets':
         // Native `/pets` (codex parity): open the pet picker rendered by

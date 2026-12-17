@@ -46,6 +46,7 @@ import {
   type ModelReasoningEffort,
 } from '../../../../shared/modelSettings'
 import { DEFAULT_MODEL_ID, resolveModelSelection } from './models'
+import { togglePersistentEffort } from './persistentEffort'
 import {
   CANONICAL_SELECTED_MODEL_STORAGE_KEY,
   MODEL_CONTEXT_STORAGE_KEY,
@@ -657,6 +658,10 @@ interface AgentChatState extends ModelRoutingSlice {
   error?: string
   /** Ordinary/default-mode reasoning preference, independently persisted per model. */
   modelReasoningEffortByModel: Record<string, ModelReasoningEffort>
+  /** Effort to restore when Persistent mode is turned off. Session-only. */
+  persistentRestoreByModel: Record<string, ModelReasoningEffort>
+  /** Toggle Codex persistent reasoning on the active model, or explain why it cannot. */
+  togglePersistentMode: () => void
   modelContextWindowByModel: Record<string, number>
   activeModelContextWindow: number
   astraFast: boolean
@@ -1825,6 +1830,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   chatScrollByThread: loadChatScrollByThread(),
   modelReasoningEffortByModel:
     restoredModelSettings.modelReasoningEffortByModel,
+  persistentRestoreByModel: {},
   astraFast: readAstraFast(),
   modelContextWindowByModel:
     restoredModelSettings.modelContextWindowByModel,
@@ -2095,6 +2101,38 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
             : 'Reasoning 设置仅本次会话有效，未能持久化。',
         ),
       }
+    })
+  },
+  togglePersistentMode: () => {
+    const state = get()
+    const selection = resolveOrdinaryModelSelection(state)
+    const modelId = selection.model
+    const row = state.modelSettingsCatalog?.models.find((entry) => entry.id === modelId)
+    const current = state.modelReasoningEffortByModel[modelId]
+    const result = togglePersistentEffort({
+      supported: row?.capabilities.supportedReasoningEfforts ?? [],
+      current: isModelReasoningEffort(current) ? current : 'auto',
+      restore: state.persistentRestoreByModel[modelId],
+      fallback: row?.capabilities.defaultReasoningEffort,
+    })
+    if (!result.ok) {
+      get().pushNotice({
+        id: `persistent-unavailable:${Date.now()}`,
+        kind: 'configWarning',
+        level: 'info',
+        message: result.message,
+      })
+      return
+    }
+    get().setModelReasoningEffort(modelId, result.effort)
+    set((latest) => {
+      const persistentRestoreByModel = { ...latest.persistentRestoreByModel }
+      if (result.restore && result.restore !== 'auto') {
+        persistentRestoreByModel[modelId] = result.restore
+      } else {
+        delete persistentRestoreByModel[modelId]
+      }
+      return { persistentRestoreByModel }
     })
   },
   setSelectedImageChannel: (channelId) => {

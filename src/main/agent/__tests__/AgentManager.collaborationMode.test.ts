@@ -887,7 +887,7 @@ describe('AgentManager collaboration capabilities', () => {
         providerId: 'rightcode-standard',
         gatewayId: 'rightcode',
         planDefaultEffort: 'medium',
-        supportedPlanEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        supportedPlanEfforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
         source: 'codex',
       },
     })
@@ -921,7 +921,7 @@ describe('AgentManager collaboration capabilities', () => {
         providerId: 'rightcode-standard',
         gatewayId: 'rightcode',
         planDefaultEffort: 'medium',
-        supportedPlanEfforts: ['low', 'medium', 'high', 'xhigh'],
+        supportedPlanEfforts: ['low', 'medium', 'high', 'xhigh', 'ultra'],
         source: 'codex',
       },
     })

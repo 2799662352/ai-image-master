@@ -172,6 +172,17 @@ function summarizeActivity(item: CodexItem): { label?: string; detail?: string }
       return { label: 'review mode: exit' }
     case 'contextCompaction':
       return { label: '压缩上下文', detail: '总结并丢弃旧历史,释放上下文窗口' }
+    case 'sleep': {
+      const seconds = typeof item.durationMs === 'number' && item.durationMs > 0
+        ? Math.max(1, Math.round(item.durationMs / 1000))
+        : null
+      return {
+        label: '持久推理休眠',
+        detail: seconds != null
+          ? `约 ${seconds} 秒，直接发送会插话唤醒`
+          : '直接发送会插话唤醒',
+      }
+    }
     default:
       return { label: item.type }
   }
@@ -1406,7 +1417,9 @@ export class CodexNotificationRouter {
                 kind: item.type,
                 ...(label != null ? { label } : {}),
                 ...(detail != null ? { detail } : {}),
-                status: statusFromItem(item) ?? (explicitError ? 'error' : 'success'),
+                status: item.type === 'sleep'
+                  ? 'running'
+                  : statusFromItem(item) ?? (explicitError ? 'error' : 'success'),
                 ...(explicitError ? { error: explicitError } : {}),
                 ...(delegation ? { delegation } : {}),
               },
