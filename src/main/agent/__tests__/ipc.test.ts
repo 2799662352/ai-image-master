@@ -200,16 +200,20 @@ describe('registerAgentIpc thread management handlers', () => {
   })
 
   it.each([
-    ['agent:send-message', 'sendMessage'],
-    ['agent:turn-steer', 'steer'],
+    ['agent:send-message', 'sendMessage', 'max'],
+    ['agent:send-message', 'sendMessage', 'ultra'],
+    ['agent:send-message', 'sendMessage', 'persistent'],
+    ['agent:turn-steer', 'steer', 'max'],
+    ['agent:turn-steer', 'steer', 'ultra'],
+    ['agent:turn-steer', 'steer', 'persistent'],
   ] as const)(
-    '%s accepts concrete Max reasoning effort',
-    async (channel, managerMethod) => {
+    '%s accepts concrete reasoning effort %j',
+    async (channel, managerMethod, reasoningEffort) => {
       const payload = {
         threadId: 't1',
-        content: 'use maximum ordinary reasoning',
+        content: 'use a catalog reasoning effort',
         attachments: [],
-        reasoningEffort: 'max',
+        reasoningEffort,
       }
 
       await get(channel)!({}, payload)
@@ -220,11 +224,11 @@ describe('registerAgentIpc thread management handlers', () => {
 
   it.each([
     ['agent:send-message', 'sendMessage', 'auto'],
-    ['agent:send-message', 'sendMessage', 'ultra'],
+    ['agent:send-message', 'sendMessage', 'fast'],
     ['agent:send-message', 'sendMessage', 'future-level'],
     ['agent:send-message', 'sendMessage', 1],
     ['agent:turn-steer', 'steer', 'auto'],
-    ['agent:turn-steer', 'steer', 'ultra'],
+    ['agent:turn-steer', 'steer', 'fast'],
     ['agent:turn-steer', 'steer', 'future-level'],
     ['agent:turn-steer', 'steer', null],
   ] as const)(
