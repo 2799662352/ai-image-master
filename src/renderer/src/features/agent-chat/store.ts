@@ -1335,9 +1335,9 @@ function patchThreadMessages(
  * causes the browser to refetch the page).
  *
  * - `buffer` (the common path: `<input type=file>` flow) becomes a blob URL
- *   we can hand straight to the DOM. The blob keeps the bytes alive until
- *   the document unloads or the URL is revoked, which is plenty for an
- *   in-flight chat turn.
+ *   we can hand straight to the DOM. It stays while the message is on screen,
+ *   in a background thread slice, or in the rewind drawer. `releaseMessageBlobs`
+ *   revokes it once none of those still point at it.
  * - `path` (Electron drag-drop with file path exposed) is kept as a
  *   non-empty fallback even though most Electron renderers can't load
  *   `D:\...` directly without a custom protocol; downgrading kind handles
@@ -1357,6 +1357,75 @@ function buildAttachmentUri(a: AgentAttachmentInput): string | undefined {
   }
   if (typeof a.path === 'string' && a.path.length > 0) return a.path
   return undefined
+}
+
+function collectBlobUris(messages: readonly Message[], into: Set<string>): void {
+  for (const message of messages) {
+    for (const item of message.items) {
+      if (item.type !== 'attachment') continue
+      for (const ref of item.attachments) {
+        if (ref.uri.startsWith('blob:')) into.add(ref.uri)
+      }
+    }
+  }
+}
+
+type BlobHomes = Pick<AgentChatState, 'messages' | 'threadSlices' | 'rewoundTurns'>
+
+/** blob: URIs still reachable from the active view, a background slice, or the rewind drawer. */
+function blobUrisStillShown(state: BlobHomes): Set<string> {
+  const live = new Set<string>()
+  collectBlobUris(state.messages, live)
+  for (const slice of Object.values(state.threadSlices)) collectBlobUris(slice.messages, live)
+  for (const turn of state.rewoundTurns) collectBlobUris(turn.messages, live)
+  return live
+}
+
+const blobRevokeQueue = new Set<string>()
+let blobRevokeHandle = 0
+
+function flushRevokedMessageBlobs(): void {
+  blobRevokeHandle = 0
+  const pending = [...blobRevokeQueue]
+  blobRevokeQueue.clear()
+  const revoke = globalThis.URL?.revokeObjectURL
+  if (typeof revoke !== 'function') return
+  const live = blobUrisStillShown(useAgentChatStore.getState())
+  for (const uri of pending) {
+    if (live.has(uri)) continue
+    try {
+      revoke(uri)
+    } catch {
+      // Already revoked, or this runtime rejects an unknown URL.
+    }
+  }
+}
+
+/**
+ * Revoke blob: URIs that belonged to `dropped` messages and are no longer
+ * shown anywhere. Runs after the next frame so React can commit the removal
+ * first. A URI that comes back (still in `still`, or restored before the
+ * frame) is left alone.
+ */
+function releaseMessageBlobs(dropped: readonly Message[], still: BlobHomes): void {
+  if (dropped.length === 0) return
+  const live = blobUrisStillShown(still)
+  const candidates = new Set<string>()
+  collectBlobUris(dropped, candidates)
+  let queued = false
+  for (const uri of candidates) {
+    if (live.has(uri)) {
+      blobRevokeQueue.delete(uri)
+      continue
+    }
+    blobRevokeQueue.add(uri)
+    queued = true
+  }
+  if (!queued || blobRevokeHandle !== 0) return
+  const raf = globalThis.requestAnimationFrame
+  blobRevokeHandle = typeof raf === 'function'
+    ? raf(() => flushRevokedMessageBlobs())
+    : (setTimeout(flushRevokedMessageBlobs, 0) as unknown as number)
 }
 
 function normalizeReferencePath(value: string): string {
@@ -3037,6 +3106,9 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
                 ...(result.userMessageId ? { dbRowId: result.userMessageId } : {}),
               }
             : m
+        const replaced =
+          get().messages.find((m) => m.id === userMsg.id)
+          ?? get().threadSlices[result.threadId]?.messages.find((m) => m.id === userMsg.id)
         set((current) => {
           if (onSenderView) return { messages: current.messages.map(settle) }
           // 用户已离开:气泡在发送方自己的后台分片里(已有对话被 switchThread 存进去的)。
@@ -3061,6 +3133,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
             },
           }
         })
+        if (replaced) releaseMessageBlobs([replaced], get())
       }
       // PHASE-1-INVARIANT: pendingReferences are renderer-only chips. Do not
       // add them to AgentSendMessagePayload until the Phase 2 payload contract lands.
@@ -3172,6 +3245,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       attachments: state.attachments,
       pendingReferences: state.pendingReferences,
     }
+    const dropped = state.messages.filter((m) => m.id === messageId)
     set((current) => {
       const nextSnapshots = { ...current.failedSendSnapshots }
       delete nextSnapshots[messageId]
@@ -3185,6 +3259,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         error: undefined,
       }
     })
+    releaseMessageBlobs(dropped, get())
     await get().send()
     set({
       input: draft.input,
@@ -3275,6 +3350,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       })
       if (result.userMessageItems && result.userMessageItems.length > 0) {
         const canonicalItems = result.userMessageItems
+        const replaced = get().messages.find((m) => m.id === userMsg.id)
         set((current) => ({
           messages: current.messages.map((m) =>
             m.id === userMsg.id
@@ -3286,12 +3362,14 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
               : m,
           ),
         }))
+        if (replaced) releaseMessageBlobs([replaced], get())
       }
       get().clearPendingReferences()
       void useFileExplorerStore.getState().refreshAttachmentsTree().catch(() => undefined)
     } catch (error) {
       // Steer rejected (turn already ended, or no active turn): drop the
       // optimistic bubble and restore the draft so the user can resend it.
+      const dropped = get().messages.filter((m) => m.id === userMsg.id)
       set((current) => ({
         input: content,
         attachments,
@@ -3299,6 +3377,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         error: error instanceof Error ? error.message : String(error),
         messages: current.messages.filter((m) => m.id !== userMsg.id),
       }))
+      releaseMessageBlobs(dropped, get())
     }
   },
   startEditMessage: (messageId: string) => {
@@ -3386,18 +3465,22 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     // so truncate against the CURRENT timeline instead of a stale snapshot.
     const current = get()
     const currentIdx = current.messages.findIndex((m) => m.id === editingId)
+    const dropped = currentIdx === -1 ? [] : current.messages.slice(currentIdx)
     set({
       messages: currentIdx === -1 ? current.messages : current.messages.slice(0, currentIdx),
       editingMessageId: undefined,
       draftBackup: undefined,
     })
+    releaseMessageBlobs(dropped, get())
 
     await get().send()
   },
   deleteMessage: (messageId: string) => {
+    const dropped = get().messages.filter((m) => m.id === messageId)
     set((current) => ({
       messages: current.messages.filter((m) => m.id !== messageId),
     }))
+    releaseMessageBlobs(dropped, get())
   },
   rewindMessageTurn: (messageId: string) => {
     const state = get()
@@ -3465,7 +3548,11 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       rewoundTurns: state.rewoundTurns.filter((t) => t.id !== turnId),
     })
   },
-  clearRewoundTurns: () => set({ rewoundTurns: [] }),
+  clearRewoundTurns: () => {
+    const dropped = get().rewoundTurns.flatMap((turn) => turn.messages)
+    set({ rewoundTurns: [] })
+    releaseMessageBlobs(dropped, get())
+  },
   restoreAllRewoundTurns: () => {
     const state = get()
     if (state.rewoundTurns.length === 0) return
@@ -3507,7 +3594,12 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       clearRunning({ error: error instanceof Error ? error.message : String(error) })
     }
   },
-  newThread: () =>
+  newThread: () => {
+    const before = get()
+    const dropped = [
+      ...(before.threadId ? [] : before.messages),
+      ...before.rewoundTurns.flatMap((turn) => turn.messages),
+    ]
     set((current) => {
       // Snapshot the outgoing chat so a still-running turn keeps streaming into
       // its background slice instead of being dropped (the backend turn is NOT
@@ -3541,7 +3633,9 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         collabModeCompatibility: 'immediate',
         collaborationError: undefined,
       }
-    }),
+    })
+    releaseMessageBlobs(dropped, get())
+  },
   switchThread: async (threadId: string) => {
     const initial = get()
     const navigationToken = initial.collabModeNavigationSequence + 1
@@ -3667,6 +3761,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     // For explicit reopen, validation and tombstone clearing happen in this
     // same synchronous state transition; stale/failed opens never clear it.
     const modelBeforeCommit = get().selectedModelId
+    let droppedUnsaved: Message[] = []
     set((cur) => {
       if (
         cur.collabModeNavigationSequence !== navigationToken
@@ -3681,6 +3776,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         return {}
       }
       if (wasTombstoned) clearDeletedThreadTombstone(threadId)
+      if (!cur.threadId) droppedUnsaved = cur.messages
       const threadSlices = { ...cur.threadSlices }
       if (cur.threadId) {
         threadSlices[cur.threadId] = {
@@ -3727,6 +3823,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         collaborationError: cur.collaborationErrorByThread[threadId],
       }
     })
+    releaseMessageBlobs(droppedUnsaved, get())
     // Re-own capability surfaces (Plan effort options etc.) for the adopted
     // per-thread model. No-op when the incoming thread rides the same model.
     if (
@@ -4231,6 +4328,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     resolveAbandonedChoices(expiredIds)
     if (get().threadId === threadId) {
       // Drop into the empty-thread state and let the user pick another row.
+      const dropped = get().messages
       set({
         threadId: undefined,
         messages: [],
@@ -4242,6 +4340,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         collabModeCompatibility: 'immediate',
         collaborationError: undefined,
       })
+      releaseMessageBlobs(dropped, get())
     }
     await get().refreshThreadList()
   },
