@@ -8,6 +8,8 @@ import {
   ERASER_RADIUS_PX,
   eraseAnnotationsAtPoint,
   flattenAnnotatedFrameToDataUrl,
+  redoAnnotationHistory,
+  undoAnnotationHistory,
   formatTimestamp,
   frameAnnotationLabel,
   paintFrameAnnotation,
@@ -28,6 +30,35 @@ function stroke(points: Array<[number, number]>): AnnotationStroke {
 function pin(x: number, y: number, index: number): AnnotationPin {
   return { kind: 'pin', x, y, index }
 }
+
+describe('撤销 / 重做', () => {
+  it('撤销一次只把最后一笔放进重做栈', () => {
+    const a = rect(1, 1)
+    const b = rect(2, 2)
+    const once = undoAnnotationHistory([a, b], [])
+    expect(once.annotations).toEqual([a])
+    expect(once.redoStack).toEqual([b])
+    const twice = undoAnnotationHistory(once.annotations, once.redoStack)
+    expect(twice.annotations).toEqual([])
+    expect(twice.redoStack).toEqual([b, a])
+  })
+
+  it('空栈撤销、空重做栈重做都原样返回', () => {
+    const annotations = [rect(1, 1)]
+    const redo = [rect(2, 2)]
+    expect(undoAnnotationHistory([], redo)).toEqual({ annotations: [], redoStack: redo })
+    expect(redoAnnotationHistory(annotations, [])).toEqual({ annotations, redoStack: [] })
+  })
+
+  it('重做按撤销的逆序放回,且只消耗一条', () => {
+    const a = rect(1, 1)
+    const b = rect(2, 2)
+    const undone = undoAnnotationHistory([a, b], [])
+    const redone = redoAnnotationHistory(undone.annotations, undone.redoStack)
+    expect(redone.annotations).toEqual([a, b])
+    expect(redone.redoStack).toEqual([])
+  })
+})
 
 describe('时间与标签', () => {
   it('formatTimestamp 补零到 MM:SS,负数按 0 处理', () => {
