@@ -35,14 +35,18 @@ const EFFORT_LABELS: Record<PlanReasoningEffort, string> = {
   high: 'High',
   xhigh: 'Extra high',
   max: 'Max',
+  ultra: 'Ultra',
+  persistent: 'Persistent',
 }
 
 const EFFORT_DESCRIPTIONS: Record<ConcretePlanReasoningEffort, string> = {
   low: '更快，通常减少推理用量',
   medium: '平衡计划深度、用量与延迟',
   high: '更深入；可能增加用量与延迟',
-  xhigh: '最深入；可能显著增加用量与延迟',
+  xhigh: '更深入；可能显著增加用量与延迟',
   max: '最大推理深度；仅在当前模型与 Provider 支持时可用',
+  ultra: '目录里高于 Max 的档位；用量与延迟通常更高',
+  persistent: '持久推理；休眠时直接发送会插话唤醒',
 }
 
 const OPTION_KEYS = [

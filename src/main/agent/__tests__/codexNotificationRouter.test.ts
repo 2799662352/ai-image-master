@@ -1108,6 +1108,29 @@ describe('CodexNotificationRouter', () => {
       })
     })
 
+    it('emits a sleep item as a running persistent-mode activity', () => {
+      const router = new CodexNotificationRouter()
+      const started = router.route('item/started', {
+        threadId: 't',
+        turnId: 'u',
+        item: { type: 'sleep', id: 'sleep-1', durationMs: 12000 },
+      })
+      expect(started).toMatchObject({
+        type: 'item_started',
+        itemType: 'activity',
+        payload: { kind: 'sleep', label: '持久推理休眠', status: 'running', detail: '约 12 秒，直接发送会插话唤醒' },
+      })
+      const completed = router.route('item/completed', {
+        threadId: 't',
+        turnId: 'u',
+        item: { type: 'sleep', id: 'sleep-1', durationMs: 12000 },
+      })
+      expect(completed).toMatchObject({
+        type: 'item_completed',
+        final: { kind: 'sleep', status: 'running' },
+      })
+    })
+
     it('emits item_started as activity for contextCompaction (covers "上下文压缩进度")', () => {
       const router = new CodexNotificationRouter()
       const event = router.route('item/started', {

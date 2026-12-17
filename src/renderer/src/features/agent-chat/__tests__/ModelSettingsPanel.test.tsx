@@ -83,10 +83,10 @@ describe('ModelSettingsPanel', () => {
 
     expect(screen.getByRole('option', { name: /^272K$/ })).toBeTruthy()
     expect(screen.getByRole('option', { name: /1M.*实验性/ })).toBeTruthy()
-    for (const label of ['Auto', 'Low', 'Medium', 'High', 'Extra high', 'Max']) {
+    for (const label of ['Auto', 'Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultra']) {
       expect(screen.getByRole('option', { name: label })).toBeTruthy()
     }
-    expect(screen.queryByRole('option', { name: /Ultra/i })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Persistent' })).toBeNull()
     expect(screen.queryByRole('option', { name: /Fast/i })).toBeNull()
     expect(screen.getByText(
       '强制客户端按 1M 管理上下文；Provider 可能拒绝、返回 HTTP 413、增加费用或延迟。',
@@ -193,6 +193,7 @@ describe('ModelSettingsPanel', () => {
       0,
       -1,
       -1,
+      -1,
     ])
 
     rerender(
@@ -216,6 +217,7 @@ describe('ModelSettingsPanel', () => {
     expect(fallbackContextOptions.map((option) => option.tabIndex)).toEqual([0, -1])
     expect(fallbackReasoningOptions.map((option) => option.tabIndex)).toEqual([
       0,
+      -1,
       -1,
       -1,
       -1,
@@ -258,7 +260,7 @@ describe('ModelSettingsPanel', () => {
     const medium = screen.getByRole('option', { name: 'Medium' }) as HTMLButtonElement
     const high = screen.getByRole('option', { name: 'High' }) as HTMLButtonElement
     const auto = screen.getByRole('option', { name: 'Auto' }) as HTMLButtonElement
-    const max = screen.getByRole('option', { name: 'Max' }) as HTMLButtonElement
+    const ultra = screen.getByRole('option', { name: 'Ultra' }) as HTMLButtonElement
 
     medium.focus()
     fireEvent.keyDown(medium, { key: 'ArrowDown' })
@@ -266,13 +268,13 @@ describe('ModelSettingsPanel', () => {
     fireEvent.keyDown(high, { key: 'Home' })
     expect(document.activeElement).toBe(auto)
     fireEvent.keyDown(auto, { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(max)
-    fireEvent.keyDown(max, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(ultra)
+    fireEvent.keyDown(ultra, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(auto)
     fireEvent.keyDown(auto, { key: 'End' })
-    expect(document.activeElement).toBe(max)
+    expect(document.activeElement).toBe(ultra)
 
-    expect(reasoningOptions.filter((option) => option.tabIndex === 0)).toEqual([max])
+    expect(reasoningOptions.filter((option) => option.tabIndex === 0)).toEqual([ultra])
     expect(onReasoningChange).not.toHaveBeenCalled()
   })
 

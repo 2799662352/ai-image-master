@@ -386,7 +386,7 @@ describe('useAgentChatStore model settings persistence', () => {
   it('keeps only safe own entries with valid efforts and finite positive integer contexts', async () => {
     localStorage.setItem(
       MODEL_REASONING_STORAGE_KEY,
-      '{"valid":"max","automatic":"auto","bad":"ultra","numeric":1,"__proto__":"high"}',
+      '{"valid":"max","automatic":"auto","bad":"future-level","numeric":1,"__proto__":"high"}',
     )
     localStorage.setItem(
       MODEL_CONTEXT_STORAGE_KEY,

@@ -92,6 +92,8 @@ const REASONING_LABELS: Record<ModelReasoningEffort, string> = {
   high: 'High',
   xhigh: 'Extra High',
   max: 'Max',
+  ultra: 'Ultra',
+  persistent: 'Persistent',
 }
 
 interface PickerModel extends AgentModelSettingsEntry {

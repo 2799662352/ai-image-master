@@ -498,7 +498,7 @@ describe('model settings capabilities', () => {
     ).toEqual(['low', 'medium', 'high'])
   })
 
-  it('keeps max and filters ultra for Right Code gpt-5.6-sol', () => {
+  it('keeps max and catalog ultra for Right Code gpt-5.6-sol', () => {
     expect(
       mergeModelSettingsCapabilities({
         model: 'gpt-5.6-sol',
@@ -516,11 +516,11 @@ describe('model settings capabilities', () => {
         { value: EXPERIMENTAL_CONTEXT_WINDOW, experimental: true },
       ],
       defaultReasoningEffort: 'low',
-      supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     })
   })
 
-  it('filters max and ultra for Right Code gpt-5.5', () => {
+  it('filters max and keeps catalog ultra for Right Code gpt-5.5', () => {
     expect(
       mergeModelSettingsCapabilities({
         model: 'gpt-5.5',
@@ -538,7 +538,7 @@ describe('model settings capabilities', () => {
         { value: EXPERIMENTAL_CONTEXT_WINDOW, experimental: true },
       ],
       defaultReasoningEffort: 'medium',
-      supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+      supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'ultra'],
     })
   })
 
@@ -561,7 +561,7 @@ describe('model settings capabilities', () => {
         channelId: 'apiyi-standard',
         supportedReasoningEfforts: ['max', 'ultra'],
       }).supportedReasoningEfforts,
-    ).toEqual(['max'])
+    ).toEqual(['max', 'ultra'])
   })
 
   it('whitelists and normalises upstream reasoning efforts', () => {
@@ -570,33 +570,33 @@ describe('model settings capabilities', () => {
         model: 'custom-model',
         gatewayId: 'custom',
         channelId: 'custom:custom',
-        supportedReasoningEfforts: ['ultra', 'xhigh', 'low', 'low', 'future-level'],
+        supportedReasoningEfforts: ['ultra', 'xhigh', 'low', 'low', 'future-level', 'persistent'],
       }).supportedReasoningEfforts,
-    ).toEqual(['low', 'xhigh'])
+    ).toEqual(['low', 'xhigh', 'ultra', 'persistent'])
   })
 
-  it.each(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])(
+  it.each(['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])(
     'accepts model reasoning effort %s',
     (effort) => {
       expect(isModelReasoningEffort(effort)).toBe(true)
     },
   )
 
-  it.each(['ultra', 'future-level', '', null, undefined, 1, true])(
+  it.each(['future-level', '', null, undefined, 1, true])(
     'rejects unsupported model reasoning effort %j',
     (effort) => {
       expect(isModelReasoningEffort(effort)).toBe(false)
     },
   )
 
-  it.each(['low', 'medium', 'high', 'xhigh', 'max'])(
+  it.each(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])(
     'accepts concrete model reasoning effort %s',
     (effort) => {
       expect(isConcreteModelReasoningEffort(effort)).toBe(true)
     },
   )
 
-  it.each(['auto', 'ultra', 'future-level', '', null, undefined, 1, true])(
+  it.each(['auto', 'future-level', '', null, undefined, 1, true])(
     'rejects non-concrete model reasoning effort %j',
     (effort) => {
       expect(isConcreteModelReasoningEffort(effort)).toBe(false)

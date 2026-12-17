@@ -23,6 +23,8 @@ const REASONING_LABELS: Record<ModelReasoningEffort, string> = {
   high: 'High',
   xhigh: 'Extra high',
   max: 'Max',
+  ultra: 'Ultra',
+  persistent: 'Persistent',
 }
 
 function compactNumber(value: number, divisor: number): string {

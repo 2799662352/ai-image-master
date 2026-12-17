@@ -6,10 +6,22 @@ export const MODEL_REASONING_EFFORTS = [
   'high',
   'xhigh',
   'max',
+  'ultra',
+  'persistent',
 ] as const
 
 export type ConcreteModelReasoningEffort = (typeof MODEL_REASONING_EFFORTS)[number]
 export type ModelReasoningEffort = 'auto' | ConcreteModelReasoningEffort
+
+/** Efforts verified live on the Miau Baidu route. `ultra` / `persistent` stay
+ *  catalog-driven so an untested gateway cannot be offered a failing effort. */
+export const MIAU_ASTRA_REASONING_EFFORTS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly ConcreteModelReasoningEffort[]
 
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 200_000
 export const EXPERIMENTAL_CONTEXT_WINDOW = 1_000_000
@@ -718,8 +730,8 @@ const DEEPSEEK_1214_ABLITERATED_REASONING: ProviderReasoningPolicy = {
 }
 
 const PROVIDER_REASONING_POLICIES: ReadonlyMap<string, ProviderReasoningPolicy> = new Map([
-  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MODEL_REASONING_EFFORTS }],
-  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MODEL_REASONING_EFFORTS }],
+  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MIAU_ASTRA_REASONING_EFFORTS }],
+  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MIAU_ASTRA_REASONING_EFFORTS }],
   ['apiyi:apiyi-grok:grok-4.5', GROK_REASONING],
   ['rightcode:rightcode-grok:grok-4.5', GROK_REASONING],
   ['rightcode:rightcode-grok:grok-4.6', GROK_REASONING],

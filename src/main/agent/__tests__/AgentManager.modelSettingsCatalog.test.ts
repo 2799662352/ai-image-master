@@ -22,7 +22,7 @@ function modelRow(overrides: Partial<CodexModel> = {}): CodexModel {
     description: 'Frontier coding model',
     hidden: false,
     supportedReasoningEfforts: [
-      { reasoningEffort: 'ultra', description: 'not a supported UI effort' },
+      { reasoningEffort: 'ultra', description: 'Ultra' },
       { reasoningEffort: 'fast', description: 'service speed, not reasoning' },
       { reasoningEffort: 'low', description: 'Low' },
       { reasoningEffort: 'medium', description: 'Medium' },
@@ -353,7 +353,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
             id: 'gpt-5.5',
             availability: { status: 'available' },
             capabilities: expect.objectContaining({
-              supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+              supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'ultra'],
             }),
           }),
           expect.objectContaining({
@@ -372,7 +372,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
             capabilities: expect.objectContaining({
               model: 'gpt-5.6-sol',
               provider: 'rightcode',
-              supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+              supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
             }),
           }),
           // Uncensored 开放模型走本网关下的 Miau Uncensored 渠道（可吃平台余额）。
