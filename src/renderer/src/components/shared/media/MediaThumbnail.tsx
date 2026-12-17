@@ -162,6 +162,11 @@ export function MediaThumbnail({
   const imgLoaded = loadedKey === `${reloadKey}|${resolvedSrc ?? ''}`
   // 未激活时 exhausted 恒为 true(没有候选),但那不是「失败」,不能画占位。
   const showBroken = active && exhausted
+  // 必须在空 src 提前返回之前调用。否则 src 从空变成有地址时 Hook 数量变化,React 直接抛错。
+  const originalFallbacksAttr = useMemo(() => {
+    const clean = (originalFallbackSrcs ?? []).filter((u): u is string => typeof u === 'string' && u.length > 0)
+    return clean.length > 0 ? JSON.stringify(clean) : undefined
+  }, [originalFallbackSrcs])
 
   if (typeof src !== 'string' || src.length === 0) return null
 
@@ -188,11 +193,6 @@ export function MediaThumbnail({
         }
       }
     : undefined
-
-  const originalFallbacksAttr = useMemo(() => {
-    const clean = (originalFallbackSrcs ?? []).filter((u): u is string => typeof u === 'string' && u.length > 0)
-    return clean.length > 0 ? JSON.stringify(clean) : undefined
-  }, [originalFallbackSrcs])
 
   if (kind === 'video') {
     return (
