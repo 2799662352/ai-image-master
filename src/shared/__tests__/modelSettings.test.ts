@@ -145,8 +145,10 @@ describe('model settings capabilities', () => {
 
   describe('Uncensored 开放模型 (OriginTensor / Miau)', () => {
     const DEEPSEEK_1214_ORDER = [
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
     ]
     const EXPECTED_ORDER = [
@@ -162,7 +164,7 @@ describe('model settings capabilities', () => {
       'ling-3.2-flash-abliterated',
     ]
 
-    it('按开放度从高到低排在最前(Qwen 组之前),共 12 行且均非默认,顶部 3 行归属 deepseek1214版 子分类', () => {
+    it('按开放度从高到低排在最前(Qwen 组之前),共 14 行且均非默认,顶部 5 行归属 deepseek1214版 子分类', () => {
       expect(UNCENSORED_MODEL_IDS).toEqual(EXPECTED_ORDER)
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((row) => row.id)
       const firstQwenIdx = ids.indexOf('qwen3.7-plus-dashscope')
@@ -185,7 +187,9 @@ describe('model settings capabilities', () => {
         }
       }
       expect(isUncensoredModel('  glm-5.3-uncensored ')).toBe(true)
+      expect(isUncensoredModel('deepseek-v4.1-flash-1214-uncensored')).toBe(true)
       expect(isUncensoredModel('deepseek-v4.1-flash-1214-dealigned')).toBe(true)
+      expect(isUncensoredModel('DEEPSEEK-V4.1-FLASH-1214-CYBER')).toBe(true)
       expect(isUncensoredModel('qwen4-max')).toBe(false)
       expect(isUncensoredModel('deepseek-flash')).toBe(false)
       expect(isUncensoredModel('glm-5.4')).toBe(false)
@@ -206,11 +210,24 @@ describe('model settings capabilities', () => {
     it.each([
       ['apiyi', 'apiyi-uncensored-miau'],
       ['rightcode', 'rightcode-uncensored-miau'],
-    ])('deepseek1214版三款注册实测思考档位，abliterated 剔除报 400 的 medium (%s/%s)', (gatewayId, channelId) => {
-      expect(supportedReasoningEfforts('DeepSeek-V4.1-Flash-1214-Dealigned', gatewayId, channelId))
-        .toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-      expect(supportedReasoningEfforts('deepseek-v4.1-flash-1214', gatewayId, channelId))
-        .toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    ])('deepseek1214版五款注册实测思考档位，Uncensored/Dealigned/cyber/1214 全五档，abliterated 剔除报 400 的 medium (%s/%s)', (gatewayId, channelId) => {
+      for (const fullEffortModel of [
+        'DeepSeek-V4.1-Flash-1214-Uncensored',
+        'DeepSeek-V4.1-Flash-1214-Dealigned',
+        'deepseek-v4.1-flash-1214-cyber',
+        'deepseek-v4.1-flash-1214',
+      ]) {
+        expect(supportedReasoningEfforts(fullEffortModel, gatewayId, channelId), fullEffortModel)
+          .toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+        expect(mergeModelSettingsCapabilities({
+          model: fullEffortModel,
+          gatewayId,
+          channelId,
+        }), fullEffortModel).toMatchObject({
+          defaultReasoningEffort: 'high',
+          supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        })
+      }
       expect(supportedReasoningEfforts('deepseek-v4.1-flash-1214-abliterated', gatewayId, channelId))
         .toEqual(['low', 'high', 'xhigh', 'max'])
       expect(mergeModelSettingsCapabilities({

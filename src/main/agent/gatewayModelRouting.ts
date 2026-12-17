@@ -470,9 +470,9 @@ const MINIMAX_MIAU_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
 ])
 
 /**
- * Miau 上的去审查开放模型(2026-12-11 加入,2026-12-15 顶置补齐 deepseek1214版 3 款,OriginTensor 经 Miau 网关)。
+ * Miau 上的去审查开放模型(2026-12-11 加入,2026-12-15 顶置补齐 deepseek1214版 3 款,2026-12-18 补齐 Uncensored 与 Cyber 共 5 款,OriginTensor 经 Miau 网关)。
  * 复用 `credentialId: 'qwen'`(存的是 Miau token),baseUrl 指向 Miau 因此平台余额自动生效。
- * 12 个 slug 已在测试服(ch#44)、生产(ch#47)与新加坡(ch#44)上架并核对公开 `/api/pricing`;
+ * 14 个 slug 已在测试服(ch#44)、生产(ch#47)与新加坡(ch#44)上架并核对公开 `/api/pricing`;
  * 默认在模型选择器隐藏,由「Codex 设置」里的 Uncensored 开关控制显示/隐藏。
  */
 const UNCENSORED_MIAU_MODELS: readonly string[] = UNCENSORED_MODEL_IDS

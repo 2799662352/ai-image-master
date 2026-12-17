@@ -149,8 +149,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
         models: [
           expect.objectContaining({ id: 'gpt-5.6-sol' }),
           // Uncensored 开放模型(OriginTensor / Miau):顶置 deepseek1214版，其余按开放度排在 Qwen 组之前。
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Uncensored', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Dealigned', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-abliterated', subGroup: 'deepseek1214版' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-cyber', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),
@@ -244,8 +246,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
         models: [
           expect.objectContaining({ id: 'rightcode-model' }),
           expect.objectContaining({ id: 'gpt-5.5-openai-compact' }),
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Uncensored', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Dealigned', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-abliterated', subGroup: 'deepseek1214版' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-cyber', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),
@@ -364,12 +368,22 @@ describe('AgentManager model settings catalog and snapshot', () => {
           }),
           // Uncensored 开放模型走本网关下的 Miau Uncensored 渠道（可吃平台余额）。
           expect.objectContaining({
+            id: 'DeepSeek-V4.1-Flash-1214-Uncensored',
+            subGroup: 'deepseek1214版',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
             id: 'DeepSeek-V4.1-Flash-1214-Dealigned',
             subGroup: 'deepseek1214版',
             route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
           }),
           expect.objectContaining({
             id: 'deepseek-v4.1-flash-1214-abliterated',
+            subGroup: 'deepseek1214版',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'deepseek-v4.1-flash-1214-cyber',
             subGroup: 'deepseek1214版',
             route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
           }),
@@ -534,8 +548,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
       // 且 claude 内部也按 canonical（sonnet 在 opus 前）。
       'gpt-5.5-openai-compact',
       'gpt-5.6-sol',
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-abliterated-fast',
       'DeepSeek-V4.1-Flash-1017-Uncensored',
@@ -589,8 +605,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
         models: [
           expect.objectContaining({ id: 'gpt-5.6-sol' }),
           // Uncensored 开放模型(OriginTensor / Miau):顶置 deepseek1214版，其余按开放度排在 Qwen 组之前。
+          expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Uncensored', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1214-Dealigned', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-abliterated', subGroup: 'deepseek1214版' }),
+          expect.objectContaining({ id: 'deepseek-v4.1-flash-1214-cyber', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-1214', subGroup: 'deepseek1214版' }),
           expect.objectContaining({ id: 'deepseek-v4.1-flash-abliterated-fast' }),
           expect.objectContaining({ id: 'DeepSeek-V4.1-Flash-1017-Uncensored' }),

@@ -48,9 +48,11 @@ describe('buildGatewayModelCatalog', () => {
       // （sonnet 在 opus 前），而不是渠道 allowedModels 的书写次序。
       'gpt-5.5',
       'gpt-5.5-openai-compact',
-      // Uncensored 开放模型(OriginTensor / Miau):顶置 deepseek1214版 3 款，其后为其余开放模型，均排在 Qwen 组之前。
+      // Uncensored 开放模型(OriginTensor / Miau):顶置 deepseek1214版 5 款，其后为其余开放模型，均排在 Qwen 组之前。
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-abliterated-fast',
       'DeepSeek-V4.1-Flash-1017-Uncensored',
@@ -91,8 +93,10 @@ describe('buildGatewayModelCatalog', () => {
       'claude-opus-5',
     ])
     for (const slug of [
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
     ]) {
       expect(catalog.models.find((model) => model.id === slug), slug).toMatchObject({
@@ -426,6 +430,7 @@ describe('buildGatewayModelCatalog', () => {
       'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
       'DeepSeek-V4.1-Flash-1017-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'GLM-5.3-Flash-Uncensored',
       'GLM-5.3-Uncensored',
       // Miau 上的 MiniMax M4 同样两个网关都挂(同一枚 Miau token;大写 M 在 ASCII 排序最前)。
@@ -442,6 +447,7 @@ describe('buildGatewayModelCatalog', () => {
       'deepseek-v4.1-flash-1017-abliterated',
       'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-abliterated-fast',
       // Miau 上的 Gemini 4 三档同样两个网关都挂(同一枚 Miau token)。
       'gemini-4-argon',
