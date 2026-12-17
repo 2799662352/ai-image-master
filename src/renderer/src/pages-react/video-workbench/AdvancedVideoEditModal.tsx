@@ -33,6 +33,8 @@ import {
   STROKE_WIDTH,
   eraseAnnotationsAtPoint,
   flattenAnnotatedFrameToDataUrl,
+  redoAnnotationHistory,
+  undoAnnotationHistory,
   formatTimestamp,
   frameAnnotationLabel,
   paintFrameAnnotation,
@@ -114,6 +116,19 @@ export function AdvancedVideoEditModal({ open, videoSrc, onClose, onApply }: Adv
   const rectOriginRef = useRef<{ x: number; y: number } | null>(null)
   const drawingRef = useRef(false)
   const paintRef = useRef<() => void>(() => {})
+  // 事件处理里读最新历史。渲染期间同步;撤销/落笔时先写 ref 再 setState,
+  // 这样同一次点击里的后续读取不会看到旧栈,也不用在 updater 里嵌套 setState。
+  const annotationsRef = useRef(annotations)
+  const redoStackRef = useRef(redoStack)
+  annotationsRef.current = annotations
+  redoStackRef.current = redoStack
+
+  const applyHistory = (nextAnnotations: readonly FrameAnnotation[], nextRedo: readonly FrameAnnotation[]): void => {
+    annotationsRef.current = nextAnnotations
+    redoStackRef.current = nextRedo
+    setAnnotations(nextAnnotations)
+    setRedoStack(nextRedo)
+  }
 
   // 换视频 / 重新打开 → 整场重置
   useEffect(() => {
@@ -123,6 +138,8 @@ export function AdvancedVideoEditModal({ open, videoSrc, onClose, onApply }: Adv
     setDuration(0)
     setTool(null)
     setStrokeColor(STROKE_COLORS[0])
+    annotationsRef.current = []
+    redoStackRef.current = []
     setAnnotations([])
     setRedoStack([])
     setEditingTextIndex(null)
@@ -249,19 +266,16 @@ export function AdvancedVideoEditModal({ open, videoSrc, onClose, onApply }: Adv
     }
 
     if (tool === 'text') {
-      setAnnotations((prev) => {
-        const next = [...prev, {
-          kind: 'text' as const,
-          x: p.x,
-          y: p.y,
-          text: DEFAULT_TEXT,
-          color: strokeColor,
-          fontSize: DEFAULT_FONT_SIZE,
-        }]
-        setEditingTextIndex(next.length - 1)
-        return next
-      })
-      setRedoStack([])
+      const created: FrameAnnotation = {
+        kind: 'text',
+        x: p.x,
+        y: p.y,
+        text: DEFAULT_TEXT,
+        color: strokeColor,
+        fontSize: DEFAULT_FONT_SIZE,
+      }
+      applyHistory([...annotationsRef.current, created], [])
+      setEditingTextIndex(annotationsRef.current.length - 1)
       return
     }
 
@@ -353,20 +367,14 @@ export function AdvancedVideoEditModal({ open, videoSrc, onClose, onApply }: Adv
 
   const undo = (): void => {
     setEditingTextIndex(null)
-    setAnnotations((prev) => {
-      if (prev.length === 0) return prev
-      setRedoStack((r) => [...r, prev[prev.length - 1]])
-      return prev.slice(0, -1)
-    })
+    const next = undoAnnotationHistory(annotationsRef.current, redoStackRef.current)
+    applyHistory(next.annotations, next.redoStack)
   }
 
   const redo = (): void => {
     setEditingTextIndex(null)
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev
-      setAnnotations((a) => [...a, prev[prev.length - 1]])
-      return prev.slice(0, -1)
-    })
+    const next = redoAnnotationHistory(annotationsRef.current, redoStackRef.current)
+    applyHistory(next.annotations, next.redoStack)
   }
 
   const clearAll = (): void => {

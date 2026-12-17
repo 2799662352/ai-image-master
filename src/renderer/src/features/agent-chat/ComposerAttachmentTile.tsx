@@ -23,31 +23,55 @@ export function localFileUri(path: string): string {
   return normalized.startsWith('local-file://') ? normalized : `local-file:///${normalized.replace(/^\/+/, '')}`
 }
 
+function pathPreviewMap(images: ReadonlyArray<AgentAttachmentInput>): Map<string, string> {
+  const out = new Map<string, string>()
+  images.forEach((att, index) => {
+    if (att.path) out.set(attachmentKey(att, index), localFileUri(att.path))
+  })
+  return out
+}
+
 /**
  * One preview URI per staged image attachment, keyed by composerId (falls back
- * to name:index). Buffer-backed → `blob:` object URL (created once, revoked when
- * the attachment leaves the strip); path-backed → `local-file:///…`. Owned by
- * the composer so the same URI feeds both the tile and the lightbox sequence.
+ * to name:index). Buffer-backed → `blob:` object URL; path-backed →
+ * `local-file:///…`. Owned by the composer so the same URI feeds both the tile
+ * and the lightbox sequence.
+ *
+ * Blob URLs are created inside the effect, not during render. A render can be
+ * thrown away (and StrictMode runs the effect, cleans it up, then runs it
+ * again). Creating the URL in `useMemo` left the screen holding a URL the
+ * cleanup had already revoked, and a discarded render leaked the blob.
+ * Each effect run revokes only the URLs it created.
  */
 export function useAttachmentPreviewUris(attachments: ReadonlyArray<AgentAttachmentInput>): Map<string, string> {
   const images = useMemo(() => attachments.filter(isImageAttachment), [attachments])
-  const map = useMemo(() => {
-    const out = new Map<string, string>()
-    images.forEach((att, index) => {
-      const key = attachmentKey(att, index)
-      if (att.path) out.set(key, localFileUri(att.path))
-      else if (att.buffer && typeof URL.createObjectURL === 'function') {
-        out.set(key, URL.createObjectURL(new Blob([att.buffer], { type: att.mime || 'image/png' })))
-      }
-    })
-    return out
-  }, [images])
+  const [trackedImages, setTrackedImages] = useState(images)
+  const [map, setMap] = useState<Map<string, string>>(() => pathPreviewMap(images))
+  if (images !== trackedImages) {
+    setTrackedImages(images)
+    setMap(pathPreviewMap(images))
+  }
+
   useEffect(() => {
+    const created: string[] = []
+    const out = pathPreviewMap(images)
+    let blobs = 0
+    if (typeof URL.createObjectURL === 'function') {
+      images.forEach((att, index) => {
+        if (att.path || !att.buffer) return
+        const uri = URL.createObjectURL(new Blob([att.buffer], { type: att.mime || 'image/png' }))
+        created.push(uri)
+        out.set(attachmentKey(att, index), uri)
+        blobs += 1
+      })
+    }
+    if (blobs > 0) setMap(out)
     return () => {
       if (typeof URL.revokeObjectURL !== 'function') return
-      for (const uri of map.values()) if (uri.startsWith('blob:')) URL.revokeObjectURL(uri)
+      for (const uri of created) URL.revokeObjectURL(uri)
     }
-  }, [map])
+  }, [images])
+
   return map
 }
 
