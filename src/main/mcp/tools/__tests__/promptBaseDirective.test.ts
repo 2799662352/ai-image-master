@@ -90,9 +90,10 @@ describe('视频侧素材逐份负责', () => {
   })
 
   it('三类素材都覆盖到 —— 图片有绑定、视频音频不能只字不提', () => {
-    expect(MATERIAL_ROLE_DIRECTIVE).toContain('图片N')
-    expect(MATERIAL_ROLE_DIRECTIVE).toContain('视频N')
-    expect(MATERIAL_ROLE_DIRECTIVE).toContain('音频N')
+    expect(MATERIAL_ROLE_DIRECTIVE).toContain('@ImageN')
+    expect(MATERIAL_ROLE_DIRECTIVE).toContain('@VideoN')
+    expect(MATERIAL_ROLE_DIRECTIVE).toContain('@AudioN')
+    expect(MATERIAL_ROLE_DIRECTIVE).toMatch(/MANDATORY/)
   })
 
   it('写明「没认领的素材会被模型自己安排用途」，而不是只说一句要写职责', () => {

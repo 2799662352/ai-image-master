@@ -39,6 +39,13 @@ export const WORKBENCH_MODES: readonly WorkbenchModeSpec[] = [
   { value: 'multimodal_ref', label: '全能参考', description: '图 + 视频 + 音频多模态参考(推荐;各类上限跟随所选模型)', maxImages: 'model', maxVideos: 'model', maxAudios: 'model' },
   { value: 'edit_video', label: '编辑视频', description: '基于参考视频做内容编辑,可配合图/音频', maxImages: 'model', maxVideos: 'model', maxAudios: 'model' },
   { value: 'extend_video', label: '延长视频', description: '把已有视频向后延长(仅视频素材)', maxImages: 0, maxVideos: 'model', maxAudios: 0 },
+  { value: 'audio_video', label: '视频参考', description: '用一段视频和提示词生成带声音的成片。视频原声可有可无，不需要额外参考音频。', maxImages: 0, maxVideos: 1, maxAudios: 0 },
+  { value: 'audio_av', label: '音视频参考', description: '1 段视频 + 1–6 段参考音频，生成带声音的成片。', maxImages: 0, maxVideos: 1, maxAudios: 6 },
+  { value: 'audio_dub', label: '视频翻配', description: '把视频里的人声翻成目标语言。不需要提示词。成品仍是带画面的视频。', maxImages: 0, maxVideos: 1, maxAudios: 0 },
+  { value: 'audio_text', label: '音频生成', description: '只根据提示词生成音频，不出视频。', maxImages: 0, maxVideos: 0, maxAudios: 0 },
+  { value: 'audio_ref', label: '音频参考', description: '1–6 段参考音频 + 提示词，生成音频。', maxImages: 0, maxVideos: 0, maxAudios: 6 },
+  { value: 'audio_image', label: '图片参考', description: '1 张图片 + 提示词，生成音频。', maxImages: 1, maxVideos: 0, maxAudios: 0 },
+  { value: 'audio_separate', label: '分轨', description: '把 1 段混音拆成音轨，只出音频。', maxImages: 0, maxVideos: 0, maxAudios: 1 },
 ] as const
 
 export const MODE_LABELS: Record<VideoWorkbenchMode, string> = Object.fromEntries(

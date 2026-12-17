@@ -1,29 +1,29 @@
 {
-  "generatedAt": "2026-12-17T03:19:15.137Z",
+  "generatedAt": "2026-12-17T08:09:56.679Z",
   "plugins": {
     "catimation-director": {
-      "sig": "ed9297e1ee569776844a277ff24675ca6570fc7c3542d5b1d4a0b3a3f66c84fc",
-      "version": "1.0.21"
+      "sig": "4775f2d4f7f5b96a76901bf19ef604950cca43217433ec1ca5ffb9c3525e1453",
+      "version": "1.0.22"
     },
     "catimation-storyboard": {
-      "sig": "0c6ffab813caeadbdb35ee112968148b581c14a1b1c4350b32b52a6c14799fd4",
-      "version": "1.0.12"
+      "sig": "e615f8c2edcfebdb84cd21bfa1d0af3f52a564652dce76bc3d22f6659c440efc",
+      "version": "1.0.13"
     },
     "catimation-storyboard-pro": {
-      "sig": "5ae48833cecce8d77ffe503908c8f0f39a124ae3f9ed1256d97ee81ca6031368",
-      "version": "1.0.19"
+      "sig": "d16694780f2fc8e515a86b5f9c5497f64ae6ebbba731c7bc80e2d4e4fbad5d54",
+      "version": "1.0.20"
     },
     "catimation-film": {
-      "sig": "25152cd0d7e38931ac697efb71bc574fec708b2d05cf7f6c4dcda4b0d7172dc2",
-      "version": "1.0.17"
+      "sig": "cdd525e58180ad76c964c34f14223b160cbc28b2bbdb3359c6c584f031a99e6c",
+      "version": "1.0.18"
     },
     "catimation-video": {
-      "sig": "2a20349838264e879cd8b9c399ce7c474b79df562816309e3543ab6093358f94",
-      "version": "1.0.55"
+      "sig": "c4fa94c3fe12724560718caaa8a66dc5c377e1d9afc6ec5906809a139b8d8f13",
+      "version": "1.0.57"
     },
     "catimation-core": {
-      "sig": "fe587ee39fa1be028ad1290d836444de750d81e107a1fd99a4f0b5f5722bf0c4",
-      "version": "1.0.40"
+      "sig": "a5e97ec22478f51c57a70a64459d647d0914d92e95d1060969053c3b859a8169",
+      "version": "1.0.41"
     },
     "novelai-nai5": {
       "sig": "84dcad3123438f5f3f0844f8e77df65847f4df812368250f457f36a567088bd0",

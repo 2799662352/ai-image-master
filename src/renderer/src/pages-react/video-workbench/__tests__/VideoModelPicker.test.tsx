@@ -103,7 +103,7 @@ describe('面板结构', () => {
     expect(container.contains(panel)).toBe(false)
   })
 
-  it('左栏是 tablist:五个渠道按序排列,每栏带模型数量', () => {
+  it('左栏是 tablist:六个渠道按序排列,每栏带模型数量', () => {
     setup()
     const panel = openPanel()
     const list = within(panel).getByRole('tablist', { name: '视频渠道' })
@@ -114,6 +114,7 @@ describe('面板结构', () => {
       ['apihk', 'apihk', '5'],
       ['wan', '阿里万相', '4'],
       ['kling', '可灵', '3'],
+      ['audio', '音频', '1'],
     ])
   })
 
@@ -449,9 +450,9 @@ describe('键盘', () => {
     fireEvent.keyDown(tab(panel, 'roneyun-cn'), { key: 'ArrowUp' })
     fireEvent.keyDown(tab(panel, 'volcengine'), { key: 'ArrowUp' })
     // 第一栏再往上 = 环绕到最后一栏。
-    expect(rows(panel)).toEqual(['kling4', 'kling4-omni', 'kling45'])
+    expect(rows(panel)).toEqual(['seed-audio-1.5'])
 
-    fireEvent.keyDown(tab(panel, 'kling'), { key: 'ArrowRight' })
+    fireEvent.keyDown(tab(panel, 'audio'), { key: 'ArrowRight' })
     expect(rows(panel)).toContain(String((document.activeElement as HTMLElement).dataset.model))
   })
 
@@ -461,7 +462,7 @@ describe('键盘', () => {
     const t = tab(panel, 'volcengine')
     t.focus()
     fireEvent.keyDown(t, { key: 'End' })
-    expect(rows(panel)).toEqual(['kling4', 'kling4-omni', 'kling45'])
+    expect(rows(panel)).toEqual(['seed-audio-1.5'])
     fireEvent.keyDown(tab(panel, 'kling'), { key: 'Home' })
     expect(rows(panel)[0]).toBe('2.0')
   })

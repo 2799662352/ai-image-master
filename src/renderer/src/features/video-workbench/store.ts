@@ -40,6 +40,8 @@ import {
 } from './seedanceDraft'
 import type { KlingMultiShot } from '../../../../types/klingMultiShot'
 import { coerceKlingMultiShot, validateKlingMultiShot } from '../../../../types/klingMultiShot'
+import { buildSeedAudio15SpeechBody } from '../../../../shared/seedAudio15'
+import { abortSeedAudio15, requestSeedAudio15 } from './seedAudio15Run'
 import { DEFAULT_PROJECT_ID, WORKBENCH_BOARD_SUMMARY_MAX } from '../../../../types/videoWorkbench'
 import type {
   VideoWorkbenchBoard,
@@ -780,6 +782,18 @@ export function buildModeMedia(card: VideoWorkbenchCard): Pick<
     case 'multimodal_ref':
     case 'edit_video':
       return { referenceImages: images, referenceVideos: videos, referenceAudios: audios }
+    case 'audio_text':
+      return { referenceImages: [], referenceVideos: [], referenceAudios: [] }
+    case 'audio_ref':
+    case 'audio_separate':
+      return { referenceImages: [], referenceVideos: [], referenceAudios: audios }
+    case 'audio_image':
+      return { referenceImages: images, referenceVideos: [], referenceAudios: [] }
+    case 'audio_video':
+    case 'audio_dub':
+      return { referenceImages: [], referenceVideos: videos, referenceAudios: [] }
+    case 'audio_av':
+      return { referenceImages: [], referenceVideos: videos, referenceAudios: audios }
     default: {
       const exhaustive: never = card.mode
       void exhaustive
@@ -808,7 +822,15 @@ export function cardHasVideoInput(
     case 'extend_video':
     case 'multimodal_ref':
     case 'edit_video':
+    case 'audio_video':
+    case 'audio_av':
+    case 'audio_dub':
       return card.referenceVideos.length > 0
+    case 'audio_text':
+    case 'audio_ref':
+    case 'audio_image':
+    case 'audio_separate':
+      return false
     default: {
       const exhaustive: never = card.mode
       void exhaustive
@@ -841,6 +863,13 @@ export function canStart(
   card: VideoWorkbenchCard,
   billing?: VideoBillingSource,
 ): { ok: boolean; reason?: string } {
+  if (card.model === 'seed-audio-1.5') {
+    if (card.status === 'preparing' || card.status === 'queued' || card.status === 'running') {
+      return { ok: false, reason: '任务进行中' }
+    }
+    const built = buildSeedAudio15SpeechBody(card)
+    return built.ok ? { ok: true } : { ok: false, reason: built.error }
+  }
   // 自定义分镜以各镜头的描述为准,总提示词可以留空(组包时拼一份);智能分镜靠总提示词切镜头,所以仍要它。
   if (!card.prompt.trim() && card.multiShot?.type !== 'customize') return { ok: false, reason: '提示词为空' }
   if (card.status === 'preparing' || card.status === 'queued' || card.status === 'running') {
@@ -1093,6 +1122,7 @@ function archiveVersion(card: VideoWorkbenchCard): VideoWorkbenchVersion[] {
       ...(card.localPath ? { localPath: card.localPath } : {}),
       ...(card.remoteUrl ? { remoteUrl: card.remoteUrl } : {}),
       ...(card.videoUrl ? { videoUrl: card.videoUrl } : {}),
+      ...(card.resultAudioUrl ? { resultAudioUrl: card.resultAudioUrl } : {}),
       ...(card.actualSeed !== undefined ? { actualSeed: card.actualSeed } : {}),
       ...(card.completionTokens !== undefined ? { completionTokens: card.completionTokens } : {}),
       ...(card.billedSeconds !== undefined ? { billedSeconds: card.billedSeconds } : {}),
@@ -1148,6 +1178,7 @@ function upgradeLatestVersion(card: VideoWorkbenchCard): VideoWorkbenchVersion[]
       ...last,
       ...(card.localPath ? { localPath: card.localPath } : {}),
       ...(card.remoteUrl ? { remoteUrl: card.remoteUrl } : {}),
+      ...(card.resultAudioUrl ? { resultAudioUrl: card.resultAudioUrl } : {}),
       ...(card.actualSeed !== undefined ? { actualSeed: card.actualSeed } : {}),
       ...(card.completionTokens !== undefined ? { completionTokens: card.completionTokens } : {}),
       ...(card.billedSeconds !== undefined ? { billedSeconds: card.billedSeconds } : {}),
@@ -1312,7 +1343,7 @@ function workbenchHistoryModel(card: VideoWorkbenchCard): string {
  */
 /** 当下能给历史记录的最好地址:COS 永久 → 本地副本 → 上游临时。 */
 function bestHistoryUrl(card: VideoWorkbenchCard): string | undefined {
-  return card.remoteUrl ?? (card.localPath ? toFileUrl(card.localPath) : undefined) ?? card.videoUrl
+  return card.remoteUrl ?? (card.localPath ? toFileUrl(card.localPath) : undefined) ?? card.videoUrl ?? card.resultAudioUrl
 }
 
 async function recordCardHistory(card: VideoWorkbenchCard): Promise<void> {
@@ -1786,7 +1817,12 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
     const card = get().cards.find((c) => c.id === id)
     // taskId 才是持久句柄:主进程会拿它重查出一条新签发的地址（预签名地址 24 小时
     // 就过期，重查不受此限）。所以只要有任务号就值得一试，卡片上那条旧地址只是兜底。
-    if (!card?.taskId && !card?.videoUrl) {
+    // 纯音频没有任务号，卡片上的 https / data URL 就是还能再下一次的那份。
+    const audioSaveUrl = card && !card.videoUrl && card.resultAudioUrl
+      && (/^https?:\/\//i.test(card.resultAudioUrl) || card.resultAudioUrl.startsWith('data:audio/'))
+      ? card.resultAudioUrl
+      : undefined
+    if (!card || (!card.taskId && !card.videoUrl && !audioSaveUrl)) {
       return { ok: false, error: '这张卡既没有任务号也没有视频地址，只能重新生成' }
     }
     const api = (window as unknown as {
@@ -1801,6 +1837,7 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
     const r: Resaved = await api({
       model: card.model,
       ...(card.videoUrl ? { videoUrl: card.videoUrl } : {}),
+      ...(!card.videoUrl && audioSaveUrl ? { audioUrl: audioSaveUrl } : {}),
       ...(card.taskId ? { taskId: card.taskId } : {}),
       // 重查地址得打回签发 taskId 的那条通道 —— 拿错通道只会回「任务不存在」,
       // 而这条路正是上游地址过期后唯一不用花钱的补救。
@@ -1816,6 +1853,7 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
             persistence: r.ok ? 'done' as const : 'failed' as const,
             ...(r.ok && r.localPath ? { localPath: r.localPath } : {}),
             ...(r.ok && r.remoteUrl ? { remoteUrl: r.remoteUrl } : {}),
+            ...(r.ok && r.remoteUrl && !c.videoUrl ? { resultAudioUrl: r.remoteUrl } : {}),
             updatedAt: Date.now(),
           }
         : c)),
@@ -2032,6 +2070,17 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
             : {}),
           ...(resolvedAudios !== undefined
             ? { referenceAudios: clampMaterials(resolvedAudios, 'referenceAudios', nextModel) }
+            : {}),
+          ...(patch.seedAudioLanguage !== undefined
+            ? {
+                seedAudioLanguage:
+                  patch.seedAudioLanguage === 'zh' || patch.seedAudioLanguage === ''
+                    ? undefined
+                    : patch.seedAudioLanguage,
+              }
+            : {}),
+          ...(patch.seedAudioClarity !== undefined
+            ? { seedAudioClarity: patch.seedAudioClarity === true ? true : undefined }
             : {}),
           updatedAt: Date.now(),
           // 规格版本 +1:agent 手里那份带旧 rev 的 IR 后续就写不进这张卡了。
@@ -2482,14 +2531,6 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
   startCards: async (ids, startOpts) => {
     const api = getApi()?.videoWorkbench
     const result: StartResult = { started: [], skipped: [] }
-    if (!api?.submit) {
-      const selected = startOpts?.boardId ? [] : get().selectedCardIds
-      const scope = ids ?? (selected.length > 0 ? selected : get().cards.map((c) => c.id))
-      for (const id of scope) {
-        result.skipped.push({ cardId: id, reason: '视频服务未就绪(preload 桥缺失)' })
-      }
-      return result
-    }
 
     // 优先级:显式 ids > 用户选中 > 当前整页。
     //
@@ -2540,6 +2581,132 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
         if (scope || gate.reason !== '提示词为空') {
           result.skipped.push({ cardId: card.id, reason: gate.reason! })
         }
+        continue
+      }
+
+      if (card.model === 'seed-audio-1.5') {
+        const startedAt = Date.now()
+        const cardId = card.id
+        let submitted: VideoWorkbenchCard | null = null
+        set((state) => ({
+          cards: state.cards.map((c) => {
+            if (c.id !== cardId) return c
+            submitted = {
+              ...c,
+              status: 'running',
+              startedAt,
+              error: undefined,
+              videoUrl: undefined,
+              localPath: undefined,
+              remoteUrl: undefined,
+              resultAudioUrl: undefined,
+              persistence: undefined,
+              historyRecorded: undefined,
+              taskId: undefined,
+              updatedAt: startedAt,
+            }
+            return submitted
+          }),
+        }))
+        if (submitted) persistNow(submitted)
+        result.started.push(cardId)
+        submissions.push((async () => {
+          const live = get().cards.find((c) => c.id === cardId) ?? card
+          const audioResult = await requestSeedAudio15(live)
+          const latest = get().cards.find((c) => c.id === cardId)
+          if (!latest || latest.startedAt !== startedAt || !isActiveStatus(latest.status)) return
+          if (audioResult.cancelled) {
+            writeCancelled(set, cardId, {
+              error: '已停止等待。请求可能已经在上游计费，停止等待不会退款。',
+            })
+            return
+          }
+          if (!audioResult.success || (!audioResult.videoUrl && !audioResult.audioUrl && !audioResult.audioBase64)) {
+            writeFailed(set, cardId, audioResult.error || '音频生成失败')
+            return
+          }
+          const audioPlayback = audioResult.audioUrl
+            || (audioResult.audioBase64 ? `data:audio/mpeg;base64,${audioResult.audioBase64}` : undefined)
+          let done: VideoWorkbenchCard | null = null
+          set((state) => ({
+            cards: state.cards.map((c) => {
+              if (c.id !== cardId || c.startedAt !== startedAt || !isActiveStatus(c.status)) return c
+              const merged: VideoWorkbenchCard = {
+                ...c,
+                status: 'succeeded',
+                error: undefined,
+                ...(audioResult.videoUrl
+                  ? { videoUrl: audioResult.videoUrl }
+                  : { resultAudioUrl: audioPlayback }),
+                persistence: 'running' as const,
+                updatedAt: Date.now(),
+              }
+              done = { ...merged, historyRecorded: true, versions: archiveVersion(merged) }
+              return done
+            }),
+          }))
+          if (!done) return
+          persistNow(done)
+          void recordCardHistory(done)
+          const repersist = (window as unknown as {
+            electronAPI?: { videoWorkbench?: { repersist?: (p: unknown) => Promise<{
+              ok: boolean; localPath?: string; remoteUrl?: string; error?: string
+            }> } }
+          }).electronAPI?.videoWorkbench?.repersist
+          if (!repersist) {
+            set((state) => ({
+              cards: state.cards.map((c) => (
+                c.id === cardId && c.startedAt === startedAt
+                  ? { ...c, persistence: 'failed' as const, updatedAt: Date.now() }
+                  : c
+              )),
+            }))
+            return
+          }
+          const saved = await repersist(audioResult.videoUrl
+            ? { model: 'seed-audio-1.5', videoUrl: audioResult.videoUrl }
+            : {
+                model: 'seed-audio-1.5',
+                ...(audioResult.audioUrl ? { audioUrl: audioResult.audioUrl } : {}),
+                ...(!audioResult.audioUrl && audioResult.audioBase64
+                  ? { audioBase64: audioResult.audioBase64 }
+                  : {}),
+              })
+          const durableAudio = !audioResult.videoUrl && saved.ok && saved.remoteUrl
+            ? saved.remoteUrl
+            : undefined
+          let upgraded: VideoWorkbenchCard | null = null
+          set((state) => ({
+            cards: state.cards.map((c) => {
+              if (c.id !== cardId || c.startedAt !== startedAt || c.status !== 'succeeded') return c
+              const kept: VideoWorkbenchCard = {
+                ...c,
+                ...(saved.ok && saved.localPath ? { localPath: saved.localPath } : {}),
+                ...(saved.ok && saved.remoteUrl ? { remoteUrl: saved.remoteUrl } : {}),
+                ...(durableAudio ? { resultAudioUrl: durableAudio } : {}),
+              }
+              upgraded = {
+                ...kept,
+                persistence: saved.ok ? 'done' : 'failed',
+                versions: upgradeLatestVersion(kept),
+                updatedAt: Date.now(),
+              }
+              return upgraded
+            }),
+          }))
+          if (upgraded) {
+            persistNow(upgraded)
+            if (saved.ok) void upgradeCardHistoryUrl(upgraded)
+          }
+        })().catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : '音频生成失败'
+          writeFailed(set, cardId, message)
+        }))
+        continue
+      }
+
+      if (!api?.submit) {
+        result.skipped.push({ cardId: card.id, reason: '视频服务未就绪(preload 桥缺失)' })
         continue
       }
 
@@ -2753,6 +2920,14 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
     const targets = get().cards.filter((c) => ids.includes(c.id) && isActiveStatus(c.status))
 
     for (const card of targets) {
+      if (card.model === 'seed-audio-1.5') {
+        abortSeedAudio15(card.id)
+        writeCancelled(set, card.id, {
+          error: '已停止等待。请求可能已经在上游计费，停止等待不会退款。',
+        })
+        results.push({ cardId: card.id, billed: true, reason: '已停止等待，上游可能仍会计费' })
+        continue
+      }
       // 还没 taskId(createTask 未返回):无从取消,先记意图。submit 一 resolve
       // 就补发 —— 见 startCards 的 cancelRequested 分支。
       if (!card.taskId) {

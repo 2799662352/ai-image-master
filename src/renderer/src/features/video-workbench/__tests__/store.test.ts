@@ -867,6 +867,25 @@ describe('resaveCard 手动重新保存', () => {
     expect(card.remoteUrl).toBe('https://cos/v.mp4')
   })
 
+  it('纯音频用卡片上的地址重下，成功后换成桶地址', async () => {
+    const repersist = vi.fn(async () => ({ ok: true, localPath: 'D:/save/a.mp3', remoteUrl: 'https://cos/a.mp3' }))
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { videoWorkbench: { repersist } }
+
+    const [id] = useVideoWorkbenchStore.getState().addCards([{ prompt: 'x' }])
+    useVideoWorkbenchStore.setState((s) => ({
+      cards: s.cards.map((c) => (c.id === id
+        ? { ...c, status: 'succeeded' as const, persistence: 'failed' as const, resultAudioUrl: 'https://cdn/a.mp3' }
+        : c)),
+    }))
+
+    const r = await useVideoWorkbenchStore.getState().resaveCard(id)
+    expect(r.ok).toBe(true)
+    expect(repersist).toHaveBeenCalledWith(expect.objectContaining({ audioUrl: 'https://cdn/a.mp3' }))
+    const card = useVideoWorkbenchStore.getState().cards.find((c) => c.id === id)!
+    expect(card.localPath).toBe('D:/save/a.mp3')
+    expect(card.resultAudioUrl).toBe('https://cos/a.mp3')
+  })
+
   it('没有 videoUrl 时如实拒绝，不让用户白点', async () => {
     const [id] = useVideoWorkbenchStore.getState().addCards([{ prompt: 'x' }])
     const r = await useVideoWorkbenchStore.getState().resaveCard(id)

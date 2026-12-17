@@ -51,6 +51,7 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   kling4: KLING_4_UPSTREAM_MODEL_ID,
   'kling4-omni': KLING_4_OMNI_UPSTREAM_MODEL_ID,
   kling45: KLING_45_UPSTREAM_MODEL_ID,
+  'seed-audio-1.5': 'doubao-seed-audio-1-5-261128',
   depth: DEPTH_UPSTREAM_MODEL_ID_BASE,
 }
 

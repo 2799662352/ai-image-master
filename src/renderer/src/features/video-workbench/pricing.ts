@@ -101,6 +101,8 @@ const PRICE_TABLE: Record<SeedanceModelAlias, TokenPriceEntry> = {
   'kling4-omni': NOT_TOKEN_BILLED,
   // 可灵 4.5 Preview：按秒，但不是上面那张 4.0 倍率表（480p ¥0.40 / 1080p ¥1.50）。
   kling45: NOT_TOKEN_BILLED,
+  // Seed Audio 按分钟计费，单价随模式变。这里不编一个数。
+  'seed-audio-1.5': NOT_TOKEN_BILLED,
 }
 
 /**

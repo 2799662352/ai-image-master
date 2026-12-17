@@ -28,7 +28,7 @@ export const PROMPT_BASE_DIRECTIVE =
   'same models on other channels — same base). Load it ONCE per task and reuse ' +
   'it across every card — re-reading it per shot is pure overhead. Never load both: they are ~40k characters ' +
   'combined and you can only follow one template anyway. The base owns the material reference syntax ' +
-  '(@图片N / @视频N / @音频N, sent verbatim — the @ stays), the shot-structure formula, and, on the 2.5 family only, the edit / extend / keyframe / ' +
+  '(@ImageN / @VideoN / @AudioN, a space on each side, sent verbatim — the @ stays; every attached material MUST be named this way), the shot-structure formula, and, on the 2.5 family only, the edit / extend / keyframe / ' +
   'grid-storyboard templates (its references/*.md load on demand by task). The base is a KNOWLEDGE ' +
   'source, not a new workflow: its "output only the prompt / never call the generator" wording describes ' +
   'the vendor skill running standalone — here the finished prompt goes into this tool\'s `prompt` field ' +
@@ -52,13 +52,15 @@ export const PROMPT_BASE_DIRECTIVE =
  * 里的人一起演进画面，或者拿风格参考的运镜去覆盖你写好的镜头。
  */
 export const MATERIAL_ROLE_DIRECTIVE =
-  'ORDER IS IDENTITY, AND EVERY MATERIAL NEEDS A ROLE: the Nth entry of each array is @图片N / @视频N / ' +
-  '@音频N in the prompt, and the app preserves that order exactly. Give EVERY material you pass one ' +
-  'explicit role line — a person gets bound (`将 @图片1 中的[2-3 个稳定静态特征] 定义为 <主体1>`), ' +
-  'a mood board / style clip / voice sample gets told what it contributes and what it must NOT ' +
-  'contribute. An unaccounted material gets a role invented for it, typically the people from a mood ' +
-  'board walking into the shot. If you are not using one this turn, drop it from the array rather than ' +
-  'passing it silently. Never write a raw asset:// id in the prompt body — bridge it through @图片N / <主体N>.'
+  'ORDER IS IDENTITY, AND EVERY MATERIAL NEEDS A ROLE: the Nth entry of each array is @ImageN / @VideoN / ' +
+  '@AudioN in the prompt (a space on each side), and the app preserves that order exactly. Naming it is ' +
+  'MANDATORY: a prompt that attaches materials and omits @ is rejected. @图片N / bare 图片N / <图片N> do ' +
+  'not count. Give EVERY material you pass one explicit role line — a person gets bound ' +
+  '(`将 @Image1 中的[2-3 个稳定静态特征] 定义为 <主体1>`), a mood board / style clip / voice sample gets ' +
+  'told what it contributes and what it must NOT contribute. An unaccounted material gets a role invented ' +
+  'for it, typically the people from a mood board walking into the shot. If you are not using one this ' +
+  'turn, drop it from the array rather than passing it silently. Never write a raw asset:// id in the ' +
+  'prompt body — bridge it through @ImageN / <主体N>.'
 
 /**
  * 出图面用。图片这边**只有一个**底座，而且就是入口卡本身。

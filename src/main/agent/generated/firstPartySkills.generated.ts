@@ -106,7 +106,7 @@ image_gen skill: they render inside the chat AND persist results to local files
   合并到同一个标签。
 - **裸 asset ID 严禁进正文。** \`asset://…\` 只出现在 \`referenceImages\` 参数里,
   提示词里一律用 \`[charN]\` 或 \`reference image N\` —— 模型关联不了无语义 ID。
-- **别照抄视频侧的 \`@图片N\`。** 那是 Seedance 上游认识的提示词素材引用语法,视频链路
+- **别照抄视频侧的 \`@ImageN\`。** 那是 Seedance 上游认识的提示词素材引用语法,视频链路
   原样发过去正好;图片模型不认识它,同样原样透传就成了一段无意义文字。图片提示词一律写
   英文原形 \`reference image N\`。
 
@@ -695,9 +695,9 @@ All modes work on **both** surfaces(\`generate_video\` 与 \`video_workbench_*\`
   增加元素=「特征+时机+位置」;删除=点名要删的、强调保留的;修改=直接描述换后的样子。
 - **视频延长**: 1–3 段源片入 \`referenceVideos\`,描述连接/向前向后延长。
 
-**素材引用铁律**:提示词里用 \`@图片1 / @视频1 / @音频1\` 指代素材(火山 OpenAPI 的写法),
-严禁裸写 assetId。**提示词原样发给上游**:运行时不改写、不删 \`@\`,唯一例外是工作台 chip 的
-\`【@图片1】\` 外壳会解成 \`@图片1\`。\`@Image1\` / \`<图片1>\` / 裸 \`图片1\` 不会被替你改,别写。
+**素材引用铁律**:带了参考素材就必须写 \`@Image1\` / \`@Video1\` / \`@Audio1\`，前后各留一个空格，
+第 N 个对第 N 个。严禁不写 \`@\`、严禁裸写 assetId。提示词原样发给上游，不删 \`@\`。
+旧 chip \`【@图片1】\` 会收成 \`@Image1\`。中文 \`@\` 和裸 \`图片1\` 不算引用。
 **音频参考只收 mp3 / wav**;视频容器(.mov/.mp4,哪怕黑屏占位)会被拒收——先用
 \`ffmpeg-win\` 抽音轨(\`ffmpeg -y -i in.mov -vn -acodec libmp3lame -q:a 2 out.mp3\`)。
 要听音频内容用 \`understand_audio\`(catimation-understand),别再把它包成黑屏 MP4。
@@ -880,7 +880,7 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 \`a
    \`1080p\` ×1.5、\`2k\` ×1.8、\`4k\` ×3,带参考视频按「输入+输出」秒数且更贵;失败退款),
    所以 **2k / 4k 和 30s 先报价再提交**。上游账号同时最多约 5 个可灵任务,超出的会报并发上限
    (已退款)—— 别一次排一大批。素材只收本地文件 / https(自动传成公网链接),**不收人像库
-   \`asset://\`**。提示词里用 \`@图片N\` / \`@视频N\` 指代 Omni 的参考(网关改写成可灵的写法)。
+   \`asset://\`**。提示词里用 \`@ImageN\` / \`@VideoN\` 指代 Omni 的参考(网关改写成可灵的写法)。
    **可灵分镜**(只有 kling4 / kling4-omni;\`generate_video\` 的 \`multiShot\`):用户要「一条视频里切几个镜头」时用。
    \`{ type: "intelligence" }\` = 只写总提示词、模型自己决定怎么切;\`{ type: "customize", shots: [{ prompt, duration }] }\`
    = 自己分镜,**1–6 个镜头,每镜描述 ≤512 字、时长是整数秒,各镜头秒数之和必须等于 \`duration\`**,
@@ -2216,6 +2216,8 @@ Shot Card 里没有、需要你决定的:\`model\`(默认 \`2.0\`)、\`resolutio
 > **可灵 4.5(\`kling45\`)卡片**:文生 / 首帧 / 首尾帧,时长 3–45 秒,分辨率只有 \`480p\` / \`1080p\`
 > (没有 \`720p\`,换到这张卡时非法分辨率会落到 \`1080p\`),画幅默认 \`16:9\`(没有 \`adaptive\`,图生不传画幅)。
 > 没有参考素材、分镜、样片、联网、\`asset://\`。按秒 ¥0.40 / ¥1.50。用户点名 4.5 才建这种卡。
+>
+> **Seed Audio 1.5（\`seed-audio-1.5\`）**：音频渠道。默认 \`audio_video\`（视频参考）出带声成片；\`audio_av\` 还要 1–6 段参考音频；\`audio_dub\` 翻配，不写提示词，选目标语言。\`audio_text\` / \`audio_ref\` / \`audio_image\` / \`audio_separate\` 只出音频。成功视频卡上的「视频配音/配乐」会在下面新建一张卡，并把当前视频放进参考。带了素材就必须写 \`@Image1\` / \`@Video1\` / \`@Audio1\`，前后各一个空格；不写 \`@\` 会被拒。提示词优化用 \`seed-audio-1-5-pe\`，那个技能只改文字、不生成。
 >
 > **可灵卡的分镜**:\`multiShot\` 是每张卡的内容(\`add_tasks\` / \`update_task\` / \`apply\` 的 IR 卡都能带,
 > **\`set_spec\` 批量规格不带**)。\`{ type: "intelligence" }\` = 只写总提示词让模型自己切镜头;

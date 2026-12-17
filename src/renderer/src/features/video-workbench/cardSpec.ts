@@ -22,6 +22,7 @@ import { DEFAULT_PROJECT_ID } from '../../../../types/videoWorkbench'
 import type { SeedanceModelAlias, VideoResolution } from '../../../../types/seedance'
 import { capabilitiesFor, coerceVideoOutputFormat, resolutionsFor } from '../../../../types/seedance'
 import { WORKBENCH_MODES } from './modes'
+import { normalizeSeedAudio15Language } from '../../../../shared/seedAudio15'
 import { coerceDocumentOrLink, serializeDocumentOrLink } from '../../../../shared/wan3Document'
 import type { KlingMultiShot } from '../../../../types/klingMultiShot'
 import {
@@ -296,6 +297,11 @@ export function normalizeSpec(input: VideoWorkbenchCardInput): VideoWorkbenchSpe
     referenceImages: clampMaterials((input.referenceImages ?? []).map(toMaterial), 'referenceImages', model),
     referenceVideos: clampMaterials((input.referenceVideos ?? []).map(toMaterial), 'referenceVideos', model),
     referenceAudios: clampMaterials((input.referenceAudios ?? []).map(toMaterial), 'referenceAudios', model),
+    // 翻配语言只在不是中文时留下。中文是缺省，和「没设过」是同一张卡。
+    ...(normalizeSeedAudio15Language(input.seedAudioLanguage) !== 'zh'
+      ? { seedAudioLanguage: normalizeSeedAudio15Language(input.seedAudioLanguage) }
+      : {}),
+    ...(input.seedAudioClarity === true ? { seedAudioClarity: true } : {}),
   }
 }
 
@@ -347,6 +353,10 @@ export function pickSpec(spec: VideoWorkbenchSpec): VideoWorkbenchSpec {
     referenceImages: spec.referenceImages,
     referenceVideos: spec.referenceVideos,
     referenceAudios: spec.referenceAudios,
+    ...(spec.seedAudioLanguage && spec.seedAudioLanguage !== 'zh'
+      ? { seedAudioLanguage: spec.seedAudioLanguage }
+      : {}),
+    ...(spec.seedAudioClarity ? { seedAudioClarity: true } : {}),
   }
 }
 
@@ -380,6 +390,8 @@ export function specEquals(a: VideoWorkbenchSpec, b: VideoWorkbenchSpec): boolea
     && materialsEqual(a.referenceImages, b.referenceImages)
     && materialsEqual(a.referenceVideos, b.referenceVideos)
     && materialsEqual(a.referenceAudios, b.referenceAudios)
+    && (a.seedAudioLanguage ?? 'zh') === (b.seedAudioLanguage ?? 'zh')
+    && (a.seedAudioClarity === true) === (b.seedAudioClarity === true)
   )
 }
 

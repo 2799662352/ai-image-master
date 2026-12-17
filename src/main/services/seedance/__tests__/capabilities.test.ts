@@ -84,6 +84,7 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'kling4',
       'kling4-omni',
       'kling45',
+      'seed-audio-1.5',
       'wan3',
       'wan3-prime',
     ])
@@ -153,7 +154,8 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
         continue
       }
       expect(caps.modes.length).toBeGreaterThan(0)
-      // 文生视频是所有模型的最低保证,没有它这张卡什么都提交不了。
+      // 文生视频是视频模型的最低保证。音频渠道用自己的模式，不出文生视频。
+      if (caps.channel === 'audio') continue
       expect(caps.modes).toContain('text2video')
     }
   })
@@ -705,6 +707,7 @@ describe('视频渠道(模型选择器的一级)', () => {
       ['apihk', 'apihk'],
       ['wan', '阿里万相'],
       ['kling', '可灵'],
+      ['audio', '音频'],
     ])
     // 没有空渠道:每个列出来的渠道至少有一个能进工作台的模型。
     for (const channel of VIDEO_MODEL_CHANNELS) {

@@ -75,6 +75,13 @@ export interface VideoWorkbenchSpec {
   referenceVideos: VideoWorkbenchMaterial[]
   /** 参考音频（≤3，总时长 ≤15s）。 */
   referenceAudios: VideoWorkbenchMaterial[]
+  /**
+   * Seed Audio 视频翻配的目标语言。缺省 = 中文（`zh`），不落这个键。
+   * 只在 `audio_dub` 发给上游。
+   */
+  seedAudioLanguage?: string
+  /** 视频翻配「人声更清晰」。缺省关。开着时上游 `dialogue_enhancement` 为 `medium`。 */
+  seedAudioClarity?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -335,6 +342,11 @@ export interface VideoWorkbenchCard extends VideoWorkbenchSpec {
   summary?: string
   /** 写 `summary` 时提示词的指纹（见 cardSummary.promptFingerprint）。 */
   summaryFor?: string
+  /**
+   * 只出音频的 Seed Audio 结果地址（https 或 data:）。
+   * 有成品视频时不写它，播放器走 `videoUrl`。
+   */
+  resultAudioUrl?: string
   /** 提交时渲染端生成，贯穿 seedance:task-update 广播做卡片对齐。 */
   clientId?: string
   /**
@@ -463,6 +475,10 @@ export interface VideoWorkbenchCardInput {
   referenceImages?: Array<string | VideoWorkbenchMaterial>
   referenceVideos?: Array<string | VideoWorkbenchMaterial>
   referenceAudios?: Array<string | VideoWorkbenchMaterial>
+  /** Seed Audio 翻配目标语言。`zh` 或不传 = 中文。 */
+  seedAudioLanguage?: string
+  /** Seed Audio 翻配「人声更清晰」。 */
+  seedAudioClarity?: boolean
 }
 
 /**
@@ -521,6 +537,8 @@ export interface VideoWorkbenchVersion {
   localPath?: string
   remoteUrl?: string
   videoUrl?: string
+  /** 纯音频这一版的可播放地址。上传成功后换成桶里的永久地址。 */
+  resultAudioUrl?: string
   actualSeed?: number
   completionTokens?: number
   billedSeconds?: number
@@ -630,6 +648,10 @@ export interface WorkbenchIRCard {
   referenceImages?: WorkbenchIRMaterial[]
   referenceVideos?: WorkbenchIRMaterial[]
   referenceAudios?: WorkbenchIRMaterial[]
+  /** Seed Audio 翻配目标语言。声明式：没写 = 中文。 */
+  seedAudioLanguage?: string
+  /** Seed Audio 翻配人声更清晰。声明式：没写 = 关。 */
+  seedAudioClarity?: boolean
   /** 只读:导出时的生成结果,apply 忽略。 */
   result?: WorkbenchIRCardResult
 }

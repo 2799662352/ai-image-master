@@ -189,8 +189,12 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       'b634aab8ae59a38bc73964c24261f4f9db3dc9d825c0311c5a792129a787c4bd',
       // apihk draft final resolutions aligned to 1080P / 4K (2026-12-10).
       'afbf0f493d75168ddd980541426d509696d3378b372ccef9643726e103ca69e8',
-      // Kling 4.5 Preview (kling45) workbench card note (2026-12-17) — current.
+      // Kling 4.5 Preview (kling45) workbench card note (2026-12-17).
       '31dd083b150b992fa86fdf97f0e0c38208b549f3f59f70bb7755d6e08f4b051e',
+      // Seed Audio 1.5 workbench card note (2026-12-17).
+      '9c3d70ce462c6953746ad3ca0af2dbc6bcf75c2ea7bf41dec52d7128ff285081',
+      // @Image1 / @Video1 / @Audio1 required, with spaces (2026-12-17) — current.
+      '914734899ea4a2079c4ed5eeb654609d17b753cc3f386432cbe60024f45510b9',
     ]),
   ],
 ])
