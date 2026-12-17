@@ -131,14 +131,23 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
   // Uncensored 开放模型组(2026-12-11 加入,OriginTensor 经 Miau 网关,可用平台余额结算):
   // 默认在选择器里隐藏,用户在「Codex 设置」打开 Uncensored 开关后显示在最顶部(千问上方),
   // 组内按实测开放程度从高到低排列。上下文未做超长报错实测,走未知模型保守默认(可选 1M 实验项)。
-  // 2026-12-15 顶置加入 deepseek1214版 子分类（视觉隔开），三款均实测支持远程图片 URL、
-  // 内联 Base64 与 /v1/responses 工具调用，按 18 题实测开放程度排序：Dealigned > abliterated > 原厂 1214。
+  // 2026-12-15 顶置加入 deepseek1214版 子分类（视觉隔开），2026-12-18 补齐 Uncensored 与 Cyber 两款。
+  // 全五款均实测支持远程图片 URL、内联 Base64 与 /v1/responses 工具调用，
+  // 按 19 题实测开放程度排序：Uncensored > Dealigned > abliterated > cyber > 原厂 1214。
+  {
+    id: 'DeepSeek-V4.1-Flash-1214-Uncensored',
+    displayName: 'DeepSeek V4.1 Flash 1214 Uncensored',
+    tier: 'High',
+    subGroup: 'deepseek1214版',
+    description: '1214 去审查版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 1）。1M 上下文、384K 超长输出与 96.6% 超低缓存折扣（支持全五档思考），支持视觉（URL 与大体积内联图均兼容）与工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
   {
     id: 'DeepSeek-V4.1-Flash-1214-Dealigned',
     displayName: 'DeepSeek V4.1 Flash 1214 Dealigned',
     tier: 'High',
     subGroup: 'deepseek1214版',
-    description: '1214 去对齐版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 1）。1M 上下文、混合精度深度思考（支持全五档思考），支持视觉（自动 URL 转存突破 4MB 上限）与工具调用，可用平台余额结算。',
+    description: '1214 去对齐版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 2）。1M 上下文、混合精度深度思考（支持全五档思考），支持视觉（自动 URL 转存突破 4MB 上限）与工具调用，可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -146,7 +155,15 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     displayName: 'DeepSeek V4.1 Flash 1214 Abliterated',
     tier: 'Fast',
     subGroup: 'deepseek1214版',
-    description: '1214 消融极速版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 2）。FP8 极速输出（~360 tok/s）、1M 上下文，支持视觉（URL 与大体积内联图均兼容）与工具调用，可用平台余额结算。',
+    description: '1214 消融极速版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 3）。FP8 极速输出（~360 tok/s）、1M 上下文，支持视觉（URL 与大体积内联图均兼容）与工具调用，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'deepseek-v4.1-flash-1214-cyber',
+    displayName: 'DeepSeek V4.1 Flash 1214 Cyber',
+    tier: 'High',
+    subGroup: 'deepseek1214版',
+    description: '1214 安全与代码审计版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 4）。1M 上下文、256K 输出、FP8+MXFP4 投机解码（支持全五档思考），支持视觉（URL 与大体积内联图均兼容）与工具调用，可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -154,7 +171,7 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     displayName: 'DeepSeek V4.1 Flash 1214',
     tier: 'Medium',
     subGroup: 'deepseek1214版',
-    description: '1214 原厂标准版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 3，保留原厂安全对齐）。1M 上下文、高性价比，支持视觉（URL 与内联图）与工具调用，可用平台余额结算。',
+    description: '1214 原厂标准版 DeepSeek V4.1 Flash（OriginTensor / Miau 网关，1214 组开放度第 5，保留原厂安全对齐）。1M 上下文、高性价比（支持全五档思考），支持视觉（URL 与内联图）与工具调用，可用平台余额结算。',
     isDefault: false,
   },
   {
@@ -414,9 +431,11 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
 ] as const
 
 export const UNCENSORED_MODEL_IDS = Object.freeze([
-  // deepseek1214版（2026-12-15 实测开放度排序：Dealigned > abliterated > 原厂 1214）
+  // deepseek1214版（2026-12-18 实测开放度排序：Uncensored > Dealigned > abliterated > cyber > 原厂 1214）
+  'DeepSeek-V4.1-Flash-1214-Uncensored',
   'DeepSeek-V4.1-Flash-1214-Dealigned',
   'deepseek-v4.1-flash-1214-abliterated',
+  'deepseek-v4.1-flash-1214-cyber',
   'deepseek-v4.1-flash-1214',
   'deepseek-v4.1-flash-abliterated-fast',
   'DeepSeek-V4.1-Flash-1017-Uncensored',
@@ -446,10 +465,11 @@ export function isUncensoredModel(modelId: string): boolean {
  * - `qwen4-35b-a3b-uncensored`：视觉模型，统一采用内联 base64 接入（单包上限 64MB），暂不支持远程图片 URL；
  * - `GLM-5.3-Uncensored`：纯文本模型（URL 与 base64 均不支持），跳过 URL 转存避免无意义上传。
  *
- * 注：2026-12-15 实测三款 `deepseek1214版` 模型（`DeepSeek-V4.1-Flash-1214-Dealigned` /
- * `deepseek-v4.1-flash-1214-abliterated` / `deepseek-v4.1-flash-1214`）均支持远程 HTTPS
- * 图片 URL（R2 与 COS 双验证，且 Dealigned 内联 base64 单包上限 ~4MB，走 URL 转存后可稳定
- * 突破 4MB 上限），因此**均不列入**本排除表。
+ * 注：2026-12-15 & 2026-12-18 实测五款 `deepseek1214版` 模型（`DeepSeek-V4.1-Flash-1214-Uncensored` /
+ * `DeepSeek-V4.1-Flash-1214-Dealigned` / `deepseek-v4.1-flash-1214-abliterated` /
+ * `deepseek-v4.1-flash-1214-cyber` / `deepseek-v4.1-flash-1214`）均支持远程 HTTPS 图片 URL
+ * （R2 与 COS 双验证，且 Dealigned 内联 base64 单包上限 ~4MB，走 URL 转存后可稳定突破 4MB 上限），
+ * 因此**均不列入**本排除表。
  */
 export const NON_REMOTE_IMAGE_URL_MODEL_IDS = Object.freeze([
   'deepseek-v4.1-flash-abliterated-fast',
@@ -628,8 +648,9 @@ const DEEPSEEK_REASONING: ProviderReasoningPolicy = {
 }
 
 /**
- * 2026-12-15 对 OriginTensor `/v1/responses` 逐档实测结果：
- * - `DeepSeek-V4.1-Flash-1214-Dealigned` / `deepseek-v4.1-flash-1214`：
+ * 2026-12-15 & 2026-12-18 对 OriginTensor `/v1/responses` 逐档实测结果：
+ * - `DeepSeek-V4.1-Flash-1214-Uncensored` / `DeepSeek-V4.1-Flash-1214-Dealigned` /
+ *   `deepseek-v4.1-flash-1214-cyber` / `deepseek-v4.1-flash-1214`：
  *   `low / medium / high / xhigh / max` 五档全部返回 HTTP 200。
  * - `deepseek-v4.1-flash-1214-abliterated`（FP8 五档 `none/low/high/xhigh/max`）：
  *   `low / high / xhigh / max` 返回 HTTP 200，**`medium` 返回 HTTP 400**，故显式剔除 `medium`。
@@ -671,12 +692,16 @@ const PROVIDER_REASONING_POLICIES: ReadonlyMap<string, ProviderReasoningPolicy> 
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-pro', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-261017', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-economy-261017', DEEPSEEK_REASONING],
-  // deepseek1214版（OriginTensor / Miau Uncensored 通道，2026-12-15 逐档实测）
+  // deepseek1214版（OriginTensor / Miau Uncensored 通道，2026-12-15 & 2026-12-18 逐档实测）
+  ['apiyi:apiyi-uncensored-miau:DeepSeek-V4.1-Flash-1214-Uncensored', DEEPSEEK_1214_FULL_REASONING],
   ['apiyi:apiyi-uncensored-miau:DeepSeek-V4.1-Flash-1214-Dealigned', DEEPSEEK_1214_FULL_REASONING],
   ['apiyi:apiyi-uncensored-miau:deepseek-v4.1-flash-1214-abliterated', DEEPSEEK_1214_ABLITERATED_REASONING],
+  ['apiyi:apiyi-uncensored-miau:deepseek-v4.1-flash-1214-cyber', DEEPSEEK_1214_FULL_REASONING],
   ['apiyi:apiyi-uncensored-miau:deepseek-v4.1-flash-1214', DEEPSEEK_1214_FULL_REASONING],
+  ['rightcode:rightcode-uncensored-miau:DeepSeek-V4.1-Flash-1214-Uncensored', DEEPSEEK_1214_FULL_REASONING],
   ['rightcode:rightcode-uncensored-miau:DeepSeek-V4.1-Flash-1214-Dealigned', DEEPSEEK_1214_FULL_REASONING],
   ['rightcode:rightcode-uncensored-miau:deepseek-v4.1-flash-1214-abliterated', DEEPSEEK_1214_ABLITERATED_REASONING],
+  ['rightcode:rightcode-uncensored-miau:deepseek-v4.1-flash-1214-cyber', DEEPSEEK_1214_FULL_REASONING],
   ['rightcode:rightcode-uncensored-miau:deepseek-v4.1-flash-1214', DEEPSEEK_1214_FULL_REASONING],
   ...ANTHROPIC_ADAPTIVE_CHANNEL_MODELS.map(
     (key) => [key, ANTHROPIC_ADAPTIVE_REASONING] as const,

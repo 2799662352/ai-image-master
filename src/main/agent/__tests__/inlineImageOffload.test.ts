@@ -36,9 +36,12 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(supportsRemoteImageUrl(undefined)).toBe(false)
 
     for (const model of [
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
+      'deepseek-v4.1-flash-1214-uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
       'deepseek-v4.1-flash-1017-abliterated',
       'DeepSeek-V4.1-Flash-1017-Heretic-Thinking',
@@ -160,8 +163,10 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
 
     for (const model of [
+      'DeepSeek-V4.1-Flash-1214-Uncensored',
       'DeepSeek-V4.1-Flash-1214-Dealigned',
       'deepseek-v4.1-flash-1214-abliterated',
+      'deepseek-v4.1-flash-1214-cyber',
       'deepseek-v4.1-flash-1214',
     ]) {
       const body: Record<string, unknown> = {
@@ -174,7 +179,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
       const rewrittenUrl = ((body.input as Array<Record<string, unknown>>)[0].content as Array<Record<string, unknown>>)[0].image_url
       expect(String(rewrittenUrl), model).toMatch(/^https:\/\/assets\.catimation\.com\/image-history\/chat-media\/sha256\//)
     }
-    // Same image across all 3 models hits dedupe cache -> uploaded once
+    // Same image across all 5 models hits dedupe cache -> uploaded once
     expect(uploader).toHaveBeenCalledTimes(1)
   })
 

@@ -936,7 +936,7 @@ describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip',
     expect(screen.queryByRole('option', { name: 'Qwen 4 35B A3B Uncensored' })).toBeNull()
   })
 
-  it('将 deepseek1214版 顶置在 UNCENSORED 最上方、与其余消融模型视觉隔开，并支持子分类搜索与精简思考档位', () => {
+  it('将 deepseek1214版 顶置在 UNCENSORED 最上方、与其余消融模型视觉隔开，并支持子分类搜索与全五档/精简思考档位', () => {
     setPickerState({
       selectedModelId: 'deepseek-v4.1-flash-1214-abliterated',
       uncensoredModelsEnabled: true,
@@ -945,8 +945,10 @@ describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip',
         revision: 'uncensored-ds1214-1',
         source: 'mixed',
         models: [
+          makeEntry('DeepSeek-V4.1-Flash-1214-Uncensored', 'DeepSeek V4.1 Flash 1214 Uncensored', 'uncensored', 'rightcode-uncensored-miau', 'deepseek1214版'),
           makeEntry('DeepSeek-V4.1-Flash-1214-Dealigned', 'DeepSeek V4.1 Flash 1214 Dealigned', 'uncensored', 'rightcode-uncensored-miau', 'deepseek1214版'),
           makeEntry('deepseek-v4.1-flash-1214-abliterated', 'DeepSeek V4.1 Flash 1214 Abliterated', 'uncensored', 'rightcode-uncensored-miau', 'deepseek1214版'),
+          makeEntry('deepseek-v4.1-flash-1214-cyber', 'DeepSeek V4.1 Flash 1214 Cyber', 'uncensored', 'rightcode-uncensored-miau', 'deepseek1214版'),
           makeEntry('deepseek-v4.1-flash-1214', 'DeepSeek V4.1 Flash 1214', 'uncensored', 'rightcode-uncensored-miau', 'deepseek1214版'),
           makeEntry('deepseek-v4.1-flash-abliterated-fast', 'DeepSeek V4.1 Flash Abliterated Fast', 'uncensored', 'rightcode-uncensored-miau'),
           makeEntry('qwen4-max', 'Qwen 4 Max', 'qwen', 'rightcode-qwen'),
@@ -963,37 +965,45 @@ describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip',
     const subGroupBox = screen.getByTestId('model-subgroup-deepseek1214版')
     const subGroupTitle = screen.getByText('deepseek1214版')
     const separator = screen.getByTestId('model-subgroup-separator')
+    const d0 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Uncensored' })
     const d1 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Dealigned' })
     const d2 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Abliterated' })
-    const d3 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214' })
+    const d3 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Cyber' })
+    const d4 = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214' })
     const legacy = screen.getByRole('option', { name: 'DeepSeek V4.1 Flash Abliterated Fast' })
     const qwenHeader = screen.getByText('QWEN')
 
     expect(subGroupBox.contains(subGroupTitle)).toBe(true)
+    expect(subGroupBox.contains(d0)).toBe(true)
     expect(subGroupBox.contains(d1)).toBe(true)
     expect(subGroupBox.contains(d2)).toBe(true)
     expect(subGroupBox.contains(d3)).toBe(true)
+    expect(subGroupBox.contains(d4)).toBe(true)
     expect(subGroupBox.contains(legacy)).toBe(false)
 
-    // 严格开放度排序与视觉隔开：UNCENSORED -> deepseek1214版(Dealigned > Abliterated > 1214) -> 分隔线 -> 其余消融模型 -> QWEN
+    // 严格开放度排序与视觉隔开：UNCENSORED -> deepseek1214版(Uncensored > Dealigned > Abliterated > Cyber > 1214) -> 分隔线 -> 其余消融模型 -> QWEN
     expect(follows(uncensoredHeader, subGroupTitle)).toBe(true)
-    expect(follows(subGroupTitle, d1)).toBe(true)
+    expect(follows(subGroupTitle, d0)).toBe(true)
+    expect(follows(d0, d1)).toBe(true)
     expect(follows(d1, d2)).toBe(true)
     expect(follows(d2, d3)).toBe(true)
-    expect(follows(d3, separator)).toBe(true)
+    expect(follows(d3, d4)).toBe(true)
+    expect(follows(d4, separator)).toBe(true)
     expect(follows(separator, legacy)).toBe(true)
     expect(follows(legacy, qwenHeader)).toBe(true)
 
     // 键盘方向键无缝跨越子分类边界
-    d3.focus()
-    fireEvent.keyDown(d3, { key: 'ArrowDown' })
+    d4.focus()
+    fireEvent.keyDown(d4, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(legacy)
 
-    // 搜索子分类名「deepseek1214版」精准过滤到 3 款且不渲染多余分隔线
+    // 搜索子分类名「deepseek1214版」精准过滤到 5 款且不渲染多余分隔线
     const searchInput = screen.getByRole('textbox', { name: 'Search models' })
     fireEvent.change(searchInput, { target: { value: 'deepseek1214版' } })
+    expect(screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Uncensored' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Dealigned' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Abliterated' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214 Cyber' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'DeepSeek V4.1 Flash 1214' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'DeepSeek V4.1 Flash Abliterated Fast' })).toBeNull()
     expect(screen.queryByTestId('model-subgroup-separator')).toBeNull()
@@ -1005,6 +1015,26 @@ describe('ModelPicker · Cursor 2-level submenu, Uncensored toggle & auto flip',
     expect(screen.getByRole('option', { name: 'High' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'Extra High' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'Max' })).toBeTruthy()
+
+    // Effort 子菜单：Uncensored 与 Cyber 两款新模型在 UI 上均完整暴露并可点击选择 Low / Medium / High / Extra High / Max 五档
+    for (const fullModelId of ['DeepSeek-V4.1-Flash-1214-Uncensored', 'deepseek-v4.1-flash-1214-cyber']) {
+      setModelReasoningEffort.mockReset()
+      act(() => {
+        useAgentChatStore.setState({ selectedModelId: fullModelId } as never)
+      })
+      for (const [label, effort] of [
+        ['Low', 'low'],
+        ['Medium', 'medium'],
+        ['High', 'high'],
+        ['Extra High', 'xhigh'],
+        ['Max', 'max'],
+      ] as const) {
+        const option = screen.getByRole('option', { name: label })
+        expect(option, `${fullModelId}/${label}`).toBeTruthy()
+        fireEvent.click(option)
+        expect(setModelReasoningEffort).toHaveBeenCalledWith(fullModelId, effort)
+      }
+    }
 
     // 关闭 Uncensored 开关后，deepseek1214版 连同选中态一起完全隐藏
     act(() => {
