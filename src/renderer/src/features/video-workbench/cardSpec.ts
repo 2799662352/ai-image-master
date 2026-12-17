@@ -19,8 +19,8 @@ import type {
   VideoWorkbenchSpec,
 } from '../../../../types/videoWorkbench'
 import { DEFAULT_PROJECT_ID } from '../../../../types/videoWorkbench'
-import type { SeedanceModelAlias } from '../../../../types/seedance'
-import { capabilitiesFor, coerceVideoOutputFormat } from '../../../../types/seedance'
+import type { SeedanceModelAlias, VideoResolution } from '../../../../types/seedance'
+import { capabilitiesFor, coerceVideoOutputFormat, resolutionsFor } from '../../../../types/seedance'
 import { WORKBENCH_MODES } from './modes'
 import { coerceDocumentOrLink, serializeDocumentOrLink } from '../../../../shared/wan3Document'
 import type { KlingMultiShot } from '../../../../types/klingMultiShot'
@@ -243,6 +243,18 @@ export function clampMaterials(
  * 所以看板 IR 可以拿它的返回值整块替换旧规格 —— IR 里没写 seed 就等于「用
  * 随机种子」,而不是「沿用上次那个种子」。
  */
+/**
+ * 没写分辨率时的缺省档。大多数模型仍是 720p。
+ * 可灵 4.5 没有 720p，缺省落到 1080p，否则新卡一建出来就不能生成。
+ * 调用方显式写了的档位不经过这里。
+ */
+export function defaultResolutionFor(model: SeedanceModelAlias): VideoResolution {
+  const legal = resolutionsFor(model, undefined)
+  if (legal.includes('720p')) return '720p'
+  if (legal.includes('1080p')) return '1080p'
+  return (legal[0] ?? '720p') as VideoResolution
+}
+
 export function normalizeSpec(input: VideoWorkbenchCardInput): VideoWorkbenchSpec {
   const seed = normalizeSeed(input.seed)
   const model = input.model ?? '2.0'
@@ -254,9 +266,9 @@ export function normalizeSpec(input: VideoWorkbenchCardInput): VideoWorkbenchSpe
   return {
     prompt: input.prompt ?? '',
     model,
-    // 分辨率**刻意不收敛**：不支持的组合由 `canStart` 拦下并说明原因（「1080p
-    // 只有 2.0 支持」），那比悄悄把用户选的档位改掉更好。
-    resolution: input.resolution ?? '720p',
+    // 显式写了的档位不收敛：不支持的组合由 `canStart` 说明原因。
+    // 没写时才用该模型的缺省档（可灵 4.5 没有 720p）。
+    resolution: input.resolution ?? defaultResolutionFor(model),
     // 画幅则必须收敛，因为它没有那层 canStart 检查，而且 `<select>` 的 value
     // 落在选项之外时会渲染成**空白** —— 用户看到的是一个没有值的下拉框。
     ratio: clampToSupported(input.ratio, capabilitiesFor(model).ratios, defaultRatioFor(model)),

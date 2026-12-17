@@ -67,6 +67,11 @@ export interface SeedanceGatewayClient {
     body: SeedanceGatewayClientBody,
     apiKey: string,
     auth?: Record<string, string>,
+    /**
+     * 这一次提交的路径。缺省用构造时的 `createPath`。
+     * 可灵 4.5 文生和图生是两条路径，不能在构造时定死。
+     */
+    path?: string,
   ) => Promise<{ id: string }>
   queryTask: (
     taskId: string,
@@ -85,6 +90,11 @@ export interface SeedanceGatewayClientOptions {
   createPath?: string
   /** 见 {@link SEEDANCE_GATEWAY_QUERY_PATH}。烟测用它试另一条路径。 */
   queryPath?: string
+  /**
+   * 轮询 JSON 先过这一道再交给通用解析器。
+   * 可灵 4.5 的成片在 `data.outputs[].url`，通用解析器不读那个数组。
+   */
+  normalizeQueryBody?: (json: unknown) => unknown
   /**
    * 由 token 组出这次请求的**完整**鉴权头。
    *
@@ -116,6 +126,14 @@ export interface SeedanceGatewayClientOptions {
 
 /** 上游不会再变、余额已经结清的状态。只有走到这几个才值得刷余额。 */
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled'])
+
+function resolveCreatePath(override: string | undefined, fallback: string): string {
+  const path = override ?? fallback
+  if (!path.startsWith('/') || path.includes('://') || path.includes('..')) {
+    throw new Error('视频提交路径不合法')
+  }
+  return path
+}
 
 function requireKey(apiKey: string): string {
   const trimmed = (apiKey ?? '').trim()
@@ -243,15 +261,16 @@ export function createSeedanceGatewayClient(
   const noteBilled = options.onBilledExchange ?? ((): void => {})
 
   return {
-    async createTask(body, apiKey, auth) {
+    async createTask(body, apiKey, auth, path) {
       // 凭据校验放在重试外：它不会因为再试一次而变好。
       const key = requireKey(apiKey)
+      const submitPath = resolveCreatePath(path, createPath)
       // 视频提交**没有幂等键**,重复任务会跑完、计费、且 id 找不回。`retrySubmit`
       // 只重发「能确定上游没受理」的失败,这条判据在这里同样成立。
       return retrySubmit(async () => {
         const json = await request(
           fetchImpl,
-          `${baseUrl}${createPath}`,
+          `${baseUrl}${submitPath}`,
           { method: 'POST', body: JSON.stringify(body) },
           auth ?? authHeaders(key),
           'create',
@@ -287,7 +306,9 @@ export function createSeedanceGatewayClient(
         auth ?? authHeaders(key),
         'query',
       )
-      const result = parseSeedanceGatewayTaskResult(json)
+      const result = parseSeedanceGatewayTaskResult(
+        options.normalizeQueryBody ? options.normalizeQueryBody(json) : json,
+      )
       // 终态才结算。见 `TERMINAL_STATUSES` 与 `onBilledExchange` 的注释。
       if (TERMINAL_STATUSES.has(result.status)) noteBilled()
       return result

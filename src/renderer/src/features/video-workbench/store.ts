@@ -88,6 +88,7 @@ import {
   clampMaterials,
   conformMultiShot,
   conformToModel,
+  defaultResolutionFor,
   createDefaultBoard,
   createId,
   isActiveStatus,
@@ -2041,10 +2042,16 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
         // 同一个 patch 里显式给了的字段不动 —— 那是用户 / agent 的明确意图,错了由 canStart 说明。
         if (patch.model !== undefined && patch.model !== card.model) {
           const fit = conformToModel(updated)
+          const legal = resolutionsFor(nextModel, undefined)
           updated = {
             ...updated,
             ...(patch.mode === undefined ? { mode: fit.mode } : {}),
             ...(patch.duration === undefined ? { duration: fit.duration } : {}),
+            // 换模型没另写分辨率、而旧档对新模型非法（可灵 4.5 没有 720p）时落到缺省档。
+            // 同一个 patch 里显式给了分辨率的，仍原样留下，由 canStart 说明。
+            ...(patch.resolution === undefined && !legal.includes(updated.resolution)
+              ? { resolution: defaultResolutionFor(nextModel) }
+              : {}),
           }
         }
         // 编辑视频锁死智能时长(见 lockDurationForMode)。收敛点放在合并之后、而不是

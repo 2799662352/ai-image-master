@@ -83,6 +83,7 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       'happywan-prime',
       'kling4',
       'kling4-omni',
+      'kling45',
       'wan3',
       'wan3-prime',
     ])
@@ -282,6 +283,27 @@ describe('可灵 4.0 能力', () => {
     for (const alias of Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]) {
       expect(capabilitiesFor(alias).multiShot, alias).toBe(alias === 'kling4' || alias === 'kling4-omni')
     }
+  })
+
+  it('可灵 4.5 是文生 / 首尾帧,3–45 秒,只有 480p 和 1080p', () => {
+    const caps = capabilitiesFor('kling45')
+    expect(caps.channel).toBe('kling')
+    expect(caps.duration).toEqual({ min: 3, max: 45 })
+    expect(caps.resolutions).toEqual(['480p', '1080p'])
+    expect(caps.ratios).toEqual(['16:9', '9:16', '1:1', '21:9'])
+    expect(caps.ratios).not.toContain('adaptive')
+    expect(caps.modes).toEqual(['text2video', 'first_frame', 'first_last_frame'])
+    expect([caps.maxImages, caps.maxVideos, caps.maxAudios]).toEqual([2, 0, 0])
+    expect(caps.multiShot).toBe(false)
+    expect(caps.draft).toBe(false)
+    expect(caps.webSearch).toBe(false)
+    expect(caps.smartDuration).toBe(false)
+    expect(validateSeedanceRequest('kling45', { duration: 3, resolution: '480p' })).toEqual([])
+    expect(validateSeedanceRequest('kling45', { duration: 45, resolution: '1080p' })).toEqual([])
+    expect(validateSeedanceRequest('kling45', { duration: -1 })[0]).toMatch(/不支持智能时长/)
+    expect(validateSeedanceRequest('kling45', { duration: 2 })[0]).toMatch(/3/)
+    expect(validateSeedanceRequest('kling45', { duration: 46 })[0]).toMatch(/45/)
+    expect(validateSeedanceRequest('kling45', { resolution: '720p' })[0]).toMatch(/720p/)
   })
 
   it('分镜校验:镜头时长之和必须等于总时长;对上了就放行', () => {

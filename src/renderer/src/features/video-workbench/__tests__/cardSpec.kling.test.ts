@@ -188,4 +188,20 @@ describe('updateCard · 换模型', () => {
     expect(card.mode).toBe('multimodal_ref')
     expect(card.duration).toBe(5)
   })
+
+  it('可灵 4.5 没写分辨率时缺省 1080p；显式 720p 留下，换模型时旧的 720p 落到 1080p', () => {
+    expect(normalizeSpec({ model: 'kling45', prompt: 'x' }).resolution).toBe('1080p')
+    expect(normalizeSpec({ model: 'kling45', prompt: 'x', resolution: '720p' }).resolution).toBe('720p')
+    expect(normalizeSpec({ model: '2.0', prompt: 'x' }).resolution).toBe('720p')
+    const store = useVideoWorkbenchStore
+    const [id] = store.getState().addCards([{ prompt: 'x', model: '2.0', resolution: '720p' }])
+    store.getState().updateCard(id, { model: 'kling45' })
+    const card = store.getState().cards.find((c) => c.id === id)!
+    expect(card.resolution).toBe('1080p')
+    expect(canStart(card).ok).toBe(true)
+    store.getState().updateCard(id, { model: 'kling45', resolution: '720p' })
+    const explicit = store.getState().cards.find((c) => c.id === id)!
+    expect(explicit.resolution).toBe('720p')
+    expect(canStart(explicit).ok).toBe(false)
+  })
 })

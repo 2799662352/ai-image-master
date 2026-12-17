@@ -187,8 +187,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       '57c0d3857e1e39a4c9d19da2d84d9673bbb98ec355d9dabdc5a0a3f4182b2276',
       // happywan-prime + feis-happywan-prompt routing added (2026-12-08).
       'b634aab8ae59a38bc73964c24261f4f9db3dc9d825c0311c5a792129a787c4bd',
-      // apihk draft final resolutions aligned to 1080P / 4K (2026-12-10) — current.
+      // apihk draft final resolutions aligned to 1080P / 4K (2026-12-10).
       'afbf0f493d75168ddd980541426d509696d3378b372ccef9643726e103ca69e8',
+      // Kling 4.5 Preview (kling45) workbench card note (2026-12-17) — current.
+      '31dd083b150b992fa86fdf97f0e0c38208b549f3f59f70bb7755d6e08f4b051e',
     ]),
   ],
 ])

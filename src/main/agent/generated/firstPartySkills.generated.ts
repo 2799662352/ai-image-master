@@ -602,7 +602,7 @@ qa_completed / generation_attempts\`):有专属素材夹(见「角色片 / 多�
 > - \`2.5\`(**默认**,未知时按它)/ \`2.5-flash\` / \`cn-seedance-2.5\` / \`dreamina-seedance-2-5(-flash)\` → \`sd25-pe\`
 > - 2.0 家族(\`2.0\` / \`2.0-fast\` / \`2.0-mini\` 及其 \`cn-seedance-2.0*\` / \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`
 > - \`wan3\` / \`wan3-prime\`(万相 3.0)与 \`happywan\` / \`happywan-prime\`(2–45s/-1、50/10/10、\`21:9\`、无文档槽)→ \`wan3-cinematic-30s\`(HappyWan 优先走其引出的 HappyWan 专属提示词技能)
-> - \`kling4\` / \`kling4-omni\`(可灵 4.0)→ **无专属底座,都不载**:直接写自然语言提示词,
+> - \`kling4\` / \`kling4-omni\` / \`kling45\`→ **无专属底座,都不载**:直接写自然语言提示词,
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
@@ -886,6 +886,7 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 \`a
    = 自己分镜,**1–6 个镜头,每镜描述 ≤512 字、时长是整数秒,各镜头秒数之和必须等于 \`duration\`**,
    这时总 \`prompt\` 可留空(以各镜描述为准)。分镜不加价,仍按总秒数计费。其它模型传 \`multiShot\` 会被拒;
    时长对不上、镜头描述为空 / 超长,工具会当场说明,按提示改就行,别反复重试。
+   **可灵 4.5(\`kling45\`)**:文生/首尾帧,3–45 秒,仅 \`480p\`/\`1080p\`(无 720p/2k/4k/adaptive/分镜/参考/\`asset://\`),¥0.40/¥1.50 每秒。点名才用。
    **例外:2.5 样片 → 1080p 成片**(平台余额才有;\`cn-seedance-2.5\` 同样有,成片要带 \`model:"cn-seedance-2.5"\`;\`dreamina-seedance-2-5\` 同理、两钱包都有;\`2.5-flash\` 与其余 \`cn-*\` / \`dreamina-*\` 没有):\`generate_video\` 带 \`draft: true\` 先出
    480p 样片(按 480p 计费)看构图和动作;用户满意就 \`finalize_video_draft({ taskId })\` 出
    1080p 成片 —— 方舟沿用样片的提示词、素材、时长、比例、seed 与音频,改不了也不用重传,
@@ -1890,7 +1891,7 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 
 > **底座按卡片的 \`model\` 选一个**(入口已经定过,这里只是提醒):\`2.5\` / \`2.5-flash\` / \`cn-seedance-2.5\` / \`dreamina-seedance-2-5(-flash)\` → sd25-pe;
 > 2.0 家族(含 \`cn-seedance-2.0*\` 与 \`dreamina-seedance-2-0*\`)→ \`sd2-pe\`;\`wan3\` / \`wan3-prime\`(万相 3.0)→ wan3-cinematic-30s;\`happywan\` / \`happywan-prime\`(HappyWan)→ \`feis-happywan-prompt\`;\`kling4\` / \`kling4-omni\`
-> (可灵 4.0)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
+> (可灵 4.0)与 \`kling45\`(可灵 4.5 Preview)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
 > **线路**:\`cn-seedance-*\`(Roneyun-cn)与 \`dreamina-seedance-*\`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 \`dreamina-seedance-2-5\` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。
 >
@@ -2211,6 +2212,10 @@ Shot Card 里没有、需要你决定的:\`model\`(默认 \`2.0\`)、\`resolutio
 > 参考视频就把 model 换成 \`kling4-omni\`(换 model 时模式和时长会自动收敛到合法值)。素材只收
 > 本地文件 / https,不收人像库 \`asset://\`。按秒计费,2k / 4k / 30s 的卡先报价;上游账号并发
 > 约 5,**别一次启动一整板可灵卡**,分批跑。
+>
+> **可灵 4.5(\`kling45\`)卡片**:文生 / 首帧 / 首尾帧,时长 3–45 秒,分辨率只有 \`480p\` / \`1080p\`
+> (没有 \`720p\`,换到这张卡时非法分辨率会落到 \`1080p\`),画幅默认 \`16:9\`(没有 \`adaptive\`,图生不传画幅)。
+> 没有参考素材、分镜、样片、联网、\`asset://\`。按秒 ¥0.40 / ¥1.50。用户点名 4.5 才建这种卡。
 >
 > **可灵卡的分镜**:\`multiShot\` 是每张卡的内容(\`add_tasks\` / \`update_task\` / \`apply\` 的 IR 卡都能带,
 > **\`set_spec\` 批量规格不带**)。\`{ type: "intelligence" }\` = 只写总提示词让模型自己切镜头;

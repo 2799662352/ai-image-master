@@ -35,6 +35,7 @@ import {
   type SeedanceDraftFinalResolution,
   type VideoOutputFormat,
 } from '../../../types/seedance'
+import type { Kling45CreateBody } from '../kling45/request'
 import type { SeedanceContentItem } from '../seedance/types'
 
 export interface SeedanceGatewayGenerateBody {
@@ -124,6 +125,7 @@ export type SeedanceGatewayClientBody =
   | SeedanceGatewayCreateTaskBody
   | SeedanceApihkCreateBody
   | SeedanceApihkFinalFromDraftBody
+  | Kling45CreateBody
 
 export interface SeedanceGatewayRequestInput {
   /** 已解析好的上游模型 id（如 `doubao-seedance-2-0-260128`），这里不做任何改写。 */

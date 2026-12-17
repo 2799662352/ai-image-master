@@ -27,6 +27,8 @@ describe('resolutionsFor', () => {
     expect(resolutionsFor('2.0-fast', 'platform')).toEqual(['480p', '720p'])
     expect(resolutionsFor('2.0-mini', 'platform')).toEqual(['480p', '720p'])
     expect(resolutionsFor('kling4', 'platform')).toEqual(['720p', '1080p', '2k', '4k'])
+    expect(resolutionsFor('kling45', 'platform')).toEqual(['480p', '1080p'])
+    expect(resolutionsFor('kling45', 'own-key')).toEqual(['480p', '1080p'])
   })
 })
 

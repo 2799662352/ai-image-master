@@ -41,7 +41,7 @@ describe('groupModelsByChannel', () => {
         'dreamina-seedance-2-5-flash',
       ],
       ['wan3', 'wan3-prime', 'happywan', 'happywan-prime'],
-      ['kling4', 'kling4-omni'],
+      ['kling4', 'kling4-omni', 'kling45'],
     ])
   })
 
@@ -215,6 +215,10 @@ describe('modelHint(每个模型下面那一行小字,读能力表)', () => {
     const omni = modelHint('kling4-omni', 'platform')
     expect(omni).toContain('参考 10 图 / 5 视频')
     expect(omni).not.toContain('音频')
+    const preview = modelHint('kling45', 'platform')
+    expect(preview).toBe('3–45 秒 · 最高 1080p · 只收首帧 / 尾帧')
+    expect(preview).not.toContain('分镜')
+    expect(preview).not.toMatch(/参考/)
   })
 
   it('万相带文档 / 链接槽', () => {

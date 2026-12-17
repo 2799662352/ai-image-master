@@ -99,6 +99,8 @@ const PRICE_TABLE: Record<SeedanceModelAlias, TokenPriceEntry> = {
   // 可灵:按秒计费(见下面 `klingCnyPerSecond`),不回传 token。
   kling4: NOT_TOKEN_BILLED,
   'kling4-omni': NOT_TOKEN_BILLED,
+  // 可灵 4.5 Preview：按秒，但不是上面那张 4.0 倍率表（480p ¥0.40 / 1080p ¥1.50）。
+  kling45: NOT_TOKEN_BILLED,
 }
 
 /**
@@ -169,7 +171,15 @@ const KLING_RESOLUTION_MULTIPLIER: Record<string, number> = {
 }
 
 export function isKlingModel(model: SeedanceModelAlias): boolean {
-  return model === 'kling4' || model === 'kling4-omni'
+  return model === 'kling4' || model === 'kling4-omni' || model === 'kling45'
+}
+
+/** 可灵 4.5 的 ¥/秒。只有 480p / 1080p，不是 4.0 那张倍率表。 */
+function kling45CnyPerSecond(resolution: string): number | null {
+  const key = resolution.toLowerCase()
+  if (key === '480p') return 0.4
+  if (key === '1080p') return 1.5
+  return null
 }
 
 /** 可灵「无参考视频」的 ¥/秒。未知档位返回 null。 */
@@ -196,7 +206,7 @@ export function estimateKlingCostCny(
 ): number | null {
   if (!isKlingModel(model) || hasVideoInput) return null
   if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return null
-  const perSecond = klingCnyPerSecond(resolution)
+  const perSecond = model === 'kling45' ? kling45CnyPerSecond(resolution) : klingCnyPerSecond(resolution)
   return perSecond === null ? null : perSecond * durationSeconds
 }
 
