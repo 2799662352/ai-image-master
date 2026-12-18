@@ -1,7 +1,6 @@
 import type {
   AgentReference,
   AgentReferenceOpenBehavior,
-  AgentReferenceStatus,
   AgentReferenceType,
 } from '../../../../../types/agent-reference'
 import type {
@@ -13,6 +12,7 @@ import type {
   ShellItem,
   TimelineItem,
 } from '../../../../../types/agent-timeline'
+import { activityStatus, shellStatus } from '../evidence/workStatus'
 
 const URL_REGEX = /https?:\/\/[^\s]+/i
 
@@ -148,19 +148,14 @@ export function makeUrlReference(url: string): AgentReference {
   }
 }
 
-function shellStatus(item: ShellItem): AgentReferenceStatus {
-  if (!item.endedAt) return 'running'
-  if (item.exitCode == null) return 'error'
-  return item.exitCode === 0 ? 'success' : 'error'
-}
-
 function referenceFromShellItem(item: ShellItem): AgentReference {
+  const status = shellStatus(item)
   return {
     id: createReferenceId('command', item.id),
     type: 'command',
     label: item.command || 'command',
     source: { kind: 'codexItem', itemId: item.id },
-    status: shellStatus(item),
+    status: status === 'cancelled' ? 'stale' : status,
     openBehavior: 'shellOutput',
     preview: {
       command: item.command,
@@ -169,21 +164,6 @@ function referenceFromShellItem(item: ShellItem): AgentReference {
       stderr: item.stderr,
       exitCode: item.exitCode,
     },
-  }
-}
-
-function activityStatus(input: ActivityItem['status'], hasEnded: boolean): AgentReferenceStatus {
-  switch (input) {
-    case 'success':
-      return 'success'
-    case 'error':
-      return 'error'
-    case 'running':
-      return 'running'
-    case 'cancelled':
-      return 'stale'
-    case undefined:
-      return hasEnded ? 'success' : 'running'
   }
 }
 
@@ -204,6 +184,8 @@ function activityType(kind: string): AgentReferenceType {
 
 function referenceFromActivityItem(item: ActivityItem): AgentReference {
   const type = activityType(item.kind)
+  const outcome = activityStatus(item)
+  const status = outcome === 'cancelled' ? 'stale' : outcome
 
   if (type === 'url') {
     const url = extractFirstUrl(item.detail, item.label)
@@ -213,7 +195,7 @@ function referenceFromActivityItem(item: ActivityItem): AgentReference {
         type: 'url',
         label: item.label ?? labelForUrl(url),
         source: { kind: 'url', url },
-        status: activityStatus(item.status, item.endedAt != null),
+        status,
         openBehavior: 'url',
         preview: { summary: item.detail },
       }
@@ -226,11 +208,11 @@ function referenceFromActivityItem(item: ActivityItem): AgentReference {
     type: safeType,
     label: item.label ?? item.kind,
     source: { kind: 'codexItem', itemId: item.id },
-    status: activityStatus(item.status, item.endedAt != null),
+    status,
     openBehavior: 'jsonResource',
     preview: {
       summary: item.detail,
-      json: { kind: item.kind, label: item.label, detail: item.detail, status: item.status },
+      json: { kind: item.kind, label: item.label, detail: item.detail, status: item.status, error: item.error },
     },
   }
 }
@@ -241,7 +223,7 @@ function referenceFromFileEditItem(item: FileEditItem): AgentReference {
     type: 'artifact',
     label: `${item.changes.length} file change${item.changes.length === 1 ? '' : 's'}`,
     source: { kind: 'codexItem', itemId: item.id },
-    status: item.endedAt ? 'success' : 'running',
+    status: item.status === 'cancelled' ? 'stale' : item.status ?? (item.endedAt == null ? 'running' : 'success'),
     openBehavior: 'diff',
     preview: { json: item.changes },
   }

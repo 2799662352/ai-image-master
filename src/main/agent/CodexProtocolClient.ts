@@ -226,6 +226,11 @@ type PendingRpc = {
   timer: ReturnType<typeof setTimeout>
 }
 
+type StartingTurn = {
+  cancelled: boolean
+  ready: Promise<TurnQueue | undefined>
+}
+
 type TurnQueue = {
   threadId: string
   turnId: string
@@ -335,6 +340,8 @@ export class CodexProtocolClient {
   private pending = new Map<number, PendingRpc>()
   private queues = new Map<string, TurnQueue>()
   private turnIdByThread = new Map<string, string>()
+  // Stop 和 Steer 都可能早于 thread/start 或 turn/start 的应答，只等待发起时的那一轮。
+  private readonly startingTurns = new Map<string, StartingTurn>()
   private readonly fastAstraThreads = new Set<string>()
   private readonly notificationRouter = new CodexNotificationRouter()
   /** 见 {@link tallyDiffChannel}。 */
@@ -456,13 +463,33 @@ export class CodexProtocolClient {
 
   async *send(threadId: string | undefined, input: AgentInput): AsyncIterable<AgentStreamEvent> {
     this.activeSends += 1
+    let resolveStart!: (queue: TurnQueue | undefined) => void
+    const starting: StartingTurn = {
+      cancelled: false,
+      ready: new Promise((resolve) => { resolveStart = resolve }),
+    }
+    // 新对话创建完成前，调用方只知道本地对话 ID。
+    const owner = threadId ?? input.ownerDbThreadId
+    let actualThreadId = threadId
+    let queue: TurnQueue | undefined
+    if (owner) this.startingTurns.set(owner, starting)
+    const finishStart = (): void => {
+      for (const id of [owner, actualThreadId]) {
+        if (id && this.startingTurns.get(id) === starting) this.startingTurns.delete(id)
+      }
+      resolveStart(queue)
+    }
     let fastThreadId: string | undefined
     try {
-      let actualThreadId = threadId
       if (!actualThreadId) {
         const response = await this.rpc<ThreadStartResponse>('thread/start', this.threadStartParams(input))
         actualThreadId = response.thread.id
+        this.startingTurns.set(actualThreadId, starting)
         yield { type: 'thread_created', threadId: actualThreadId }
+        if (starting.cancelled) {
+          yield { type: 'cancelled', threadId: actualThreadId }
+          return
+        }
       }
 
       // Codex 0.177.1 filters serviceTierForTurn against its bundled catalog,
@@ -478,7 +505,7 @@ export class CodexProtocolClient {
       // `collaborationMode` (EXPERIMENTAL, needs experimentalApi capability):
       // preset that takes precedence over model/effort/instructions for this
       // and subsequent turns. Same spread-omit posture as clientUserMessageId.
-      const queue = await this.openTurnQueue(actualThreadId, {
+      queue = await this.openTurnQueue(actualThreadId, {
         threadId: actualThreadId,
         input: mapUserInput(input.items),
         model: input.model,
@@ -487,21 +514,20 @@ export class CodexProtocolClient {
         ...(input.collaborationMode ? { collaborationMode: input.collaborationMode } : {}),
       })
 
-      try {
-        while (true) {
-          const event = await this.takeEvent(queue)
-          yield event
-          if (event.type === 'turn_completed' || event.type === 'cancelled') return
-          // Stream-retry contract (openai/codex#7611): `willRetry: true` means
-          // codex is retrying the SAME request and will re-stream on this same
-          // turn — the queue must stay registered or the retry's events get
-          // orphaned and the UI hangs. Only terminal errors end the stream.
-          if (event.type === 'error' && event.willRetry !== true) return
-        }
-      } finally {
-        this.closeTurnQueue(queue)
+      finishStart()
+      while (true) {
+        const event = await this.takeEvent(queue)
+        yield event
+        if (event.type === 'turn_completed' || event.type === 'cancelled') return
+        // Stream-retry contract (openai/codex#7611): `willRetry: true` means
+        // codex is retrying the SAME request and will re-stream on this same
+        // turn — the queue must stay registered or the retry's events get
+        // orphaned and the UI hangs. Only terminal errors end the stream.
+        if (event.type === 'error' && event.willRetry !== true) return
       }
     } finally {
+      if (queue) this.closeTurnQueue(queue)
+      else finishStart()
       if (fastThreadId) this.fastAstraThreads.delete(fastThreadId)
       this.activeSends -= 1
     }
@@ -716,6 +742,11 @@ export class CodexProtocolClient {
     })
   }
 
+  private activeQueue(threadId: string): TurnQueue | undefined {
+    const turnId = this.turnIdByThread.get(threadId)
+    return turnId ? this.queues.get(queueKey(threadId, turnId)) : undefined
+  }
+
   /**
    * Append user input to the in-flight turn without starting a new one
    * (Codex app-server `turn/steer`, openai/codex#10821 — a.k.a. "插话/steering").
@@ -726,34 +757,40 @@ export class CodexProtocolClient {
    * Returns the accepted turnId.
    */
   async steer(threadId: string, input: AgentInput): Promise<string> {
-    const expectedTurnId = this.turnIdByThread.get(threadId)
-    if (!expectedTurnId) {
+    const starting = this.startingTurns.get(threadId)
+    const queue = starting ? await starting.ready : this.activeQueue(threadId)
+    if (starting?.cancelled) throw new Error('本轮已停止，插话未发送。')
+    if (!queue || queue.closed) {
       throw new Error(`turn/steer: no active turn on thread ${threadId}`)
     }
     const response = await this.rpc<TurnSteerResponse>('turn/steer', {
-      threadId,
+      threadId: queue.threadId,
       input: mapUserInput(input.items),
-      expectedTurnId,
+      expectedTurnId: queue.turnId,
       ...(input.clientUserMessageId ? { clientUserMessageId: input.clientUserMessageId } : {}),
     })
     return response.turnId
   }
 
   async cancel(threadId: string): Promise<void> {
-    const turnId = this.turnIdByThread.get(threadId)
-    if (!turnId) return
+    const starting = this.startingTurns.get(threadId)
+    // 若 thread/start 尚未返回，send 会跳过 turn/start。否则等这次的 turnId。
+    if (starting) starting.cancelled = true
+    const queue = starting ? await starting.ready : this.activeQueue(threadId)
+    if (!queue || queue.closed) return
 
+    const target = { threadId: queue.threadId, turnId: queue.turnId }
     try {
-      await this.rpc('turn/interrupt', { threadId, turnId })
+      await this.rpc('turn/interrupt', target)
     } catch (error) {
+      if (queue.closed) return
       this.options.onLog?.(`[codex] turn/interrupt rejected: ${stringifyError(error)}`)
+      // 中断失败时保持事件流，让用户可以重试。只给已受理的中断兜底。
+      throw error
     }
 
-    const key = queueKey(threadId, turnId)
     const grace = setTimeout(() => {
-      const queue = this.queues.get(key)
-      if (!queue || queue.closed) return
-      this.pushEventToQueue(queue, { type: 'cancelled', threadId, turnId })
+      this.pushEventToQueue(queue, { type: 'cancelled', ...target })
     }, CANCEL_GRACE_MS)
     grace.unref?.()
   }

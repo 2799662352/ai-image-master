@@ -190,6 +190,13 @@ describe('registerAgentIpc thread management handlers', () => {
     expect(result.messages[2].createdAt).toBeUndefined()
   })
 
+  it('forwards an interrupt acknowledgement without treating it as a completed reply', async () => {
+    manager.cancel.mockResolvedValueOnce('stopping')
+    const result = await get('agent:cancel')!({}, { threadId: 't1' })
+    expect(manager.cancel).toHaveBeenCalledWith('t1')
+    expect(result).toEqual({ success: true, data: 'stopping' })
+  })
+
   it('registers agent:turn-steer and forwards the payload to manager.steer', async () => {
     const handler = get('agent:turn-steer')
     expect(handler).toBeTypeOf('function')

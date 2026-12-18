@@ -87,6 +87,10 @@ export class StreamingAsrController {
     this.commitDelayMs = options.commitDelayMs ?? (() => 0)
   }
 
+  get isHolding(): boolean {
+    return this.holdToTalk || this.finishingHold
+  }
+
   get enabled(): boolean {
     return this.enabledFlag && !this.closed
   }
@@ -340,7 +344,7 @@ export class StreamingAsrController {
   /** `immediate`:静音兜底已经等过了,不再叠加提交延迟。 */
   private async processTranscription(text: string, isPartial: boolean, immediate = false): Promise<void> {
     const rawText = String(text ?? '')
-    if (this.closed || !this.enabledFlag || this.turnPaused) return
+    if (this.closed || !this.enabledFlag || !this.active || this.turnPaused) return
     const adapter = this.adapter
     const english = String(adapter?.language ?? '').trim().toLowerCase().startsWith('en')
     const separator = english ? ' ' : '，'
@@ -366,9 +370,9 @@ export class StreamingAsrController {
       return
     }
 
-    this.cancelSilenceTimer()
     const finalPiece = clean(rawText)
     if (!finalPiece) return
+    this.cancelSilenceTimer()
     const built = joinPieces(this.originalText, finalPiece, separator)
     const current = this.currentText.trim()
     if (current && (current === built.trim() || current.endsWith(finalPiece))) {

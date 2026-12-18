@@ -55,7 +55,10 @@ beforeEach(() => {
     },
     configurable: true,
   })
-  useAgentChatStore.setState({ input: '', attachments: [], pendingReferences: [] } as never)
+  useAgentChatStore.setState({
+    input: '', attachments: [], pendingReferences: [], isRunning: false,
+    threadId: undefined, messages: [], failedSendSnapshots: {}, error: undefined,
+  })
 })
 
 describe('MentionInput reference chips', () => {
@@ -298,7 +301,7 @@ describe('MentionInput reference chips', () => {
     expect(form.querySelectorAll('video').length).toBe(0)
   })
 
-  it('preserves pending references when IPC send fails', async () => {
+  it('keeps references with the failed bubble for retry without attaching them to the next draft', async () => {
     const sendMessage = getTestElectronAPI().agent.sendMessage
     sendMessage.mockRejectedValueOnce(new Error('send failed'))
     render(<MentionInput />)
@@ -313,6 +316,11 @@ describe('MentionInput reference chips', () => {
     fireEvent.submit(textarea.closest('form')!)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(useAgentChatStore.getState().pendingReferences.map((reference) => reference.label)).toEqual(['cat.png'])
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    const { messages, failedSendSnapshots, pendingReferences } = useAgentChatStore.getState()
+    const failed = messages.find((m) => m.sendState === 'failed')
+    expect(failed).toBeDefined()
+    expect(failedSendSnapshots[failed!.id].references.map((r) => r.label)).toEqual(['cat.png'])
+    expect(pendingReferences).toEqual([])
   })
 })

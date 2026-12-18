@@ -452,7 +452,7 @@ describe('AgentManager sub-agent events', () => {
       })
     })
 
-    it('stops the children too when the user stops the conversation', async () => {
+    it.each([false, true])('stops the children even if stopping the parent fails (rejected=%s)', async (rejected) => {
       // Upstream does not cascade: `interrupt_agent` acts on one thread, and
       // unlike `close_agent` (whose own tool description says "and any open
       // descendants") it has no descendant walk. So pressing stop ended the
@@ -473,10 +473,24 @@ describe('AgentManager sub-agent events', () => {
         { turnId: 'child-turn-1' },
       )
 
-      await manager.cancel('db-parent')
+      if (rejected) {
+        cancel.mockRejectedValueOnce(new Error('interrupt failed'))
+        await expect(manager.cancel('db-parent')).rejects.toThrow('interrupt failed')
+      } else {
+        await manager.cancel('db-parent')
+      }
 
       expect(cancel).toHaveBeenCalledWith('codex-parent')
       expect(interruptTurn).toHaveBeenCalledWith('child-1', 'child-turn-1')
+    })
+
+    it('distinguishes an interrupt acknowledgement from the end of the stream', async () => {
+      const { manager } = makeManager({
+        hasInFlightWorkForThread: (id: string) => id === 'codex-parent',
+      })
+      registerParent(manager)
+      await expect(manager.cancel('db-parent')).resolves.toBe('stopping')
+      await expect(manager.cancel('db-other')).resolves.toBe('stopped')
     })
 
     it('does not interrupt a child whose turn already ended', async () => {

@@ -128,12 +128,15 @@ export class QwenRealtimeAsrAdapter extends AsrAdapter {
     if (this.connecting) return this.connecting
     let current: RealtimeConnection | null = null
     this.connecting = this.open(QWEN_ASR_MODEL, {
-      onEvent: (event) => this.handleEvent(event),
+      onEvent: (event) => {
+        // 关闭确认前仍可能收到上一段的转写，不能写入刚开启的新草稿。
+        if (current && this.connection !== current) return
+        this.handleEvent(event)
+      },
       onClose: () => {
-        if (current && this.connection === current) {
-          this.connection = null
-          this.audioSent = false
-        }
+        if (current && this.connection !== current) return
+        this.connection = null
+        this.audioSent = false
         this.sessionFinished?.()
       },
     })

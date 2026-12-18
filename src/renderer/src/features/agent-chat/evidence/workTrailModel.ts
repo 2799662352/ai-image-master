@@ -1,24 +1,9 @@
-import type { ActivityItem, TimelineItem } from '../../../../../types/agent-timeline'
-
-export type WorkBucket = 'edit' | 'read' | 'search' | 'command' | 'thought' | 'other'
-
-export interface WorkCounts {
-  edits: number
-  reads: number
-  searches: number
-  commands: number
-  thoughts: number
-  running: boolean
-}
+import type { ActivityItem, ShellItem, TimelineItem } from '../../../../../types/agent-timeline'
+import { activityStatus, searchMiss, shellStatus, workStatus } from './workStatus'
 
 function basename(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '')
   return trimmed.split(/[\\/]/).pop() || path
-}
-
-function isActivityRunning(item: ActivityItem): boolean {
-  if (!item.endedAt) return true
-  return item.status === 'running'
 }
 
 export function isWorkTrailItem(item: TimelineItem): boolean {
@@ -27,7 +12,7 @@ export function isWorkTrailItem(item: TimelineItem): boolean {
     case 'shell':
       return true
     case 'fileEdit':
-      return item.changes.length > 0
+      return item.changes.length > 0 || Boolean(item.status)
     case 'activity':
       if (item.kind === 'plan' || item.delegation) return false
       return true
@@ -36,106 +21,16 @@ export function isWorkTrailItem(item: TimelineItem): boolean {
   }
 }
 
-function activityBlob(item: ActivityItem): string {
-  return `${item.kind} ${item.label ?? ''} ${item.detail ?? ''}`.toLowerCase()
-}
-
-export function activityBucket(item: ActivityItem): WorkBucket {
-  const blob = activityBlob(item)
-  if (/grep|rg\b|search|glob|检索|查找/.test(blob)) return 'search'
-  if (/read_file|fs\/read|\bread\b|读取|open_file/.test(blob)) return 'read'
-  return 'other'
-}
-
-function itemRunning(item: TimelineItem): boolean {
-  switch (item.type) {
-    case 'shell':
-    case 'fileEdit':
-    case 'reasoning':
-      return !item.endedAt
-    case 'activity':
-      return isActivityRunning(item)
-    default:
-      return false
-  }
-}
-
-export function countWork(items: TimelineItem[]): WorkCounts {
-  const counts: WorkCounts = {
-    edits: 0,
-    reads: 0,
-    searches: 0,
-    commands: 0,
-    thoughts: 0,
-    running: false,
-  }
-  for (const item of items) {
-    if (itemRunning(item)) counts.running = true
-    if (item.type === 'fileEdit') counts.edits += item.changes.length
-    else if (item.type === 'shell') counts.commands += 1
-    else if (item.type === 'reasoning') counts.thoughts += 1
-    else if (item.type === 'activity') {
-      const bucket = activityBucket(item)
-      if (bucket === 'read') counts.reads += 1
-      else if (bucket === 'search') counts.searches += 1
-    }
-  }
-  return counts
-}
-
-export function formatThoughtDuration(ms: number): string {
+function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 1000) return '不到 1 秒'
-  const seconds = Math.max(1, Math.round(ms / 1000))
-  return `${seconds} 秒`
-}
-
-function thoughtDurationMs(items: TimelineItem[]): number | null {
-  let total = 0
-  let any = false
-  for (const item of items) {
-    if (item.type !== 'reasoning' || item.endedAt == null) continue
-    total += Math.max(0, item.endedAt - item.startedAt)
-    any = true
-  }
-  return any ? total : null
-}
-
-/**
- * Header while something is still in flight. Only the live steps are counted,
- * so a finished search does not turn the line into a past-tense summary.
- */
-function liveHeadline(items: TimelineItem[]): string {
-  const counts = countWork(items.filter(itemRunning))
-  const parts: string[] = []
-  if (counts.thoughts) parts.push('思考中')
-  if (counts.reads) parts.push(`正在探索 ${counts.reads} 个文件`)
-  if (counts.edits) parts.push(`正在编辑 ${counts.edits} 个文件`)
-  if (counts.searches) parts.push(`正在搜索 ${counts.searches} 次`)
-  if (counts.commands) parts.push(`运行中 ${counts.commands} 个命令`)
-  if (parts.length === 0) return '正在处理'
-  return parts.join('，')
-}
-
-/** One-line header. Live work says 运行中 / 思考中; a finished turn says 已. */
-export function workTrailHeadline(items: TimelineItem[]): string {
-  const counts = countWork(items)
-  const parts: string[] = []
-  if (counts.running) return liveHeadline(items)
-  if (counts.edits) parts.push(`已编辑 ${counts.edits} 个文件`)
-  if (counts.reads) parts.push(`探索了 ${counts.reads} 个文件`)
-  if (counts.searches) parts.push(`${counts.searches} 次搜索`)
-  if (counts.commands) parts.push(`运行了 ${counts.commands} 个命令`)
-  if (parts.length === 0 && counts.thoughts) {
-    const ms = thoughtDurationMs(items)
-    return ms == null ? '已思考' : `思考了 ${formatThoughtDuration(ms)}`
-  }
-  if (parts.length === 0) return '已完成'
-  return parts.join('，')
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds} 秒`
+  return `${Math.floor(seconds / 60)} 分` + (seconds % 60 ? ` ${seconds % 60} 秒` : '')
 }
 
 export function reasoningTitle(item: Extract<TimelineItem, { type: 'reasoning' }>): string {
-  if (!item.endedAt) return '思考中'
-  return `思考了 ${formatThoughtDuration(item.endedAt - item.startedAt)}`
+  if (item.endedAt == null) return '思考中'
+  return `思考了 ${duration(item.endedAt - item.startedAt)}`
 }
 
 function detailRecord(detail?: string): Record<string, unknown> | null {
@@ -160,20 +55,105 @@ function stringField(record: Record<string, unknown> | null, keys: string[]): st
   return null
 }
 
-export function activityTitle(item: ActivityItem): string {
-  const running = isActivityRunning(item)
-  const record = detailRecord(item.detail)
-  const path = stringField(record, ['path', 'file', 'filePath', 'target'])
-  const query = stringField(record, ['query', 'pattern', 'q', 'glob'])
-  const bucket = activityBucket(item)
-  if (bucket === 'search') {
-    const what = query ?? item.label ?? '代码'
-    return running ? `正在检索 ${what}` : `已检索 ${what}`
-  }
-  if (bucket === 'read') {
-    const where = path ? basename(path) : (item.label ?? '文件')
-    return running ? `正在读取 ${where}` : `已读取 ${where}`
-  }
+// Only classify the tool itself. An argument such as "src/Search.tsx" is not a search.
+export function activityBucket(item: ActivityItem): 'search' | 'read' | 'other' {
   const label = item.label ?? item.kind
-  return running ? `正在 ${label}` : `已完成 ${label}`
+  if (item.kind === 'webSearch' || /(?:^|[./:_\s-])(?:[ef]?grep|rg|search|glob)(?:$|[_\s-])|检索|查找/i.test(label)) return 'search'
+  if (/(?:^|[./:_\s-])(?:read|open_file)(?:$|[_\s-])|读取/i.test(label)) return 'read'
+  return 'other'
+}
+
+// A tool call finishing doesn't mean a render finished. Name only the operation
+// we observed, leaving task progress and media results to their own cards.
+const toolLabels = new Map([
+  ['generate_image', '提交图片生成任务'],
+  ['generate_images', '提交批量出图任务'],
+  ['generate_video', '提交视频生成任务'],
+  ['check_image_task', '查询出图进度'],
+  ['check_video_task', '查询视频进度'],
+  ['list_portrait_library', '查询素材库'],
+  ['add_to_portrait_library', '添加到素材库'],
+  ['video_workbench_add_tasks', '添加工作台卡片'],
+  ['video_workbench_update_task', '更新工作台卡片'],
+  ['video_workbench_status', '查看工作台状态'],
+  ['video_workbench_start', '提交工作台任务'],
+])
+
+export function activityTitle(item: ActivityItem): string {
+  const label = item.label?.trim() || item.kind
+  const bucket = activityBucket(item)
+  let action: string
+  if (bucket === 'search') {
+    const query = item.kind === 'webSearch' ? item.detail : stringField(detailRecord(item.detail), ['query', 'pattern', 'q', 'glob'])
+    action = query ? `检索 ${query}` : '检索'
+  } else if (bucket === 'read') {
+    const path = stringField(detailRecord(item.detail), ['path', 'file', 'filePath', 'target'])
+    action = path ? `读取 ${basename(path)}` : '读取文件'
+  } else {
+    const tool = label.replace(/^mcp:catimation\/|^mcp__catimation__/i, '')
+    action = toolLabels.get(tool) ?? `调用 ${label}`
+  }
+  switch (activityStatus(item)) {
+    case 'running': return `正在${action}`
+    case 'cancelled': return `已取消${action}`
+    case 'error': return `失败 · ${action}`
+    case 'success': return `已${action}`
+  }
+}
+
+export function shellTitle(item: ShellItem): string {
+  const command = item.command || '命令'
+  if (searchMiss(item)) return `未找到匹配项 · ${command}`
+  switch (shellStatus(item)) {
+    case 'running': return `正在运行 ${command}`
+    case 'cancelled': return `已取消运行 ${command}`
+    case 'success': return `已运行 ${command}`
+    case 'error': return item.exitCode == null
+      ? `未返回退出码 · ${command}`
+      : `运行失败（退出码 ${item.exitCode}）· ${command}`
+  }
+}
+
+export function stepTitle(item: TimelineItem): string {
+  switch (item.type) {
+    case 'shell': return shellTitle(item)
+    case 'activity': return activityTitle(item)
+    case 'reasoning': return reasoningTitle(item)
+    case 'fileEdit': {
+      const path = item.changes[0]?.path
+      const target = item.changes.length === 1 && path ? basename(path) : '文件'
+      if (item.status === 'cancelled') return `已取消编辑 ${target}`
+      if (item.status === 'error') return `编辑失败 · ${target}`
+      return `正在编辑 ${target}`
+    }
+    default: return '正在处理'
+  }
+}
+
+/** One contiguous group. Wall time avoids double-counting concurrent calls. */
+export function workTrailSummary(items: TimelineItem[]) {
+  let first = Infinity
+  let last = -Infinity
+  let active: TimelineItem | undefined
+  let running = 0
+  let errors = 0
+  let cancelled = 0
+  for (const item of items) {
+    const status = workStatus(item)
+    if (status === 'running') {
+      // Prefer the concrete operation over a parallel thinking indicator.
+      if (!active || active.type === 'reasoning') active = item
+      running++
+    }
+    if (status === 'error') errors++
+    if (status === 'cancelled') cancelled++
+    first = Math.min(first, item.startedAt)
+    if (item.endedAt != null) last = Math.max(last, item.endedAt)
+  }
+  const single = items.length === 1 ? items[0] : undefined
+  const elapsed = last >= first ? ` · ${duration(last - first)}` : ''
+  let title = `工作记录 · ${items.length} 步${elapsed}`
+  if (active) title = stepTitle(active)
+  else if (single && (single.type !== 'fileEdit' || single.status)) title = stepTitle(single)
+  return { title, running, errors, cancelled }
 }

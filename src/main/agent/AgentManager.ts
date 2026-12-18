@@ -3420,7 +3420,8 @@ export class AgentManager {
    * loop here; we only persist the user message and fire the steer RPC. A
    * missing/ended turn ("no active turn") is a benign race and automatically
    * falls back to delivering the message as a fresh turn (+ an info notice);
-   * other failures surface as an `error` event so the renderer can react.
+   * an interjection failure on a live stream is a warning. Only the original
+   * stream determines when that reply has ended.
    */
   async steer(payload: AgentSendMessagePayload): Promise<AgentSendMessageResult> {
     const threadIdIn = payload.threadId
@@ -3526,10 +3527,19 @@ export class AgentManager {
         // releases its lifecycle slot. Otherwise a Provider replacement can
         // splice itself between the no-active response and fallback send.
         await admission
+      } else if (this.hasLiveReply(threadId)) {
+        // 插话被拒绝不代表原回复结束。终止事件会让 Stop 消失，还会关闭待回答的选项卡。
+        this.emitEvent({
+          type: 'notice',
+          notice: {
+            id: `steer-failed:${Date.now()}`,
+            kind: 'steerFailed',
+            level: 'warning',
+            threadId,
+            message: `插话未送达。${detail}`,
+          },
+        })
       } else {
-        // Genuine failure (transport down, backend crash…): the persisted user
-        // message stays (it IS part of the conversation); the renderer surfaces
-        // the error and the user can resend it as a fresh turn.
         this.emitEvent({ type: 'error', threadId, error: detail })
       }
     }
@@ -4125,10 +4135,22 @@ export class AgentManager {
     return out
   }
 
-  async cancel(threadId: string): Promise<void> {
+  private hasLiveReply(threadId: string): boolean {
+    // 新对话在等待 RPC 时可能已完成本地 ID 到 Codex ID 的绑定。
+    const currentId = this.codexThreadIdByDbThreadId.get(threadId) ?? threadId
+    return this.backend.hasInFlightWorkForThread?.(currentId) ?? false
+  }
+
+  async cancel(threadId: string): Promise<'stopping' | 'stopped'> {
     const codexThreadId = this.codexThreadIdByDbThreadId.get(threadId)
-    await this.backend.cancel(codexThreadId ?? threadId)
-    await this.interruptSubagentsOf(threadId)
+    try {
+      await this.backend.cancel(codexThreadId ?? threadId)
+    } finally {
+      await this.interruptSubagentsOf(threadId)
+    }
+    // turn/interrupt 的确认可能早于 turn/completed。此时调用方等原事件流收尾，
+    // 避免提前放行下一轮，然后被上一轮迟到的结束事件关掉 Stop。
+    return this.hasLiveReply(threadId) ? 'stopping' : 'stopped'
   }
 
   /**
@@ -4140,8 +4162,8 @@ export class AgentManager {
    * ended the parent turn while every child kept generating paid work the user
    * had explicitly cancelled.
    *
-   * Best-effort and never rethrows: a failed interrupt must not turn the user's
-   * cancel into an error, and the parent turn is already stopped by then.
+   * Child interrupts are best-effort even if the parent's interrupt failed.
+   * Only the parent result determines whether the user needs to retry Stop.
    */
   private async interruptSubagentsOf(dbThreadId: string): Promise<void> {
     const interrupt = this.backend.interruptTurn

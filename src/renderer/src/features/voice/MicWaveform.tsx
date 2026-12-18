@@ -1,44 +1,50 @@
-// src/renderer/src/features/voice/MicWaveform.tsx
-/**
- * 收听时铺在输入框底部的音量条。高度跟麦克风响度走，点击会穿过它落到文字上。
- */
-
 import { useEffect, useState } from 'react'
 import { MIC_LEVEL_BARS, useVoiceStore } from './voiceStore'
 
-export function MicWaveform() {
+const SPACING = 5
+
+/** 靠右显示最新采样。窄窗口裁掉旧采样，保持每条线的粗细和间距。 */
+function LevelHistory() {
   const levels = useVoiceStore((state) => state.inputLevels)
+  const bars = Array.from({ length: MIC_LEVEL_BARS }, (_, i) => {
+    const level = levels[i - MIC_LEVEL_BARS + levels.length] ?? 0
+    const half = 0.1 + Math.round(level * 7)
+    return `M${i * SPACING + 2} ${9 - half}v${half * 2}`
+  })
+  return (
+    <svg
+      className="dictation-levels"
+      viewBox={`0 0 ${MIC_LEVEL_BARS * SPACING} 18`}
+      preserveAspectRatio="xMaxYMid slice"
+      aria-hidden
+    >
+      <path d={bars.join('')} stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function MicWaveform() {
   const since = useVoiceStore((state) => state.listeningSince)
+  const pending = useVoiceStore((state) => state.commitPending)
+  const autoSend = useVoiceStore((state) => state.settings.autoSend)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
   }, [])
-  const elapsed = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0
-  const bars = levels.length > 0 ? levels : [0.08]
-  const padded = bars.length < MIC_LEVEL_BARS
-    ? [...Array(MIC_LEVEL_BARS - bars.length).fill(0.04), ...bars]
-    : bars
+  const elapsed = Math.max(0, Math.floor((now - (since ?? now)) / 1000))
+  // 新倒计时可能在上一次时钟刷新之后开始，剩余时间不应超出配置值。
+  const remaining = pending && Math.max(0, Math.ceil((pending.delayMs - Math.max(0, now - pending.since)) / 1000))
   return (
-    <div
-      data-testid="mic-waveform"
-      className="pointer-events-none absolute inset-x-3 bottom-1.5 flex h-7 items-end gap-1"
-      aria-hidden
-    >
-      <span className="mb-0.5 w-7 shrink-0 font-mono text-[10px] tabular-nums text-cyan-200/80">
-        {elapsed}s
-      </span>
-      <span className="flex h-full min-w-0 flex-1 items-center gap-px">
-        {padded.map((level, index) => (
-          <span
-            key={index}
-            className="mic-level-bar min-w-0 flex-1 rounded-full bg-cyan-300/80"
-            style={{
-              height: `${Math.max(12, Math.round(level * 100))}%`,
-              opacity: 0.35 + level * 0.65,
-            }}
-          />
-        ))}
+    <div className="dictation-waveform" data-testid="mic-waveform">
+      <LevelHistory />
+      {remaining !== null && (
+        <span className="dictation-pending">
+          {remaining}秒后{autoSend ? '发送' : '填入'}
+        </span>
+      )}
+      <span role="timer" aria-label="听写时长">
+        {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
       </span>
     </div>
   )

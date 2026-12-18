@@ -78,6 +78,7 @@ class FakeAudio {
 
 function fakeChat() {
   const listeners = new Set<(running: boolean) => void>()
+  const exits = new Set<() => void>()
   const chat = {
     draft: '',
     running: false,
@@ -85,6 +86,7 @@ function fakeChat() {
     reply: null as string | null,
     sent: [] as string[],
     allow: true,
+    leave: () => exits.forEach((listener) => listener()),
     setRunning(running: boolean) {
       chat.running = running
       for (const listener of listeners) listener(running)
@@ -103,6 +105,10 @@ function fakeChat() {
       return true
     },
     isRunning: () => chat.running,
+    subscribeContextExit: (listener) => {
+      exits.add(listener)
+      return () => exits.delete(listener)
+    },
     subscribeRunning: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -161,11 +167,95 @@ beforeEach(() => {
 afterEach(() => {
   session?.dispose()
   session = null
+  vi.useRealTimers()
 })
 
 describe('VoiceSession', () => {
+  it('defaults to one utterance and ignores late transcripts after the reply', async () => {
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('你好', false)
+    await vi.waitFor(() => expect(mic.calls).toContain('stop'))
+    expect(useVoiceStore.getState().asr.enabled).toBe(false)
+    h.chat.setRunning(false)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    mic.emit('背景声音', false)
+    expect(h.chat.sent).toEqual(['你好'])
+    expect(mic.calls).not.toContain('resume')
+  })
+
+  it('releases the mic after filling without sending', async () => {
+    useVoiceStore.getState().updateSettings({ autoSend: false })
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('只填入', false)
+    await vi.waitFor(() => expect(mic.calls).toContain('stop'))
+    expect(h.chat.draft).toBe('只填入')
+    expect(h.chat.sent).toEqual([])
+  })
+
+  it.each(['blur', 'thread', 'manual send'])('cancels pending submission on %s', async (reason) => {
+    vi.useFakeTimers()
+    useVoiceStore.getState().updateSettings({ sendDelayMs: 4000, continuousListening: reason !== 'manual send' })
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('草稿', false)
+    expect(useVoiceStore.getState().commitPending).not.toBeNull()
+    if (reason === 'blur') window.dispatchEvent(new Event('blur'))
+    else if (reason === 'thread') h.chat.leave()
+    else h.chat.setRunning(true)
+    h.chat.setRunning(false)
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(h.chat.sent).toEqual([])
+    expect(useVoiceStore.getState().commitPending).toBeNull()
+    expect(mic.calls.at(-1)).toBe('stop')
+    expect(h.chat.draft).toBe('草稿')
+  })
+
+  it('releases the mic even when only a partial followed by an empty final arrives', async () => {
+    vi.useFakeTimers()
+    useVoiceStore.getState().updateSettings({ autoSend: false })
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('保留这句', true)
+    mic.emit(' ', false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.chat.draft).toBe('保留这句')
+    expect(h.chat.sent).toEqual([])
+    expect(mic.calls.at(-1)).toBe('stop')
+  })
+
+  it('turning off continuous mode while waiting cancels resume', async () => {
+    const h = setup()
+    useVoiceStore.getState().updateSettings({ continuousListening: true })
+    const mic = await listening(h)
+    mic.emit('第一句', false)
+    useVoiceStore.getState().updateSettings({ continuousListening: false })
+    h.chat.setRunning(false)
+    await vi.waitFor(() => expect(mic.calls).toContain('stop'))
+    expect(useVoiceStore.getState().asr.enabled).toBe(false)
+  })
+
+  it('stops on initial silence without sending, but respects the configured commit delay', async () => {
+    vi.useFakeTimers()
+    const h = setup()
+    const mic = await listening(h)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mic.calls.at(-1)).toBe('stop')
+    expect(h.chat.sent).toEqual([])
+    useVoiceStore.getState().updateSettings({ sendDelayMs: 60_000 })
+    await listening(h)
+    mic.emit('完整的一句。', false)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(useVoiceStore.getState().asr.running).toBe(true)
+    expect(h.chat.sent).toEqual([])
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(h.chat.sent).toEqual(['完整的一句。'])
+    expect(mic.calls.at(-1)).toBe('stop')
+  })
+
   it('sends a spoken sentence, reads the reply and then listens again', async () => {
-    useVoiceStore.getState().updateSettings({ ttsEnabled: true, voicePrompt: '一位少女' })
+    useVoiceStore.getState().updateSettings({ continuousListening: true, ttsEnabled: true, voicePrompt: '一位少女' })
     const h = setup()
     const mic = await listening(h)
 
@@ -191,6 +281,7 @@ describe('VoiceSession', () => {
   })
 
   it('resumes right after the turn when reading is off', async () => {
+    useVoiceStore.getState().updateSettings({ continuousListening: true })
     const h = setup()
     const mic = await listening(h)
     mic.emit('打开画布', false)
@@ -206,9 +297,55 @@ describe('VoiceSession', () => {
     const mic = await listening(h)
     h.chat.allow = false
     mic.emit('稍后再发', false)
-    await vi.waitFor(() => expect(mic.calls).toContain('resume'))
+    await vi.waitFor(() => expect(mic.calls).toContain('stop'))
     expect(h.chat.draft).toBe('稍后再发')
     expect(h.chat.sent).toEqual([])
+  })
+
+  it.each(['cancel', 'stop'])('%s disarms automatic sending and protects the draft', async (action) => {
+    vi.useFakeTimers()
+    useVoiceStore.getState().updateSettings({ sendDelayMs: 4_000, continuousListening: true })
+    const h = setup()
+    h.chat.draft = '开头：'
+    const mic = await listening(h)
+    mic.emit('明天', true)
+    mic.emit('明天见。', false)
+    expect(h.chat.draft).toBe('开头：明天见。')
+    h.chat.draft = '开头：下周见。'
+    if (action === 'cancel') h.session.cancelDictation()
+    else h.session.stopListening()
+    mic.emit('迟到的转写', false)
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(h.chat.sent).toEqual([])
+    expect(h.chat.draft).toBe(action === 'cancel' ? '开头：' : '开头：下周见。')
+    expect(mic.calls.at(-1)).toBe('stop')
+    expect(useVoiceStore.getState().commitPending).toBeNull()
+    expect(useVoiceStore.getState().asr.enabled).toBe(false)
+  })
+
+  it('never sends text the user has erased', async () => {
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('不用发', true)
+    h.chat.draft = ''
+    mic.emit('不用发', false)
+    await vi.waitFor(() => expect(mic.calls).toContain('stop'))
+    expect(h.chat.sent).toEqual([])
+    expect(h.chat.draft).toBe('')
+  })
+
+  it('restores the pre-hold draft on cancel and ignores a late F8 keyup', async () => {
+    const h = setup()
+    h.chat.draft = '前缀'
+    h.session.beginHold()
+    await vi.waitFor(() => expect(useVoiceStore.getState().asr.running).toBe(true))
+    h.asr[0].emit('错误内容', true)
+    expect(h.chat.draft).toBe('前缀错误内容')
+    await h.session.finishHold(true)
+    await h.session.finishHold(false)
+    expect(h.chat.draft).toBe('前缀')
+    expect(h.chat.sent).toEqual([])
+    expect(useVoiceStore.getState().asr.running).toBe(false)
   })
 
   it('does not wipe what the user typed when the mic turns on', async () => {
@@ -276,7 +413,7 @@ describe('VoiceSession', () => {
   })
 
   it('only fills the input box when auto-send is off, after what the user typed', async () => {
-    useVoiceStore.getState().updateSettings({ autoSend: false })
+    useVoiceStore.getState().updateSettings({ autoSend: false, continuousListening: true })
     const h = setup()
     h.chat.draft = '备注：'
     const mic = await listening(h)

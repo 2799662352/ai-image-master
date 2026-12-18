@@ -15,25 +15,23 @@ afterEach(() => {
 
 describe('toolbarCompactFlags(宽度 → 收纳级别)', () => {
   it('宽度充足时什么都不收', () => {
-    expect(toolbarCompactFlags(900)).toEqual({ c1: false, c2: false, wrap: false })
-    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c1 + 1)).toEqual({ c1: false, c2: false, wrap: false })
+    expect(toolbarCompactFlags(900)).toEqual({ c1: false, c2: false })
+    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c1 + 1)).toEqual({ c1: false, c2: false })
   })
 
-  it('级别逐级累加:先 c1(徽标 / 待机语音字样),再 c2(协作模式文字),最后 wrap(换行)', () => {
-    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c1)).toEqual({ c1: true, c2: false, wrap: false })
-    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c2)).toEqual({ c1: true, c2: true, wrap: false })
-    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.wrap)).toEqual({ c1: true, c2: true, wrap: true })
-    expect(toolbarCompactFlags(300)).toEqual({ c1: true, c2: true, wrap: true })
+  it('级别逐级累加:先 c1(徽标 / 待机语音字样),再 c2(协作模式文字)', () => {
+    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c1)).toEqual({ c1: true, c2: false })
+    expect(toolbarCompactFlags(TOOLBAR_COMPACT_THRESHOLDS.c2)).toEqual({ c1: true, c2: true })
+    expect(toolbarCompactFlags(300)).toEqual({ c1: true, c2: true })
   })
 
   it('阈值顺序合理:越窄收得越多', () => {
     expect(TOOLBAR_COMPACT_THRESHOLDS.c1).toBeGreaterThan(TOOLBAR_COMPACT_THRESHOLDS.c2)
-    expect(TOOLBAR_COMPACT_THRESHOLDS.c2).toBeGreaterThan(TOOLBAR_COMPACT_THRESHOLDS.wrap)
   })
 
   it('宽度未知(0 / NaN / 负数,如 jsdom 或被隐藏)一律不收纳,行为与旧版一致', () => {
     for (const w of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(toolbarCompactFlags(w)).toEqual({ c1: false, c2: false, wrap: false })
+      expect(toolbarCompactFlags(w)).toEqual({ c1: false, c2: false })
     }
   })
 })
@@ -63,15 +61,15 @@ describe('useToolbarCompact(监听行宽)', () => {
 
     const seen: Array<ReturnType<typeof useToolbarCompact>> = []
     const { unmount } = render(createElement(Probe, { onFlags: (f) => seen.push(f) }))
-    expect(seen.at(-1)).toEqual({ c1: true, c2: true, wrap: true })
+    expect(seen.at(-1)).toEqual({ c1: true, c2: true })
 
     width = 560
     act(() => notify())
-    expect(seen.at(-1)).toEqual({ c1: true, c2: false, wrap: false })
+    expect(seen.at(-1)).toEqual({ c1: true, c2: false })
 
     width = 800
     act(() => notify())
-    expect(seen.at(-1)).toEqual({ c1: false, c2: false, wrap: false })
+    expect(seen.at(-1)).toEqual({ c1: false, c2: false })
 
     unmount()
     expect(disconnect).toHaveBeenCalled()
@@ -106,6 +104,6 @@ describe('useToolbarCompact(监听行宽)', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const seen: Array<ReturnType<typeof useToolbarCompact>> = []
     render(createElement(Probe, { onFlags: (f) => seen.push(f) }))
-    expect(seen.at(-1)).toEqual({ c1: false, c2: false, wrap: false })
+    expect(seen.at(-1)).toEqual({ c1: false, c2: false })
   })
 })

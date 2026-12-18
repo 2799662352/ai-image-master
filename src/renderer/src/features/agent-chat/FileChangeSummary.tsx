@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { FileChange, Message } from '../../../../types/agent-timeline'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { DiffBody } from './cards/DiffBody'
@@ -40,6 +41,7 @@ export function mergeChangesByPath(changes: FileChange[]): FileChange[] {
     }
     existing.added += change.added
     existing.removed += change.removed
+    if (change.source === 'observed') existing.source = 'observed'
     // 先建后改仍算「新建」;最后被删掉就是「删除」—— 取最能说明这一轮净结果的那个。
     if (change.operation === 'delete') existing.operation = 'delete'
     else if (existing.operation !== 'create' && change.operation === 'create') {
@@ -55,7 +57,7 @@ export function mergeChangesByPath(changes: FileChange[]): FileChange[] {
 export function collectFileChanges(message: Message): FileChange[] {
   const changes: FileChange[] = []
   for (const item of message.items) {
-    if (item.type === 'fileEdit') changes.push(...item.changes)
+    if (item.type === 'fileEdit' && item.endedAt != null && !item.status) changes.push(...item.changes)
   }
   return mergeChangesByPath(changes)
 }
@@ -90,8 +92,8 @@ function splitPath(path: string): { dir: string; name: string } {
  * 意图**(「改了什么」)给最大的点击面积,打开文件退成右侧一个明确的按钮:
  *
  *  - 整行     → 就地展开/收起内联 diff
- *  - 「打开」 → 在文件展示栏打开这个文件(revealPath:开面板、展开目录、选中)
- *  - 「并排」 → 展开后才出现,进 CodeMirror 并排对比
+ *  - 「打开」 → 在文件展示栏打开现有文件。已删除文件直接提供对比。
+ *  - 「并排」 → 进 CodeMirror 并排对比
  */
 function SummaryRow({ change }: { change: FileChange }) {
   const [expanded, setExpanded] = useState(false)
@@ -99,41 +101,45 @@ function SummaryRow({ change }: { change: FileChange }) {
   const revealPath = useFileExplorerStore((s) => s.revealPath)
   const { dir, name } = splitPath(change.path)
   const hasDiff = change.diff.trim().length > 0
+  const deleted = change.operation === 'delete'
 
   return (
     <div>
-      <div className="flex items-center gap-2 text-[11px] text-zinc-300">
+      <div className="flex items-center gap-1 text-xs text-zinc-300">
         <button
           type="button"
           aria-expanded={expanded}
           aria-label={`${expanded ? '收起' : '展开'} ${change.path} 的改动`}
           disabled={!hasDiff}
           onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left transition hover:bg-cyan-500/10 disabled:cursor-default disabled:hover:bg-transparent"
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left transition hover:bg-cyan-500/10 disabled:cursor-default disabled:hover:bg-transparent"
         >
-          <span className={`w-8 shrink-0 ${OPERATION_CLASS[change.operation]}`}>
+          {hasDiff && <ChevronRight size={14} aria-hidden className={`shrink-0 text-zinc-400 ${expanded ? 'rotate-90' : ''}`} />}
+          <span className={`shrink-0 ${OPERATION_CLASS[change.operation]}`}>
             {OPERATION_LABEL[change.operation]}
           </span>
           {change.source === 'observed' && (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[9px] text-amber-200/80">
+            <span title={SCOPE_NOTE} className="shrink-0 rounded bg-amber-500/15 px-1 text-[11px] text-amber-200/80">
               命令行
             </span>
           )}
-          <span className="min-w-0 flex-1 truncate font-mono" title={change.path}>
-            <span className="text-zinc-500">{dir}</span>
-            <span className="text-zinc-200">{name}</span>
+          <span className="flex min-w-0 flex-1 font-mono" title={change.path}>
+            <span className="min-w-0 truncate text-zinc-500">{dir}</span>
+            <span className="max-w-full shrink-0 truncate text-zinc-200">{name}</span>
           </span>
           <span className="shrink-0 text-emerald-300">+{change.added}</span>
           <span className="shrink-0 text-red-300">-{change.removed}</span>
         </button>
-        <button
-          type="button"
-          aria-label={`在文件栏打开 ${change.path}`}
-          onClick={() => void revealPath(change.path)}
-          className="mr-2 shrink-0 rounded px-1.5 py-0.5 text-[10px] text-cyan-200/70 transition hover:bg-cyan-500/15 hover:text-cyan-100"
-        >
-          打开
-        </button>
+        {(!deleted || hasDiff) && (
+          <button
+            type="button"
+            aria-label={deleted ? `并排对比 ${change.path}` : `在文件栏打开 ${change.path}`}
+            onClick={() => void (deleted ? openAiChange(change) : revealPath(change.path))}
+            className="mr-2 min-h-7 shrink-0 rounded px-1 text-zinc-300 hover:bg-zinc-800"
+          >
+            {deleted ? '对比' : '打开'}
+          </button>
+        )}
       </div>
       {expanded && hasDiff && (
         <div className="border-t border-cyan-500/10 bg-black/20 px-2.5 pt-1.5">
@@ -145,14 +151,16 @@ function SummaryRow({ change }: { change: FileChange }) {
           <div className="mb-1.5">
             <DiffBody diff={change.diff} />
           </div>
-          <button
-            type="button"
-            aria-label={`并排对比 ${change.path}`}
-            onClick={() => void openAiChange(change)}
-            className="mb-2 rounded border border-cyan-500/30 px-1.5 py-0.5 text-[10px] text-cyan-200 transition hover:bg-cyan-500/10"
-          >
-            并排对比
-          </button>
+          {!deleted && (
+            <button
+              type="button"
+              aria-label={`并排对比 ${change.path}`}
+              onClick={() => void openAiChange(change)}
+              className="mb-2 min-h-7 rounded border border-zinc-700 px-2 text-xs text-zinc-200 hover:bg-zinc-800"
+            >
+              并排对比
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -162,8 +170,14 @@ function SummaryRow({ change }: { change: FileChange }) {
 export function FileChangeSummary({ message }: { message: Message }) {
   const changes = useMemo(() => collectFileChanges(message), [message.items])
 
-  // 单文件时上面那张 FileEditCard 已经把话说完了,再来一条汇总纯属噪音。
-  if (changes.length < 2) return null
+  if (!changes.length) return null
+  if (changes.length === 1) {
+    return (
+      <div data-testid="file-change-summary" className="my-2 rounded-lg border border-zinc-800">
+        <SummaryRow key={changes[0].path} change={changes[0]} />
+      </div>
+    )
+  }
 
   const added = changes.reduce((sum, c) => sum + c.added, 0)
   const removed = changes.reduce((sum, c) => sum + c.removed, 0)

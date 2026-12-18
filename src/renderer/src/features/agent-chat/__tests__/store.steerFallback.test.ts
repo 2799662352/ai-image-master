@@ -59,6 +59,20 @@ describe('agent chat store — steerFallback notice re-arms the running state', 
     expect(state.runningByThread.B).toBe(true)
   })
 
+  it('shows a rejected Steer without losing Stop on the original reply', () => {
+    useAgentChatStore.setState({ threadId: 'A', isRunning: true, runningByThread: { A: true } })
+    applyEvent({
+      type: 'notice',
+      notice: {
+        id: 'steer-1', kind: 'steerFailed', level: 'warning', threadId: 'A', message: '插话未送达。',
+      },
+    })
+    const state = useAgentChatStore.getState()
+    expect(state.isRunning).toBe(true)
+    expect(state.runningByThread.A).toBe(true)
+    expect(state.notices.some((n) => n.kind === 'steerFailed')).toBe(true)
+  })
+
   it('leaves running flags alone for other notice kinds', () => {
     useAgentChatStore.setState({ threadId: 'A' })
 

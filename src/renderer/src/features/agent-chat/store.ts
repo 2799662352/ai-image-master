@@ -1148,6 +1148,36 @@ function toEpochMs(value: unknown): number | undefined {
  */
 const choiceResolvers = new Map<string, (answer: ChoiceAnswer) => void>()
 
+// 发送完成前还没有可靠的 threadId，按消息记下 Stop，避免切换对话后停错回合。
+const stopOnAdmission = new Set<string>()
+const stoppingTurns = new Map<string, symbol>()
+
+async function stopThread(threadId: string): Promise<void> {
+  if (stoppingTurns.has(threadId)) return
+  const request = Symbol()
+  stoppingTurns.set(threadId, request)
+  try {
+    const cancel = getAgentApi()?.cancel
+    if (!cancel) throw new Error('Electron agent API is unavailable')
+    const result = await cancel({ threadId })
+    if (result?.success === false) throw new Error(result.error || '未能停止回复，请重试')
+    // 中断已受理，但事件流还没结束。由终止事件清理请求并解锁下一轮。
+    if (result?.data === 'stopping') return
+    // 老版本或没有活动流时由确认收尾。已结束的回合不能再清掉新回合的 Stop。
+    if (stoppingTurns.get(threadId) === request) {
+      useAgentChatStore.getState().applyEvent({ type: 'cancelled', threadId })
+    }
+  } catch (error) {
+    if (stoppingTurns.get(threadId) !== request) return
+    stoppingTurns.delete(threadId)
+    // 中断失败时保留运行状态，允许重试。
+    const message = error instanceof Error ? error.message : String(error)
+    const state = useAgentChatStore.getState()
+    if (state.threadId === threadId) state.setError(message)
+    else state.pushNotice({ id: createId(), kind: 'configWarning', level: 'warning', threadId, message })
+  }
+}
+
 /**
  * Answer used when a pending `ask_user` card is torn down (its turn is
  * cancelled or its thread deleted) before the user clicked: report it as a
@@ -2952,6 +2982,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     set((current) => ({
       input: '',
       attachments: [],
+      // 同步移出已发送的引用，避免把它们再当成本轮插话。
+      pendingReferences: [],
       pendingCanvasContext: null,
       // 已上车的通知出队。发送失败时在下面的 catch 里原样退回，不会丢。
       ...(workbenchNotices.length > 0 && state.threadId
@@ -3153,19 +3185,10 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         })
         if (replaced) releaseMessageBlobs([replaced], get())
       }
-      // PHASE-1-INVARIANT: pendingReferences are renderer-only chips. Do not
-      // add them to AgentSendMessagePayload until the Phase 2 payload contract lands.
-      if (onSenderView) {
-        get().clearPendingReferences()
-      } else {
-        // 输入框是全局的:用户可能已经在另一个对话里往里加了新的引用,不能整个清空,
-        // 只摘掉这次随消息发出去的那几个。
-        set((current) => ({
-          pendingReferences: current.pendingReferences.filter((r) => !references.includes(r)),
-        }))
-      }
+      if (stopOnAdmission.delete(userMsg.id)) await stopThread(result.threadId)
       void useFileExplorerStore.getState().refreshAttachmentsTree().catch(() => undefined)
     } catch (error) {
+      stopOnAdmission.delete(userMsg.id)
       // Cursor-style failure UX (batch 3-A): the bubble STAYS in the timeline
       // marked failed (red badge + 重试), instead of silently vanishing with
       // the text dumped back into the composer. The exact composer state is
@@ -3200,17 +3223,12 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         const markFailed = (m: Message): Message =>
           m.id === userMsg.id ? { ...m, sendState: 'failed' as const } : m
         if (!onSenderView) {
-          // 输入框是全局的:只摘掉这次发出去的引用,不动用户在别处新加的。
-          const pendingReferences = current.pendingReferences.filter(
-            (r) => !references.includes(r),
-          )
           const slice = state.threadId ? current.threadSlices[state.threadId] : undefined
           // 已有对话:气泡在自己的分片里,标失败 + 保留快照,用户回去能点「重试」。
           // 新对话:没有 threadId、气泡早已随视图丢弃,没有可重试的气泡,不留快照
           // (快照里有附件缓冲区,没人会来取就是内存泄漏);失败改走下面的提示。
           if (state.threadId && slice) {
             return {
-              pendingReferences,
               threadSlices: {
                 ...current.threadSlices,
                 [state.threadId]: {
@@ -3225,15 +3243,11 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
               runningByThread,
             }
           }
-          return { pendingReferences, ...requeuedNotices, runningByThread }
+          return { ...requeuedNotices, runningByThread }
         }
         return {
           isRunning: false,
           error: errorMessage,
-          // The reference chips now belong to the failed bubble's snapshot;
-          // leaving them in the composer would double-attach them if the user
-          // typed a fresh message before retrying.
-          pendingReferences: [],
           messages: current.messages.map(markFailed),
           failedSendSnapshots: { ...current.failedSendSnapshots, [userMsg.id]: snapshot },
           ...requeuedNotices,
@@ -3331,6 +3345,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     set((current) => ({
       input: '',
       attachments: [],
+      pendingReferences: [],
       error: undefined,
       messages: [...current.messages, userMsg],
     }))
@@ -3382,7 +3397,6 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         }))
         if (replaced) releaseMessageBlobs([replaced], get())
       }
-      get().clearPendingReferences()
       void useFileExplorerStore.getState().refreshAttachmentsTree().catch(() => undefined)
     } catch (error) {
       // Steer rejected (turn already ended, or no active turn): drop the
@@ -3585,32 +3599,13 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     set({ messages, rewoundTurns: [] })
   },
   cancel: async () => {
-    const threadId = get().threadId
-    if (!threadId) return
-    // The turn is going away — settle any pending ask_user cards in this view as
-    // abandoned so the agent's blocked call returns and the card stops being
-    // clickable (otherwise it hangs until the ~33-min renderer-tool timeout).
-    const expiredIds: string[] = []
-    set((s) => {
-      const r = expirePendingChoices(s.messages)
-      expiredIds.push(...r.ids)
-      return r.messages === s.messages ? {} : { messages: r.messages }
-    })
-    resolveAbandonedChoices(expiredIds)
-    const clearRunning = (extra: Partial<AgentChatState>): void =>
-      set((s) => {
-        const runningByThread = { ...s.runningByThread }
-        delete runningByThread[threadId]
-        return { isRunning: false, runningByThread, ...extra }
-      })
-    try {
-      const cancel = getAgentApi()?.cancel
-      if (!cancel) throw new Error('Electron agent API is unavailable')
-      await cancel({ threadId })
-      clearRunning({})
-    } catch (error) {
-      clearRunning({ error: error instanceof Error ? error.message : String(error) })
+    const { messages, threadId } = get()
+    const sending = messages.find((m) => m.sendState === 'sending')
+    if (sending) {
+      stopOnAdmission.add(sending.id)
+      return
     }
+    if (threadId) await stopThread(threadId)
   },
   newThread: () => {
     const before = get()
@@ -3982,6 +3977,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       event.type === 'cancelled' ||
       (event.type === 'error' && !event.willRetry)
     ) {
+      if (evtId) stoppingTurns.delete(evtId)
       if (evtId && get().runningByThread[evtId]) {
         const next = { ...get().runningByThread }
         delete next[evtId]
