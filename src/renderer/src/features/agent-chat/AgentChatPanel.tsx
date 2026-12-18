@@ -489,6 +489,7 @@ export function AgentChatPanel() {
           </div>
         ) : null}
 
+        <NoticesBanner loginOnly />
         <div
           ref={chatScrollRef}
           onScroll={onChatScroll}
