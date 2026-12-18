@@ -23,10 +23,12 @@ describe('endpointing', () => {
     expect(soundsUnfinished('Hello also')).toBe(false)
   })
 
-  it('doubles the wait when unfinished, capped at 8 seconds', () => {
+  it('doubles the wait when unfinished, capped at 1 minute', () => {
     expect(commitDelayFor('好的。', 2000)).toBe(2000)
     expect(commitDelayFor('然后', 2000)).toBe(4000)
-    expect(commitDelayFor('然后', 5000)).toBe(MAX_COMMIT_DELAY_MS)
+    expect(commitDelayFor('然后', 8000)).toBe(16_000)
+    expect(commitDelayFor('然后', 40_000)).toBe(MAX_COMMIT_DELAY_MS)
+    expect(commitDelayFor('然后', 60_000)).toBe(MAX_COMMIT_DELAY_MS)
     expect(commitDelayFor('然后', 0)).toBe(0)
   })
 })

@@ -297,6 +297,33 @@ describe('VoiceSession', () => {
     expect(useVoiceStore.getState().asr.running).toBe(true)
   })
 
+  it('keeps a mid-utterance edit and only appends the new tail', async () => {
+    useVoiceStore.getState().updateSettings({ sendDelayMs: 0 })
+    const h = setup()
+    const mic = await listening(h)
+    mic.emit('今天天气', true)
+    expect(h.chat.draft).toBe('今天天气')
+    h.chat.draft = '今日天气'
+    mic.emit('今天天气不错', true)
+    expect(h.chat.draft).toBe('今日天气不错')
+    mic.emit('今天天气不错。', false)
+    await vi.waitFor(() => expect(h.chat.sent).toEqual(['今日天气不错。']))
+  })
+
+  it('does not duplicate the utterance when a manual edit is followed by a longer hypothesis', async () => {
+    useVoiceStore.getState().updateSettings({ autoSend: false, sendDelayMs: 0 })
+    const h = setup()
+    h.chat.draft = '备注：'
+    const mic = await listening(h)
+    mic.emit('你好', true)
+    expect(h.chat.draft).toBe('备注：你好')
+    h.chat.draft = '备注：您好'
+    mic.emit('你好世界', true)
+    expect(h.chat.draft).toBe('备注：您好世界')
+    mic.emit('明天', true)
+    expect(h.chat.draft).toBe('备注：您好世界')
+  })
+
   it('refuses to start holding when nothing can be sent', () => {
     const h = setup()
     h.chat.allow = false

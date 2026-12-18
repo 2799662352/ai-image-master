@@ -21,6 +21,8 @@ import {
 } from '../realtime/pcm'
 
 export const QWEN_ASR_MODEL = 'qwen3-asr-flash-realtime'
+/** 服务端静音多久才切一句。400ms 会把换气切成两句;1200ms 更接近口述的停顿。 */
+export const QWEN_SERVER_VAD_SILENCE_MS = 1200
 /** 松手后等最后一句结果的上限;网络慢时按已有中间结果收尾。 */
 const FINISH_TIMEOUT_MS = 4000
 /** 连接还没建好时最多攒多少块音频(约 13 秒)。 */
@@ -143,7 +145,7 @@ export class QwenRealtimeAsrAdapter extends AsrAdapter {
             input_audio_format: 'pcm',
             sample_rate: PCM_SAMPLE_RATE,
             input_audio_transcription: { language: this.language },
-            turn_detection: { type: 'server_vad', threshold: 0.0, silence_duration_ms: 400 },
+            turn_detection: { type: 'server_vad', threshold: 0.0, silence_duration_ms: QWEN_SERVER_VAD_SILENCE_MS },
           },
         })
         this.connection = connection

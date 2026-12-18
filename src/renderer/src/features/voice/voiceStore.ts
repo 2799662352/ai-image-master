@@ -38,7 +38,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   language: 'zh',
   holdToTalk: false,
   autoSend: true,
-  sendDelayMs: 2000,
+  sendDelayMs: 60_000,
   ttsEnabled: false,
   ttsProvider: DEFAULT_TTS_PROVIDER,
   ttsSplitEnabled: false,
@@ -49,21 +49,36 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 }
 
 const STORAGE_KEY = 'catimation.voice.settings.v1'
+const SETTINGS_REVISION_KEY = 'catimation.voice.settings.revision'
+const SETTINGS_REVISION = '3'
+/** 已发布版本的默认是 2 秒。只把仍停在这个默认上的配置抬到 1 分钟。 */
+const LEGACY_DEFAULT_SEND_DELAY_MS = 2000
 
 export function loadVoiceSettings(): VoiceSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_VOICE_SETTINGS }
-    const parsed = JSON.parse(raw) as Partial<Record<keyof VoiceSettings, unknown>>
     const settings = { ...DEFAULT_VOICE_SETTINGS }
-    for (const key of Object.keys(DEFAULT_VOICE_SETTINGS) as (keyof VoiceSettings)[]) {
-      if (typeof parsed[key] === typeof DEFAULT_VOICE_SETTINGS[key]) {
-        ;(settings as Record<string, unknown>)[key] = parsed[key]
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<keyof VoiceSettings, unknown>>
+      for (const key of Object.keys(DEFAULT_VOICE_SETTINGS) as (keyof VoiceSettings)[]) {
+        if (typeof parsed[key] === typeof DEFAULT_VOICE_SETTINGS[key]) {
+          ;(settings as Record<string, unknown>)[key] = parsed[key]
+        }
       }
+      settings.ttsMaxSentenceLength = Math.max(1, Math.round(settings.ttsMaxSentenceLength))
+      settings.ttsMaxChars = Math.max(1, Math.round(settings.ttsMaxChars))
+      settings.sendDelayMs = Math.min(60_000, Math.max(0, Math.round(settings.sendDelayMs)))
     }
-    settings.ttsMaxSentenceLength = Math.max(1, Math.round(settings.ttsMaxSentenceLength))
-    settings.ttsMaxChars = Math.max(1, Math.round(settings.ttsMaxChars))
-    settings.sendDelayMs = Math.min(10_000, Math.max(0, Math.round(settings.sendDelayMs)))
+    const storedRevision = localStorage.getItem(SETTINGS_REVISION_KEY)
+    if (storedRevision !== SETTINGS_REVISION) {
+      const legacyDefault =
+        raw !== null
+        && (settings.sendDelayMs === LEGACY_DEFAULT_SEND_DELAY_MS
+          || (storedRevision === '2' && settings.sendDelayMs === 4000))
+      if (legacyDefault) settings.sendDelayMs = DEFAULT_VOICE_SETTINGS.sendDelayMs
+      localStorage.setItem(SETTINGS_REVISION_KEY, SETTINGS_REVISION)
+      if (legacyDefault) saveVoiceSettings(settings)
+    }
     return settings
   } catch {
     return { ...DEFAULT_VOICE_SETTINGS }
@@ -89,6 +104,9 @@ export interface CommitPending {
   since: number
 }
 
+/** 输入波形保留的最近采样条数。一块音频约 128ms,32 条大约 4 秒。 */
+export const MIC_LEVEL_BARS = 32
+
 interface VoiceStore {
   settings: VoiceSettings
   asr: AsrRuntimeState
@@ -98,8 +116,13 @@ interface VoiceStore {
   speaking: boolean
   audioLocked: boolean
   error: string | null
+  /** 最近的麦克风响度,0–1,供输入框里的波纹。 */
+  inputLevels: number[]
+  /** 本次开始收听的时间;停听后清空。 */
+  listeningSince: number | null
   updateSettings: (patch: Partial<VoiceSettings>) => void
   setAsr: (state: AsrRuntimeState) => void
+  pushInputLevel: (level: number) => void
   setCommitPending: (pending: CommitPending | null) => void
   setModelProgress: (progress: VoiceModelProgress | null) => void
   setSpeaking: (speaking: boolean) => void
@@ -115,12 +138,31 @@ export const useVoiceStore = create<VoiceStore>((set, get) => ({
   speaking: false,
   audioLocked: false,
   error: null,
+  inputLevels: [],
+  listeningSince: null,
   updateSettings: (patch) => {
     const settings = { ...get().settings, ...patch }
     saveVoiceSettings(settings)
     set({ settings })
   },
-  setAsr: (asr) => set({ asr }),
+  setAsr: (asr) => {
+    const previous = get()
+    set({
+      asr,
+      inputLevels: asr.running ? previous.inputLevels : [],
+      listeningSince: asr.running
+        ? (previous.asr.running ? previous.listeningSince : Date.now())
+        : null,
+    })
+  },
+  pushInputLevel: (level) => {
+    const clamped = Math.max(0, Math.min(1, level))
+    const previous = get().inputLevels
+    const inputLevels = previous.length >= MIC_LEVEL_BARS
+      ? previous.slice(previous.length - MIC_LEVEL_BARS + 1).concat(clamped)
+      : previous.concat(clamped)
+    set({ inputLevels })
+  },
   setCommitPending: (commitPending) => set({ commitPending }),
   setModelProgress: (modelProgress) => set({ modelProgress }),
   setSpeaking: (speaking) => set({ speaking }),

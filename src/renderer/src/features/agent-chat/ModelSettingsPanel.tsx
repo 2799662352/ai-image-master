@@ -1,8 +1,9 @@
 import { useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type {
-  ModelReasoningEffort,
-  ModelSettingsCapabilities,
+import {
+  ASTRA_63_LONG_CONTEXT_WINDOW,
+  type ModelReasoningEffort,
+  type ModelSettingsCapabilities,
 } from '../../../../shared/modelSettings'
 
 export interface ModelSettingsPanelProps {
@@ -35,6 +36,9 @@ function compactNumber(value: number, divisor: number): string {
 }
 
 export function formatContextWindow(value: number): string {
+  // Codex rust-v0.178.0 把 gpt-6.3-astra 的长窗口钳在 872_000。
+  // 选择器上写成 1M；钉给进程的值仍是 872_000。
+  if (value === ASTRA_63_LONG_CONTEXT_WINDOW) return '1M'
   if (value >= 1_000_000) return `${compactNumber(value, 1_000_000)}M`
   if (value >= 1_000) return `${compactNumber(value, 1_000)}K`
   return String(value)
