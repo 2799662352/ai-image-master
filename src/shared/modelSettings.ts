@@ -339,12 +339,25 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     description: '通义千问 3.8 Flash（Miau 网关）。最新一代里最快最便宜的纯文本档。',
     isDefault: false,
   },
-  // DeepSeek 组:只剩 Miau 的四行(走 Miau 网关,可用平台余额结算)——
-  // 火山方舟的标准版 / 经济版在前,官方渠道的 v4-pro / flash 在后
-  // (2026-10-30 产品要求调整次序;选择器次序以本数组为准,见 gatewayModelCatalog
-  // 的 sortByCanonicalOrder)。
+  // DeepSeek 组:Miau 六行(走 Miau 网关,可用平台余额结算)——
+  // 火山方舟 1214 首推在最前,1017 仍留着,官方渠道的 v4-pro / flash 在后
+  // (选择器次序以本数组为准,见 gatewayModelCatalog 的 sortByCanonicalOrder)。
   // 带日期的 0731 / 0813 与 Right.Codes 直连的 `deepseek-v4-flash` 已撤下,
   // 老选择换成谁见 `RETIRED_MODEL_SUCCESSORS`;路由见 `DEEPSEEK_MIAU_MODELS`。
+  {
+    id: 'deepseek-v4-1-flash-261214',
+    displayName: 'DeepSeek V4.1 Flash 1214（火山引擎）',
+    tier: 'High',
+    description: 'DeepSeek V4.1 Flash 1214（火山引擎方舟首推，经 Miau 网关）。1M 上下文，思考强度 low / high / max，能看图，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'deepseek-v4-1-flash-economy-261214',
+    displayName: 'DeepSeek V4.1 Flash 1214 经济版（火山引擎）',
+    tier: 'High',
+    description: 'DeepSeek V4.1 Flash 1214 经济版（火山引擎方舟，经 Miau 网关）。与标准版同一套权重，1M 上下文，思考强度 low / high / max，价格约为标准版的 8 折。',
+    isDefault: false,
+  },
   {
     id: 'deepseek-v4-1-flash-261017',
     displayName: 'DeepSeek V4.1 Flash（火山引擎）',
@@ -610,6 +623,15 @@ const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new M
   }],
   // 火山方舟的 V4.1 Flash(标准 / 经济):网关目录(codex-gateway #58)声明的窗口
   // 也是 1M。这是目录声明、**尚未对生产网关实测超长请求的报错上限**。
+  // 1214 与 1017 的方舟模型卡都是单一 1024K 窗口,没有单独的 300K 档。
+  ['deepseek-v4-1-flash-261214', {
+    defaultWindow: DEEPSEEK_CONTEXT_WINDOW,
+    allowExperimental1M: false,
+  }],
+  ['deepseek-v4-1-flash-economy-261214', {
+    defaultWindow: DEEPSEEK_CONTEXT_WINDOW,
+    allowExperimental1M: false,
+  }],
   ['deepseek-v4-1-flash-261017', {
     defaultWindow: DEEPSEEK_CONTEXT_WINDOW,
     allowExperimental1M: false,
@@ -770,17 +792,22 @@ const PROVIDER_REASONING_POLICIES: ReadonlyMap<string, ProviderReasoningPolicy> 
   ['apiyi:apiyi-grok-miau:grok-4.7', GROK_REASONING],
   ['rightcode:rightcode-grok-miau:grok-4.7', GROK_REASONING],
   // DeepSeek 只剩 Miau 这一条通道。思考档位来自 DeepSeek V4 的官方文档,
-  // 四个模型复用同一份策略 —— 火山方舟两个与 deepseek-flash「调用方法一致」。
+  // 六个模型复用同一份策略 —— 火山方舟四个与 deepseek-flash「调用方法一致」。
   // 两个网关各注册一次 —— 键是 网关:通道:模型 三段。
   // flash / v4-pro 的 low / high / max 已对生产网关逐档实测(2026-10-19);
-  // 火山方舟两个**还没实测**(网关目录里 supported_reasoning_levels 为空,
-  // 即上游是否接受 reasoning.effort 未经验证)。
+  // 火山方舟四个**还没实测**(网关目录里 supported_reasoning_levels 为空,
+  // 即上游是否接受 reasoning.effort 未经验证)。方舟模型卡本身是
+  // none / low / high / max,菜单只露出互不别名的 low / high / max。
   ['apiyi:apiyi-deepseek-miau:deepseek-flash', DEEPSEEK_REASONING],
   ['apiyi:apiyi-deepseek-miau:deepseek-v4-pro', DEEPSEEK_REASONING],
+  ['apiyi:apiyi-deepseek-miau:deepseek-v4-1-flash-261214', DEEPSEEK_REASONING],
+  ['apiyi:apiyi-deepseek-miau:deepseek-v4-1-flash-economy-261214', DEEPSEEK_REASONING],
   ['apiyi:apiyi-deepseek-miau:deepseek-v4-1-flash-261017', DEEPSEEK_REASONING],
   ['apiyi:apiyi-deepseek-miau:deepseek-v4-1-flash-economy-261017', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-flash', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-pro', DEEPSEEK_REASONING],
+  ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-261214', DEEPSEEK_REASONING],
+  ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-economy-261214', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-261017', DEEPSEEK_REASONING],
   ['rightcode:rightcode-deepseek-miau:deepseek-v4-1-flash-economy-261017', DEEPSEEK_REASONING],
   // deepseek1214版（OriginTensor / Miau Uncensored 通道，2026-12-15 & 2026-12-18 逐档实测）

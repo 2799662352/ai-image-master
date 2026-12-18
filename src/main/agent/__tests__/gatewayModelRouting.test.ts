@@ -597,6 +597,8 @@ describe('gatewayModelRouting', () => {
     const MIAU_DEEPSEEK_SLUGS = [
       'deepseek-flash',
       'deepseek-v4-pro',
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
     ]
@@ -623,6 +625,8 @@ describe('gatewayModelRouting', () => {
       for (const gatewayId of ['apiyi', 'rightcode']) {
         const reference = resolveGatewayModelRoute(gatewayId, 'deepseek-flash')
         for (const slug of [
+          'deepseek-v4-1-flash-261214',
+          'deepseek-v4-1-flash-economy-261214',
           'deepseek-v4-1-flash-261017',
           'deepseek-v4-1-flash-economy-261017',
         ]) {
