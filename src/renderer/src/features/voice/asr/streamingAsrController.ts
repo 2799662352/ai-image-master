@@ -83,7 +83,7 @@ export class StreamingAsrController {
     this.onLoadingChanged = options.onLoadingChanged
     this.onError = options.onError
     this.resumeDelayMs = Math.max(0, options.resumeDelayMs ?? 500)
-    this.silenceSubmitMs = Math.max(0, options.silenceSubmitMs ?? 3500)
+    this.silenceSubmitMs = Math.max(0, options.silenceSubmitMs ?? 60_000)
     this.commitDelayMs = options.commitDelayMs ?? (() => 0)
   }
 

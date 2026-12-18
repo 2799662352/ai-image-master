@@ -9,6 +9,8 @@
 
 import type { Model, KaldiRecognizer } from 'vosk-browser'
 import { AsrAdapter, type TranscriptionCallback } from './asrAdapter'
+import { micRms } from '../realtime/pcm'
+import { useVoiceStore } from '../voiceStore'
 
 const SAMPLE_RATE = 16000
 const CHUNK_SIZE = 4096
@@ -94,6 +96,8 @@ export class VoskAdapter extends AsrAdapter {
     const processor = context.createScriptProcessor(CHUNK_SIZE, 1, 1)
     processor.onaudioprocess = (event) => {
       if (!this.running || this.paused) return
+      const channel = event.inputBuffer.getChannelData(0)
+      useVoiceStore.getState().pushInputLevel(micRms(channel))
       try {
         recognizer.acceptWaveform(event.inputBuffer)
       } catch (error) {

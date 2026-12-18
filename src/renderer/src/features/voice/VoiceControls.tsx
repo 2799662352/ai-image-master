@@ -25,9 +25,12 @@ const VIEWPORT_MARGIN = 8
 const PANEL_Z = 40010
 
 export const SEND_DELAY_OPTIONS: readonly { ms: number; label: string }[] = [
-  { ms: 1000, label: '1 秒(说话利索)' },
-  { ms: 2000, label: '2 秒(默认)' },
-  { ms: 4000, label: '4 秒(边想边说)' },
+  { ms: 2000, label: '2 秒' },
+  { ms: 4000, label: '4 秒' },
+  { ms: 8000, label: '8 秒' },
+  { ms: 15000, label: '15 秒' },
+  { ms: 30000, label: '30 秒' },
+  { ms: 60000, label: '1 分钟(默认)' },
 ]
 
 function progressLabel(received: number, total: number): string {
@@ -213,7 +216,7 @@ export function VoiceControls({ disabled }: { disabled: boolean }) {
         </select>
       </label>
       <p className="text-[10px] leading-relaxed text-zinc-500">
-        话尾像没说完(逗号、「然后」「就是」「嗯」这类)会多等一倍,最多 8 秒。
+        话尾像没说完(逗号、「然后」「就是」「嗯」这类)会多等一倍,最多 1 分钟。服务端也要静音满 1.2 秒才切句。
       </p>
       <label className="flex items-center justify-between gap-2">
         <span>按住 F8 说话,松手结束这段话</span>

@@ -1,10 +1,24 @@
 // src/renderer/src/features/voice/realtime/pcm.ts
 /** 实时识别的麦克风采集:16 kHz 单声道 → 16 位 PCM(base64 是实时接口规定的传输格式)。 */
 
+import { useVoiceStore } from '../voiceStore'
+
 export const PCM_SAMPLE_RATE = 16000
 /** 每块 128 ms;太小 IPC 次数多,太大中间结果出得慢。 */
 export const PCM_CHUNK_SAMPLES = 2048
 export const PCM_CHUNK_MS = (PCM_CHUNK_SAMPLES / PCM_SAMPLE_RATE) * 1000
+
+/** 把一块麦克风采样收成 0–1 的响度。口语 RMS 大约落在 0.02–0.15。 */
+export function micRms(samples: Float32Array): number {
+  if (samples.length === 0) return 0
+  let sum = 0
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i]
+    sum += sample * sample
+  }
+  const rms = Math.sqrt(sum / samples.length)
+  return Math.max(0, Math.min(1, (rms - 0.008) / 0.12))
+}
 
 export function pcm16Base64(samples: Float32Array): string {
   const bytes = new Uint8Array(samples.length * 2)
@@ -94,7 +108,11 @@ export const startMicCapture: StartMicCapture = async (onChunk) => {
   const context = new AudioContext({ sampleRate: PCM_SAMPLE_RATE })
   const source = context.createMediaStreamSource(stream)
   const processor = context.createScriptProcessor(PCM_CHUNK_SAMPLES, 1, 1)
-  processor.onaudioprocess = (event) => onChunk(new Float32Array(event.inputBuffer.getChannelData(0)))
+  processor.onaudioprocess = (event) => {
+    const samples = new Float32Array(event.inputBuffer.getChannelData(0))
+    useVoiceStore.getState().pushInputLevel(micRms(samples))
+    onChunk(samples)
+  }
   source.connect(processor)
   // ScriptProcessor 只有接到 destination 才会被调度;它不写输出,接上也不会回放麦克风。
   processor.connect(context.destination)

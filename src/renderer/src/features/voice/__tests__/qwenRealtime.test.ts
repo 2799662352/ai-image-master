@@ -187,7 +187,7 @@ describe('QwenRealtimeAsrAdapter', () => {
         input_audio_format: 'pcm',
         sample_rate: 16000,
         input_audio_transcription: { language: 'zh' },
-        turn_detection: { type: 'server_vad', threshold: 0.0, silence_duration_ms: 400 },
+        turn_detection: { type: 'server_vad', threshold: 0.0, silence_duration_ms: 1200 },
       },
     })
 

@@ -80,6 +80,10 @@ export class VoiceSession {
   private lastWrittenDraft = ''
   /** 手动发送模式下,当前这段话开口前输入框里已有的内容。 */
   private draftBase: string | null = null
+  /** 屏幕上正在被替换的那句识别假设。用户改字之后,只在这句后面续写。 */
+  private shownHypothesis = ''
+  /** 用户改过当前这句之后为 true,后续中间结果不能再整段覆盖。 */
+  private editLocked = false
   private awaitingReply = false
   private turnThread: string | undefined
   private speakAbort: AbortController | null = null
@@ -193,50 +197,76 @@ export class VoiceSession {
     if (event.type === 'asr.partial') this.writeDraft(event.text)
   }
 
+  private resetUtterance(): void {
+    this.draftBase = null
+    this.lastWrittenDraft = ''
+    this.shownHypothesis = ''
+    this.editLocked = false
+  }
+
   private writeDraft(text: string): void {
-    if (!useVoiceStore.getState().settings.autoSend) {
-      this.writeManualDraft(text)
-      return
-    }
-    if (!text && this.chat.getDraft() !== this.lastWrittenDraft) return
-    this.lastWrittenDraft = text
-    this.chat.setDraft(text)
+    const draft = this.chat.getDraft()
+    const diverged = draft !== this.lastWrittenDraft
+    // 空的中间结果只用来清掉「还是我们写的那句」。用户已经改过或本来就有字时不动。
+    if (!text && diverged) return
+    if (diverged) this.editLocked = true
+    const next = this.editLocked
+      ? this.extendEdited(draft, text)
+      : this.replaceHypothesis(text, draft)
+    const extended =
+      !this.editLocked
+      || !this.shownHypothesis
+      || text.startsWith(this.shownHypothesis)
+    if (extended) this.shownHypothesis = text
+    this.lastWrittenDraft = next
+    if (next !== draft) this.chat.setDraft(next)
+  }
+
+  /** 还没被用户改过:自动发送整段替换,手动发送只替换这一句、前缀留着。 */
+  private replaceHypothesis(text: string, draft: string): string {
+    if (useVoiceStore.getState().settings.autoSend) return text
+    if (!text) return this.draftBase ?? draft
+    if (this.draftBase === null) this.draftBase = draft
+    return joinDraft(this.draftBase, text)
   }
 
   /**
-   * 手动发送:这段话接在输入框原有内容后面(用户打的字、之前念进去的句子都留着),
-   * 中间结果只改这段话自己。
+   * 用户改过字之后,识别引擎若只是把这句说长了,就接上多出来的尾巴;
+   * 引擎整句改写时保留用户的字,不再覆盖,也不把整句再贴一次。
    */
-  private writeManualDraft(text: string): void {
-    const draft = this.chat.getDraft()
-    if (this.draftBase === null || draft !== this.lastWrittenDraft) {
-      if (!text) return
-      this.draftBase = draft
+  private extendEdited(draft: string, text: string): string {
+    if (!text) return draft
+    const shown = this.shownHypothesis
+    if (!shown) {
+      if (useVoiceStore.getState().settings.autoSend) return text
+      if (this.draftBase === null) this.draftBase = draft
+      return joinDraft(this.draftBase, text)
     }
-    const next = joinDraft(this.draftBase, text)
-    this.lastWrittenDraft = next
-    this.chat.setDraft(next)
+    if (text.startsWith(shown)) {
+      const suffix = text.slice(shown.length)
+      return suffix ? joinDraft(draft, suffix) : draft
+    }
+    return draft
   }
 
   private async submitTranscript(text: string): Promise<boolean> {
+    this.writeDraft(text)
+    const spoken = this.chat.getDraft()
     if (!useVoiceStore.getState().settings.autoSend) {
-      this.writeManualDraft(text)
-      this.draftBase = null
-      this.lastWrittenDraft = ''
+      this.resetUtterance()
       // 没有回合要等:控制器把这次当作「已提交」,照回复结束的节奏接着听。
       this.controller.replyFinished()
       return true
     }
     if (!this.chat.canSubmit()) {
       // 发不出去的这句交给用户:控制器恢复收听时发的清空不再动它。
-      this.chat.setDraft(text)
-      this.lastWrittenDraft = ''
+      this.resetUtterance()
       return false
     }
-    this.lastWrittenDraft = ''
+    this.resetUtterance()
     this.awaitingReply = true
     this.turnThread = this.chat.threadKey()
-    const sent = await this.chat.submit(text)
+    const sent = await this.chat.submit(spoken.trim() ? spoken : text)
     if (!sent) {
       this.awaitingReply = false
       return false

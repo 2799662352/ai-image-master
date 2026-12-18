@@ -281,13 +281,13 @@ describe('StreamingAsrController · silence fallback', () => {
     expect(h.submitted).toEqual(['silence fallback'])
   })
 
-  it('waits 3.5 s by default so natural pauses do not cut a sentence', async () => {
+  it('waits 60 s by default so natural pauses do not cut a sentence', async () => {
     const h = harness()
     h.controller.userResume()
     const adapter = await started(h)
     vi.useFakeTimers()
     adapter.emit('keep listening', true)
-    vi.advanceTimersByTime(3499)
+    vi.advanceTimersByTime(59_999)
     expect(h.submitted).toEqual([])
     vi.advanceTimersByTime(1)
     vi.useRealTimers()

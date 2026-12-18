@@ -25,6 +25,13 @@ export const MIAU_ASTRA_REASONING_EFFORTS = [
 
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 200_000
 export const EXPERIMENTAL_CONTEXT_WINDOW = 1_000_000
+/**
+ * gpt-6.3-astra 在 Codex rust-v0.178.0 `models.json` 里的 `max_context_window`。
+ * 默认仍是 272K。Codex 会把启动参数 `model_context_window` 钳到这个上限，
+ * 所以不能把界面上的「1M」(1_000_000) 拿来当可选项——压实线会算到 900K，
+ * 超过钳制后的窗口。API 文档的 1,050,000 是输入加输出的总账，不是这个旋钮。
+ */
+export const ASTRA_63_LONG_CONTEXT_WINDOW = 872_000
 export const ASTRA_MODEL_ID = 'gpt-6.3-astra'
 export const ASTRA_DEFAULT_EFFORT = 'high'
 export const BAIDU_VOD_CHAT_MODELS = Object.freeze([
@@ -566,6 +573,8 @@ const MODEL_REASONING_EFFORT_SET: ReadonlySet<string> = new Set(MODEL_REASONING_
 interface ModelContextPolicy {
   defaultWindow: number
   allowExperimental1M: boolean
+  /** 已核对、不标「实验性」的额外窗口。默认窗口不重复列在这里。 */
+  verifiedWindows?: readonly number[]
 }
 
 interface ProviderReasoningPolicy {
@@ -621,6 +630,14 @@ const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new M
   ['gpt-6-sol', { defaultWindow: 272_000, allowExperimental1M: true }],
   ['gpt-6-luna', { defaultWindow: 272_000, allowExperimental1M: true }],
   ['gpt-6-astra', { defaultWindow: 272_000, allowExperimental1M: true }],
+  // gpt-6.3-astra (rust-v0.178.0 models.json): context_window 272000,
+  // max_context_window 872000, supports_experimental_context false.
+  // 长窗口已经是目录里的正式上限，不再走「实验性 1M」。
+  ['gpt-6.3-astra', {
+    defaultWindow: 272_000,
+    allowExperimental1M: false,
+    verifiedWindows: [ASTRA_63_LONG_CONTEXT_WINDOW],
+  }],
   // Codex 0.144.6 hotfix corrected the GPT-5.6 family from 372K to 272K
   // (openai/codex#33972 / #34009) — 372K was wrong upstream metadata.
   ['gpt-5.6-sol', { defaultWindow: 272_000, allowExperimental1M: true }],
@@ -645,8 +662,16 @@ const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new M
  * 1M for 4.6 too, add the entry then — with the claim recorded here.
  */
 const PROVIDER_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new Map([
-  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultWindow: 272_000, allowExperimental1M: false }],
-  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultWindow: 272_000, allowExperimental1M: false }],
+  ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', {
+    defaultWindow: 272_000,
+    allowExperimental1M: false,
+    verifiedWindows: [ASTRA_63_LONG_CONTEXT_WINDOW],
+  }],
+  ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', {
+    defaultWindow: 272_000,
+    allowExperimental1M: false,
+    verifiedWindows: [ASTRA_63_LONG_CONTEXT_WINDOW],
+  }],
   ['apiyi:apiyi-grok:grok-4.5', {
     defaultWindow: GROK_CONTEXT_WINDOW,
     allowExperimental1M: false,
@@ -909,15 +934,19 @@ export function modelContextOptions(
     experimental: false,
     ...(!policy ? { conservative: true } : {}),
   }
+  const verified = (policy?.verifiedWindows ?? [])
+    .filter((value) => value !== defaultContextWindow && value !== EXPERIMENTAL_CONTEXT_WINDOW)
+    .map((value): ModelContextOption => ({ value, experimental: false }))
   if (
     defaultContextWindow === EXPERIMENTAL_CONTEXT_WINDOW
     || policy?.allowExperimental1M === false
   ) {
-    return [defaultOption]
+    return [defaultOption, ...verified]
   }
 
   return [
     defaultOption,
+    ...verified,
     { value: EXPERIMENTAL_CONTEXT_WINDOW, experimental: true },
   ]
 }
@@ -1053,6 +1082,7 @@ const CODEX_NATIVE_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
   ['gpt-6-sol', 272_000],
   ['gpt-6-luna', 272_000],
   ['gpt-6-astra', 272_000],
+  ['gpt-6.3-astra', 272_000],
   ['gpt-5.6-sol', 272_000],
   ['gpt-5.6-terra', 272_000],
   ['gpt-5.6-luna', 272_000],

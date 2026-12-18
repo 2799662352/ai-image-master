@@ -305,6 +305,8 @@ describe('ModelSettingsPanel', () => {
 describe('formatContextWindow', () => {
   it('formats known context sizes compactly', () => {
     expect(formatContextWindow(372_000)).toBe('372K')
+    expect(formatContextWindow(872_000)).toBe('1M')
     expect(formatContextWindow(1_000_000)).toBe('1M')
+    expect(formatContextWindow(1_100_000)).toBe('1.1M')
   })
 })

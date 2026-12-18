@@ -40,7 +40,9 @@ import { INIT_AGENTS_MD_PROMPT } from './initPrompt'
 import { parseGoalCommand } from './goalCommand'
 import { usePetStore } from './pets/petStore'
 import { PetPickerButton } from './pets/PetPickerButton'
+import { MicWaveform } from '../voice/MicWaveform'
 import { VoiceControls } from '../voice/VoiceControls'
+import { useVoiceStore } from '../voice/voiceStore'
 import { ComposerAttachBar } from './ComposerAttachBar'
 import {
   ComposerAttachmentTile,
@@ -490,6 +492,7 @@ function ScopeChip({ scope }: { scope: 'repo' | 'user' | 'system' | string }): J
 
 export function MentionInput() {
   const input = useAgentChatStore((state) => state.input)
+  const voiceListening = useVoiceStore((state) => state.asr.running)
   const isRunning = useAgentChatStore((state) => state.isRunning)
   // A model-selection transaction may restart the Codex backend; block new
   // sends and composer channel controls until it commits or rolls back.
@@ -1685,7 +1688,9 @@ export function MentionInput() {
           // 并存 —— Tailwind 的胜负由生成样式表的顺序决定,不是这里的书写顺序。
           className={`w-full resize-none rounded-lg border ${
             dropActive ? 'border-cyan-300/80' : 'border-cyan-400/20'
-          } bg-black/40 px-3 py-2 text-[13px] text-cyan-50 outline-none placeholder:text-zinc-500 focus:border-cyan-300/50`}
+          } bg-black/40 px-3 py-2 text-[13px] text-cyan-50 outline-none placeholder:text-zinc-500 focus:border-cyan-300/50${
+            voiceListening ? ' pb-8' : ''
+          }`}
           onChange={(event) => {
             setInput(event.target.value)
             // Defer until React commits the new value so `selectionStart`
@@ -1802,6 +1807,7 @@ export function MentionInput() {
           }
           value={input}
         />
+        {voiceListening ? <MicWaveform /> : null}
         {slashPopup && flatPaletteItems.length > 0 ? (
           <ul
             role="listbox"

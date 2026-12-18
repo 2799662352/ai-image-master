@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ASTRA_63_LONG_CONTEXT_WINDOW,
   CANONICAL_MODEL_SETTINGS_ROWS,
   DEEPSEEK_CONTEXT_WINDOW,
   EXPERIMENTAL_CONTEXT_WINDOW,
@@ -657,6 +658,28 @@ describe('model settings capabilities', () => {
       { value: expectedDefault, experimental: false },
       { value: EXPERIMENTAL_CONTEXT_WINDOW, experimental: true },
     ])
+  })
+
+  it('offers gpt-6.3-astra a normal 872K long window labeled separately from experimental 1M', () => {
+    const options = [
+      { value: 272_000, experimental: false },
+      { value: ASTRA_63_LONG_CONTEXT_WINDOW, experimental: false },
+    ]
+    expect(modelContextOptions('gpt-6.3-astra')).toEqual(options)
+    expect(modelContextOptions('gpt-6.3-astra', 'apiyi', 'apiyi-baidu-vod-miau')).toEqual(options)
+    expect(modelContextOptions('gpt-6.3-astra', 'rightcode', 'rightcode-baidu-vod-miau')).toEqual(options)
+    expect(isModelContextWindowSupported('gpt-6.3-astra', ASTRA_63_LONG_CONTEXT_WINDOW)).toBe(true)
+    expect(isModelContextWindowSupported(
+      'gpt-6.3-astra',
+      EXPERIMENTAL_CONTEXT_WINDOW,
+      'apiyi',
+      'apiyi-baidu-vod-miau',
+    )).toBe(false)
+    expect(resolveModelContextPin('gpt-6.3-astra', 272_000)).toBeNull()
+    expect(resolveModelContextPin('gpt-6.3-astra', ASTRA_63_LONG_CONTEXT_WINDOW)).toEqual({
+      modelContextWindow: ASTRA_63_LONG_CONTEXT_WINDOW,
+      modelAutoCompactTokenLimit: 784_800,
+    })
   })
 
   it('marks an unknown model context as a conservative default', () => {
