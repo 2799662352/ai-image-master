@@ -33,7 +33,7 @@ type CodexItem = {
   arguments?: unknown
   query?: string
   path?: string
-  error?: string
+  error?: string | { message?: string }
   [k: string]: unknown
 }
 
@@ -110,13 +110,10 @@ function summarizeActivity(item: CodexItem): { label?: string; detail?: string }
 
   switch (item.type) {
     case 'mcpToolCall': {
-      const server = typeof item.serverName === 'string' ? item.serverName : null
-      const tool =
-        typeof item.toolName === 'string'
-          ? item.toolName
-          : typeof item.name === 'string'
-            ? item.name
-            : null
+      // App-server sends server/tool. Some gateways use serverName/toolName.
+      const hasName = (s: unknown): s is string => typeof s === 'string' && s.length > 0
+      const server = [item.server, item.serverName].find(hasName)
+      const tool = [item.tool, item.toolName, item.name].find(hasName)
       const label = server && tool ? `mcp:${server}/${tool}` : tool ?? 'mcp tool'
       return { label, detail: argsDetail(item.arguments) }
     }
@@ -628,11 +625,17 @@ function parseDelegation(item: CodexItem): DelegationSnapshot | undefined {
   }
 }
 
+function terminalIssue(item: CodexItem) {
+  const status = statusFromItem(item)
+  if (status === 'error' || status === 'cancelled') return { status }
+  return {}
+}
+
 function statusFromItem(item: CodexItem): 'running' | 'success' | 'error' | 'cancelled' | undefined {
   const s = typeof item.status === 'string' ? item.status.toLowerCase() : null
   if (!s) return undefined
   if (s.includes('error') || s.includes('fail')) return 'error'
-  if (s.includes('cancel')) return 'cancelled'
+  if (s.includes('cancel') || s === 'declined' || s === 'interrupted') return 'cancelled'
   if (s.includes('success') || s === 'completed' || s === 'done') return 'success'
   // `inprogress` is what upstream's camelCase `inProgress` lowercases to — the
   // wire value of `CollabAgentToolCallStatus::InProgress`. Missing it made an
@@ -1307,7 +1310,7 @@ export class CodexNotificationRouter {
               threadId: params.threadId,
               itemId: item.id,
               itemType: 'shell',
-              final: { exitCode: item.exitCode },
+              final: { exitCode: item.exitCode, ...terminalIssue(item) },
             }
           case 'fileChange': {
             const rawChanges = Array.isArray(item.changes) ? item.changes : []
@@ -1340,7 +1343,7 @@ export class CodexNotificationRouter {
               threadId: params.threadId,
               itemId: item.id,
               itemType: 'fileEdit',
-              final: { changes, totalAdded, totalRemoved },
+              final: { changes, totalAdded, totalRemoved, ...terminalIssue(item) },
             }
           }
           case 'reasoning': {
@@ -1405,8 +1408,8 @@ export class CodexNotificationRouter {
             // pill flips to success/error. Without this branch any
             // mcpToolCall / webSearch / etc. would stay perpetually running.
             const { label, detail } = summarizeActivity(item)
-            const explicitError =
-              typeof item.error === 'string' && item.error.length > 0 ? item.error : undefined
+            const error = typeof item.error === 'string' ? item.error : item.error?.message
+            const explicitError = typeof error === 'string' && error.length > 0 ? error : undefined
             const delegation = parseDelegation(item)
             return {
               type: 'item_completed',

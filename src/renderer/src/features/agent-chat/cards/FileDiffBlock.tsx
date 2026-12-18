@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { FileChange } from '../../../../../types/agent-timeline'
 import { DiffBody } from './DiffBody'
 
@@ -15,16 +16,14 @@ const OPERATION_BADGE: Record<FileChange['operation'], { label: string; classNam
 export interface FileDiffBlockProps {
   change: FileChange
   /**
-   * 有值时在 header 右侧出一个「打开」按钮(并排对比视图)。它必须是折叠按钮的
+   * 有值时在 header 右侧出一个「并排」按钮。它必须是折叠按钮的
    * 兄弟节点而不是子节点 —— 按钮不能嵌套。`FileChangeSummary` 里已经因为同样
    * 的约束这么排版了。
    */
   onOpen?: () => void
-  /**
-   * 宿主决定展开状态。**值变化时会覆盖**用户当前的手动展开/收起 —— 流式卡
-   * 靠这一点做到「写的时候摊开、写完收起」;值没变时用户的点击不受干扰。
-   */
+  /** 自动跟随流式进度，手动展开或收起后以用户选择为准。 */
   defaultExpanded?: boolean
+  onInspect?: () => void
   /** 展开时让内容跟着新写进来的行往下滚。 */
   followTail?: boolean
 }
@@ -35,19 +34,10 @@ export interface FileDiffBlockProps {
  * 改造前这里是「永远摊开」的:200 行上限、没有任何高度约束、`Show all` 单向
  * 不可逆。按 11px/1.6 行高算,200 行就是约 3500px —— 一次改动就把整个聊天
  * 气泡顶穿,而且收不回去。
- *
- * 折叠的形态照搬 `ReasoningCard` / `ShellCard`:药丸形 header 按钮 + `▾`/`▸`
- * 字形 + 条件渲染(仓库里没有任何一处用高度动画,别在这里破例)。
  */
-export function FileDiffBlock({ change, onOpen, defaultExpanded = false, followTail = false }: FileDiffBlockProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded)
-  // 「渲染期间根据 prop 调整 state」的官方写法。换成 useEffect 会先渲染一帧
-  // 旧状态再改,写完那一瞬间会看到卡片闪一下才收起。
-  const [prevDefault, setPrevDefault] = useState(defaultExpanded)
-  if (prevDefault !== defaultExpanded) {
-    setPrevDefault(defaultExpanded)
-    setExpanded(defaultExpanded)
-  }
+export function FileDiffBlock({ change, onOpen, onInspect, defaultExpanded = false, followTail = false }: FileDiffBlockProps) {
+  const [manual, setManual] = useState<boolean>()
+  const expanded = manual ?? defaultExpanded
   const badge = OPERATION_BADGE[change.operation]
 
   return (
@@ -62,10 +52,13 @@ export function FileDiffBlock({ change, onOpen, defaultExpanded = false, followT
           type="button"
           aria-expanded={expanded}
           aria-label={`${expanded ? '收起' : '展开'} ${change.path} 的改动`}
-          onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-[11px]"
+          onClick={() => {
+            setManual(!expanded)
+            if (!expanded) onInspect?.()
+          }}
+          className="flex min-h-7 min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left text-xs"
         >
-          <span className="w-2 shrink-0 text-[9px] text-zinc-500">{expanded ? '▾' : '▸'}</span>
+          <ChevronRight size={14} aria-hidden className={`shrink-0 text-zinc-400 ${expanded ? 'rotate-90' : ''}`} />
           <span className={`shrink-0 rounded border px-1 py-px text-[10px] leading-none ${badge.className}`}>
             {badge.label}
           </span>
@@ -81,9 +74,9 @@ export function FileDiffBlock({ change, onOpen, defaultExpanded = false, followT
             type="button"
             aria-label={`Open diff for ${change.path}`}
             onClick={onOpen}
-            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-zinc-500 transition hover:bg-cyan-500/10 hover:text-cyan-300"
+            className="min-h-7 shrink-0 rounded px-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
           >
-            打开
+            并排
           </button>
         )}
       </div>

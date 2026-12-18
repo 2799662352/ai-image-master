@@ -1,15 +1,13 @@
 import type {
-  ActivityItem,
   ArtifactItem,
   AttachmentItem,
   AttachmentRef,
-  FileEditItem,
-  ShellItem,
   TimelineItem,
 } from '../../../../../types/agent-timeline'
 import { classifyMediaKind } from '../../../components/shared/media/MediaThumbnail'
 import { referencesFromTimelineItem } from '../references/referenceUtils'
 import { isWorkTrailItem } from './workTrailModel'
+import { activityStatus, shellStatus, workStatus } from './workStatus'
 
 export type ChatRenderGroup =
   | { type: 'item'; item: TimelineItem }
@@ -38,16 +36,8 @@ export function isEvidenceItem(item: TimelineItem): boolean {
     case 'attachment':
       return true
     case 'fileEdit':
-      // 改磁盘上的文件和跑一次网页搜索,不该是同一个视觉重量。
-      //
-      // 这里曾经和 shell/activity/attachment 并列 `return true`,于是 fileEdit
-      // 永远被折叠成一个灰药丸(`FILE  src/App.tsx  +1 -1  Show`),而
-      // `TimelineItemRenderer` 里那条 `fileEdit → FileEditCard` 分支永远到不了
-      // —— 连带 `openAiChange`(并排 diff 的唯一入口)在全仓变成零调用方。
-      // artifact / choiceRequest 都有各自的逃逸口,fileEdit 漏了,是漂移不是设计。
-      //
-      // 空改动(没有任何 change)没什么可看的,留在证据堆里别占地方。
-      return item.changes.length === 0
+      // 编辑明细和失败记录由 WorkTrail 展示，只有空记录留在证据堆。
+      return !isWorkTrailItem(item)
     case 'artifact':
       // Codex in-app image generations carry a `status` and render inline as a
       // prominent card (spinner → thumbnail → error) instead of a collapsed
@@ -169,20 +159,6 @@ export function mediaRefsOf(item: TimelineItem): AttachmentRef[] {
   return kept
 }
 
-function shellStatus(item: ShellItem): EvidenceStatus {
-  if (!item.endedAt) return 'running'
-  return item.exitCode === 0 ? 'success' : 'error'
-}
-
-function fileStatus(item: FileEditItem): EvidenceStatus {
-  return item.endedAt ? 'success' : 'running'
-}
-
-function activityStatus(item: ActivityItem): EvidenceStatus {
-  if (!item.endedAt) return 'running'
-  return item.status ?? 'success'
-}
-
 function activityKind(kind: string): string {
   if (kind === 'mcpToolCall') return 'mcp'
   if (kind === 'webSearch') return 'web'
@@ -213,7 +189,7 @@ export function getEvidenceSummary(item: TimelineItem): EvidenceSummary {
         kind: 'file',
         label,
         meta: `+${item.totalAdded} -${item.totalRemoved}`,
-        status: fileStatus(item),
+        status: workStatus(item),
         hasDetails: item.changes.length > 0,
         hasReference,
       }
