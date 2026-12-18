@@ -18,6 +18,7 @@ type TurnBehavior = 'complete' | 'hang' | 'fail' | 'interaction'
 interface FakeOptions {
   configReadFails?: boolean
   sandboxType?: string
+  isolatedDynamicTools?: boolean
   turn?: TurnBehavior
 }
 
@@ -78,6 +79,7 @@ async function startFakeCodexServer(options: FakeOptions = {}): Promise<FakeCode
             approvalPolicy: 'never',
             approvalsReviewer: 'user',
             sandbox: { type: options.sandboxType ?? 'readOnly' },
+            isolatedDynamicTools: options.isolatedDynamicTools,
           })
           return
         case 'turn/start':
@@ -189,7 +191,7 @@ describe('CodexProtocolClient.runTemporaryStructuredTurn', () => {
   })
 
   it('reads the effective MCP servers first, then starts an ephemeral read-only thread with every tool off', async () => {
-    const c = await connect({}, { experimentalApi: true })
+    const c = await connect({ isolatedDynamicTools: true }, { experimentalApi: true })
 
     await c.runTemporaryStructuredTurn(titleRequest())
 
@@ -207,9 +209,12 @@ describe('CodexProtocolClient.runTemporaryStructuredTurn', () => {
       sandbox: 'read-only',
       dynamicTools: [],
       environments: [],
-      selectedCapabilityRoots: [],
+      baseInstructions: expect.stringMatching(/\S/),
+      developerInstructions: expect.stringMatching(/\S/),
+      isolatedDynamicTools: true,
       runtimeWorkspaceRoots: [],
     })
+    expect('selectedCapabilityRoots' in params).toBe(false)
     expect('approvalPolicy' in params).toBe(false)
     for (const feature of DISABLED_FEATURES) {
       expect(params.config[`features.${feature}`], feature).toBe(false)
@@ -232,7 +237,10 @@ describe('CodexProtocolClient.runTemporaryStructuredTurn', () => {
     await c.runTemporaryStructuredTurn(titleRequest({ modelProvider: undefined }))
 
     const params = sent(server!, 'thread/start')[0].params
-    for (const field of ['dynamicTools', 'environments', 'selectedCapabilityRoots', 'runtimeWorkspaceRoots', 'modelProvider']) {
+    for (const field of [
+      'dynamicTools', 'environments', 'selectedCapabilityRoots', 'runtimeWorkspaceRoots', 'modelProvider',
+      'isolatedDynamicTools', 'baseInstructions', 'developerInstructions',
+    ]) {
       expect(field in params, field).toBe(false)
     }
   })
@@ -260,6 +268,14 @@ describe('CodexProtocolClient.runTemporaryStructuredTurn', () => {
 
     await expect(c.runTemporaryStructuredTurn(titleRequest())).rejects.toThrow(/config read failed/)
     expect(sent(server!, 'thread/start')).toHaveLength(0)
+  })
+
+  it.each([false, undefined])('sends no prompt when the isolation acknowledgement is %s', async (isolatedDynamicTools) => {
+    const c = await connect({ isolatedDynamicTools }, { experimentalApi: true })
+
+    await expect(c.runTemporaryStructuredTurn(titleRequest())).rejects.toThrow(/confirm isolation/)
+    expect(sent(server!, 'turn/start')).toHaveLength(0)
+    expect(sent(server!, 'thread/unsubscribe')[0]?.params).toEqual({ threadId: TEMP_THREAD })
   })
 
   it('refuses a thread that did not start read-only', async () => {
@@ -312,6 +328,6 @@ describe('CodexProtocolClient.runTemporaryStructuredTurn', () => {
     expect(approvals).toEqual([])
     expect(unrouted).toEqual([])
     const answer = server!.received.find((m) => m.id === 900 && m.method === undefined)
-    expect(answer?.result).toBeDefined()
+    expect(answer?.result).toEqual({ decision: 'decline' })
   })
 })

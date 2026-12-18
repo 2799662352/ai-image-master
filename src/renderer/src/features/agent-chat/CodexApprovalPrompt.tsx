@@ -53,6 +53,7 @@ export function CodexApprovalPrompt({ request, onRespond }: CodexApprovalPromptP
   }
 
   const labels = labelsFor(kind)
+  const reason = kind === 'command' || kind === 'fileChange' ? stringField(request.params, 'reason') : null
 
   return (
     <section className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-sm text-amber-50">
@@ -83,18 +84,21 @@ export function CodexApprovalPrompt({ request, onRespond }: CodexApprovalPromptP
         </div>
       </div>
 
+      {reason ? <p className="mt-2 whitespace-pre-wrap break-words text-xs text-amber-100">{reason}</p> : null}
       <ApprovalDetails kind={kind} params={request.params} />
 
-      <label className="mt-2 block text-xs text-amber-100/80">
-        {labels.denialLabel}
-        <textarea
-          ref={messageRef}
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder="Optional reason for denying this request"
-          className="mt-1 w-full resize-none rounded-lg border border-amber-300/20 bg-black/30 p-2 text-xs text-amber-50 outline-none placeholder:text-amber-100/30 focus:border-amber-200/50 transition-[height] duration-100"
-        />
-      </label>
+      {labels.denialLabel ? (
+        <label className="mt-2 block text-xs text-amber-100/80">
+          {labels.denialLabel}
+          <textarea
+            ref={messageRef}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder="Optional reason for denying this request"
+            className="mt-1 w-full resize-none rounded-lg border border-amber-300/20 bg-black/30 p-2 text-xs text-amber-50 outline-none placeholder:text-amber-100/30 focus:border-amber-200/50 transition-[height] duration-100"
+          />
+        </label>
+      ) : null}
     </section>
   )
 }
@@ -104,7 +108,7 @@ function labelsFor(kind: ApprovalKind): {
   title?: string
   approve: string
   deny: string
-  denialLabel: string
+  denialLabel?: string
 } {
   switch (kind) {
     case 'command':
@@ -113,7 +117,6 @@ function labelsFor(kind: ApprovalKind): {
         title: 'Run shell command',
         approve: 'Execute',
         deny: 'Block',
-        denialLabel: 'Reason for blocking',
       }
     case 'fileChange':
       return {
@@ -121,7 +124,6 @@ function labelsFor(kind: ApprovalKind): {
         title: 'Apply file changes',
         approve: 'Apply',
         deny: 'Reject',
-        denialLabel: 'Reason for rejecting',
       }
     case 'permissions':
       return {
@@ -179,9 +181,15 @@ function ApprovalDetails({
   }
   if (kind === 'fileChange') {
     const filePath = stringField(params, 'path')
+    const grantRoot = stringField(params, 'grantRoot')
     const changes = Array.isArray(params['changes']) ? (params['changes'] as unknown[]) : []
     return (
       <div className="mt-2 space-y-1">
+        {grantRoot ? (
+          <p className="break-words text-xs text-amber-100">
+            Requested write access for this session: <span className="font-mono">{grantRoot}</span>
+          </p>
+        ) : null}
         {filePath ? (
           <p className="text-[11px] text-amber-100">
             <span className="opacity-60">path: </span>
