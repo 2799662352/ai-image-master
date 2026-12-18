@@ -127,6 +127,20 @@ describe('model settings capabilities', () => {
   })
 
   it('publishes the two Volcengine Ark DeepSeek-V4.1-Flash rows (standard + economy)', () => {
+    const standard1214 = CANONICAL_MODEL_SETTINGS_ROWS
+      .find((row) => row.id === 'deepseek-v4-1-flash-261214')
+    const economy1214 = CANONICAL_MODEL_SETTINGS_ROWS
+      .find((row) => row.id === 'deepseek-v4-1-flash-economy-261214')
+    expect(standard1214).toMatchObject({
+      displayName: 'DeepSeek V4.1 Flash 1214（火山引擎）',
+      tier: 'High',
+      isDefault: false,
+    })
+    expect(economy1214).toMatchObject({
+      displayName: 'DeepSeek V4.1 Flash 1214 经济版（火山引擎）',
+      tier: 'High',
+      isDefault: false,
+    })
     const standard = CANONICAL_MODEL_SETTINGS_ROWS
       .find((row) => row.id === 'deepseek-v4-1-flash-261017')
     const economy = CANONICAL_MODEL_SETTINGS_ROWS
@@ -372,11 +386,13 @@ describe('model settings capabilities', () => {
     })
   })
 
-  it('DeepSeek 组只剩 Miau 的四行:火山方舟两个在前,官方渠道两个在后(v4-pro 先于 flash)', () => {
+  it('DeepSeek 组是 Miau 的六行:火山 1214 在前,1017 其次,官方渠道在后', () => {
     const deepseekIds = CANONICAL_MODEL_SETTINGS_ROWS
       .map((row) => row.id)
       .filter((id) => id.startsWith('deepseek') && !isUncensoredModel(id))
     expect(deepseekIds).toEqual([
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
       'deepseek-v4-pro',
@@ -419,6 +435,8 @@ describe('model settings capabilities', () => {
     const models = [
       'deepseek-flash',
       'deepseek-v4-pro',
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
     ]
@@ -439,6 +457,8 @@ describe('model settings capabilities', () => {
     const routes = [
       'deepseek-flash',
       'deepseek-v4-pro',
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
     ].flatMap((model) => [

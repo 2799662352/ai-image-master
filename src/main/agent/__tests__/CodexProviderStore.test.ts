@@ -176,6 +176,8 @@ describe('CodexProviderStore', () => {
       for (const model of [
         'deepseek-flash',
         'deepseek-v4-pro',
+        'deepseek-v4-1-flash-261214',
+        'deepseek-v4-1-flash-economy-261214',
         'deepseek-v4-1-flash-261017',
         'deepseek-v4-1-flash-economy-261017',
         'gpt-5.5',

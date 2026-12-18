@@ -140,6 +140,8 @@ describe('codexProviders', () => {
         credentialId: 'qwen',
         model: 'deepseek-flash',
         allowedModels: [
+          'deepseek-v4-1-flash-261214',
+          'deepseek-v4-1-flash-economy-261214',
           'deepseek-v4-1-flash-261017',
           'deepseek-v4-1-flash-economy-261017',
           'deepseek-v4-pro',

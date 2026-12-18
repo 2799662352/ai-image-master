@@ -75,6 +75,8 @@ describe('buildGatewayModelCatalog', () => {
       'qwen3.8-flash',
       // DeepSeek 组:只剩 Miau 的四行(可用平台余额)——火山方舟的标准版 / 经济版
       // 在前,官方渠道的 v4-pro / flash 在后(2026-10-30 产品要求调整次序)。
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
       'deepseek-v4-pro',
@@ -142,6 +144,8 @@ describe('buildGatewayModelCatalog', () => {
     for (const slug of [
       'deepseek-flash',
       'deepseek-v4-pro',
+      'deepseek-v4-1-flash-261214',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-1-flash-261017',
       'deepseek-v4-1-flash-economy-261017',
     ]) {
@@ -450,7 +454,9 @@ describe('buildGatewayModelCatalog', () => {
       // 用户不必为了换模型去切网关)。
       'deepseek-flash',
       'deepseek-v4-1-flash-261017',
+      'deepseek-v4-1-flash-261214',
       'deepseek-v4-1-flash-economy-261017',
+      'deepseek-v4-1-flash-economy-261214',
       'deepseek-v4-pro',
       'deepseek-v4.1-flash-1017-abliterated',
       'deepseek-v4.1-flash-1214',

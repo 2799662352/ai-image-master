@@ -180,12 +180,13 @@ const QWEN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
  * `-0731` / `-0813` 两个模型一并撤下了;已保存的旧选择由
  * `successorForRetiredModel`(modelSettings.ts)在读文件时换成接替者。
  *
- * 四个 slug 同走这一条通道,**调用方法完全一致**(同 baseUrl、同 Miau token、
+ * 六个 slug 同走这一条通道,**调用方法完全一致**(同 baseUrl、同 Miau token、
  * 同 Responses 协议垫桥、同思考档位策略、同 1M 窗口)——这是产品的明确要求:
+ *   - `deepseek-v4-1-flash-261214` / `deepseek-v4-1-flash-economy-261214`:
+ *     火山方舟 2026-12-17 首推的 V4.1 Flash 标准版 / 经济版。模型卡:上下文
+ *     1024K、思考档位 none/low/high/max(菜单只露出互不别名的 low/high/max)。
  *   - `deepseek-v4-1-flash-261017` / `deepseek-v4-1-flash-economy-261017`:
- *     火山方舟的 V4.1 Flash 标准版 / 经济版(Miau 网页端「DeepSeek(火山引擎)」
- *     与「DeepSeek 经济版(火山引擎)」同款;new-api #185 上架、codex-gateway #58
- *     目录声明 1M 窗口 / 文本+图片输入)。
+ *     上一版,仍留在选择器里。
  *   - `deepseek-v4-pro` / `deepseek-flash`:Miau 上 DeepSeek 官方渠道(基准)。
  *
  * 数组次序与选择器里的次序一致(火山在前,官方在后;`v4-pro` 先于 `flash`)——
@@ -195,14 +196,17 @@ const QWEN_CHANNELS: readonly ProviderChannelPreset[] = Object.freeze([
  * 看得见、点下去每轮 404,而错误里不会有一个字提到是模型名写错了(同一条纪律见
  * grok-4.6 与 qwen3.8-flash 那两段注释)。flash / v4-pro 是 2026-10-19 实测的
  * (Responses 流式、工具调用往返、reasoning 回放、low/high/max 三档思考都是 200,
- * 上下文上限 1048576)。⚠️ **火山方舟两个目前只有 PR 描述与网关目录作依据,
- * 没有对生产网关跑过 `/v1/responses`**:流式、工具往返、reasoning 回放、
- * `reasoning.effort` 是否被上游接受都还没验。
+ * 上下文上限 1048576)。⚠️ **火山方舟四个(1214 / 1017 的标准版与经济版)都还没
+ * 对生产网关跑过 `/v1/responses`**:流式、工具往返、reasoning 回放、
+ * `reasoning.effort` 是否被上游接受都还没验。2026-12-18 公开 `/api/pricing`
+ * 上生产和测试都只有 1017,1214 两个 slug 还没进渠道模型列表。
  *
  * ⚠️ 上游还有三个 `vanchin/` 前缀的同族 slug(`vanchin/deepseek-v4-pro` 等),
  * 是另一路供应商,**刻意不列**:没有验过它们的计费与协议行为。
  */
 const DEEPSEEK_MIAU_MODELS = Object.freeze([
+  'deepseek-v4-1-flash-261214',
+  'deepseek-v4-1-flash-economy-261214',
   'deepseek-v4-1-flash-261017',
   'deepseek-v4-1-flash-economy-261017',
   'deepseek-v4-pro',
@@ -210,7 +214,7 @@ const DEEPSEEK_MIAU_MODELS = Object.freeze([
 ])
 
 /**
- * 这一组四个 DeepSeek 模型共用的记忆 / 会话起标题模型(用户 2026-10-30 拍板):
+ * 这一组六个 DeepSeek 模型共用的记忆 / 会话起标题模型(用户 2026-10-30 拍板):
  * 一律走火山标准版 `deepseek-v4-1-flash-261017`,不论对话选的是火山还是官方。
  *
  * 为什么是「一个值」而不是「按对话模型分路」:记忆模型是启动 Codex 时写死的 `-c`
