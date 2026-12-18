@@ -18,6 +18,7 @@ import { CodexUserInputPrompt } from './CodexUserInputPrompt'
 import { CodexPermissionsPanel } from './CodexPermissionsPanel'
 import { CodexStatusPanel } from './CodexStatusPanel'
 import { NoticesBanner } from './NoticesBanner'
+import { pluginLoginNotice } from './pluginLoginNotice'
 import { defaultContextWindowForModel } from '../../../../shared/modelSettings'
 import { findModel, resolveModelSelection } from './models'
 import { createEventCoalescer } from './eventCoalescer'
@@ -115,6 +116,17 @@ export function AgentChatPanel() {
     const agent = getAgentApi()
     return agent?.onApprovalRequest?.(addApprovalRequest)
   }, [addApprovalRequest])
+
+  // Plugin OAuth finishes on a side channel (`agent:mcp-status`), not the chat
+  // event stream. Without this, a GitHub / connector login only updates the
+  // MCP settings page — the chat the user is looking at stays blank.
+  useEffect(() => {
+    const agent = getAgentApi()
+    return agent?.onMcpStatus?.((event) => {
+      if (event?.type !== 'mcp_oauth_completed' || typeof event.name !== 'string') return
+      useAgentChatStore.getState().pushNotice(pluginLoginNotice(event))
+    })
+  }, [])
 
   // 服务端自行解决/清理了待决审批（turn 开始/完成/被打断都会触发）。不撤卡的话
   // 用户会一直看着一张点了也没用的死卡 —— pendingApprovals 只在切换线程/新会话/

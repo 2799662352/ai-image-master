@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message, TimelineItem } from '../../../../../types/agent-timeline'
 import { useFileExplorerStore } from '../../file-explorer/store'
@@ -73,7 +73,7 @@ describe('MessageBubble evidence grouping', () => {
     useFileExplorerStore.setState({ tabs: [], activeTabId: null, openReference } as never)
   })
 
-  it('renders narrative text with shell evidence as a compact chip, but file edits as their own card', () => {
+  it('folds the command and the file edit into one trail that opens on click', () => {
     renderMessage([
       textItem('text_1', 'Here is the result.'),
       shellItem('cmd_1'),
@@ -81,10 +81,10 @@ describe('MessageBubble evidence grouping', () => {
     ])
 
     expect(screen.getByText('Here is the result.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /cmd npm run test success · exit 0/i })).toBeTruthy()
-    // 改文件不再折叠成药丸 —— 它有自己的卡片,diff 直接摊开(见 evidenceModel
-    // 里 fileEdit 的逃逸口)。
-    expect(screen.queryByRole('button', { name: /file src\/App\.tsx \+1 -1/i })).toBeNull()
+    const trail = screen.getByRole('button', { name: /已编辑 1 个文件，运行了 1 个命令/ })
+    expect(screen.queryByText('已运行 npm run test')).toBeNull()
+    fireEvent.click(trail)
+    expect(screen.getByText('已运行 npm run test')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open diff for src/App.tsx' })).toBeTruthy()
     expect(screen.queryByText('Open output')).toBeNull()
   })
@@ -110,7 +110,9 @@ describe('MessageBubble evidence grouping', () => {
       textItem('text_3', 'After evidence'),
     ])
 
-    expect(screen.getByRole('button', { name: /cmd echo first success · exit 0/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /运行了 1 个命令/ }))
+    expect(screen.getByText('已运行 echo first')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /已编辑 1 个文件/ }))
     expect(screen.getByRole('button', { name: 'Open diff for src/second.ts' })).toBeTruthy()
 
     const renderedText = document.body.textContent ?? ''

@@ -88,5 +88,7 @@ function labelFor(kind: AgentNotice['kind']): string {
       return 'edit'
     case 'toolOutputDetached':
       return 'unassigned'
+    case 'pluginLogin':
+      return '登录'
   }
 }

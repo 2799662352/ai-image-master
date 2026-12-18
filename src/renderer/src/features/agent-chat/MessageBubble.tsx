@@ -2,6 +2,7 @@ import { memo, useCallback, useState } from 'react'
 import type { Message } from '../../../../types/agent-timeline'
 import { getMessageText } from '../../../../types/agent-timeline'
 import { EvidenceStack } from './evidence/EvidenceStack'
+import { WorkTrail } from './evidence/WorkTrail'
 import { groupTimelineItemsForChat } from './evidence/evidenceModel'
 import { TimelineItemRenderer } from './TimelineItemRenderer'
 import { FileChangeSummary } from './FileChangeSummary'
@@ -213,6 +214,8 @@ function MessageBubbleImpl({ message }: { message: Message }) {
             {groups.map((group) =>
               group.type === 'item' ? (
                 <TimelineItemRenderer key={group.item.id} item={group.item} />
+              ) : group.type === 'work' ? (
+                <WorkTrail key={group.items.map((item) => item.id).join(':')} items={group.items} />
               ) : (
                 <EvidenceStack key={group.items.map((item) => item.id).join(':')} items={group.items} />
               ),
@@ -260,6 +263,8 @@ function MessageBubbleImpl({ message }: { message: Message }) {
         {groups.map((group) =>
           group.type === 'item' ? (
             <TimelineItemRenderer key={group.item.id} item={group.item} />
+          ) : group.type === 'work' ? (
+            <WorkTrail key={group.items.map((item) => item.id).join(':')} items={group.items} />
           ) : (
             <EvidenceStack key={group.items.map((item) => item.id).join(':')} items={group.items} />
           ),
