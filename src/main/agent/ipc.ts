@@ -178,8 +178,8 @@ export function registerAgentIpc(getManager: GetAgentManager, getRouter: GetTool
     return (await getManager()).steer(validated)
   })
   ipcMain.handle('agent:cancel', async (_event, payload) => {
-    await (await getManager()).cancel(payload.threadId)
-    return { success: true }
+    const data = await (await getManager()).cancel(payload.threadId)
+    return { success: true, data }
   })
   ipcMain.handle('agent:list-threads', async () => (await getManager()).listThreads())
   ipcMain.handle('agent:load-thread', async (_event, threadId: string) =>

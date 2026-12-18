@@ -1,0 +1,130 @@
+/* 输入与听写共用聊天面板的深色表面，边框跟随焦点，听写操作只占输入框内的一行。 */
+.agent-composer {
+  --composer-surface: var(--color-zinc-900);
+  --composer-line: var(--color-zinc-700);
+  --composer-focus: color-mix(in srgb, var(--color-cyan-300) 45%, transparent);
+  --composer-ink: var(--color-zinc-100);
+  --composer-secondary: var(--color-zinc-300);
+}
+
+.agent-composer .composer-text,
+.dictation-composer {
+  display: block;
+  border: 1px solid var(--composer-line);
+  border-radius: 12px;
+  background: var(--composer-surface);
+  color: var(--composer-ink);
+  font: 400 14px/1.5 system-ui, sans-serif;
+  transition: border-color 120ms ease-out;
+}
+
+.agent-composer .composer-text:focus,
+.dictation-composer:focus-within {
+  border-color: var(--composer-focus);
+}
+
+.agent-composer [data-dragging] .composer-text,
+.dictation-composer[data-dragging] {
+  border-color: var(--color-cyan-300);
+}
+
+.agent-composer .composer-text::placeholder,
+.dictation-composer .dictation-text::placeholder {
+  color: var(--color-zinc-400);
+}
+
+.dictation-composer .dictation-text {
+  display: block;
+  width: 100%;
+  resize: none;
+  padding: 8px 12px 4px;
+  outline: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  transition: none;
+  scrollbar-color: var(--composer-line) transparent;
+}
+
+.dictation-controls,
+.dictation-waveform {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--composer-secondary);
+}
+
+.dictation-controls {
+  padding: 0 2px 2px 12px;
+}
+
+.dictation-waveform {
+  flex: 1;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dictation-levels {
+  min-width: 0;
+  flex: 1;
+  height: 18px;
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+
+.dictation-pending {
+  font-weight: 500;
+  color: var(--composer-ink);
+}
+
+/* 圆形图标直径 28px，点击区域保留 40px。 */
+.dictation-action {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  color: var(--composer-secondary);
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.dictation-action::before,
+.dictation-action > svg {
+  grid-area: 1 / 1;
+}
+
+.dictation-action::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.dictation-action:focus-visible {
+  outline: 2px solid var(--composer-ink);
+  outline-offset: -4px;
+}
+
+.dictation-action:hover::before {
+  background: var(--color-zinc-700);
+}
+
+.dictation-send {
+  color: var(--color-zinc-950);
+}
+
+.dictation-send::before {
+  background: var(--color-cyan-300);
+}
+
+.dictation-send:hover::before {
+  background: var(--color-cyan-200);
+}
+
+.dictation-send:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

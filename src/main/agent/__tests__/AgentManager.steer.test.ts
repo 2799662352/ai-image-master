@@ -495,6 +495,30 @@ describe('AgentManager.steer (turn/steer)', () => {
     expect(events.some((e) => e.type === 'notice')).toBe(true)
   })
 
+  it('a rejected interjection warns without ending the live parent turn', async () => {
+    const events: AgentStreamEvent[] = []
+    const backend = makeSteerableBackend([{ type: 'thread_created', threadId: CODEX_UUID }])
+    backend.hasInFlightWorkForThread = (id) => id === CODEX_UUID
+    backend.steer = async () => { throw new Error('invalid interjection') }
+    const mgr = new AgentManager({
+      userDataDir: tmpDir,
+      store: { ...persistStubs, createThread: async () => ({ id: 'db-live' }) } as any,
+      attachments: { ingest: async () => [] } as any,
+      eventSink: (event) => events.push(event),
+      backend,
+    })
+    const first = await mgr.sendMessage({ content: 'start', attachments: [] })
+    await flushMicrotasks()
+    await mgr.steer({ threadId: first.threadId, content: 'oops', attachments: [] })
+    expect(backend.sendCalls).toHaveLength(1)
+    expect(events.some((e) => e.type === 'error')).toBe(false)
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'notice', notice: expect.objectContaining({
+        kind: 'steerFailed', level: 'warning', threadId: 'db-live', message: expect.stringContaining('invalid interjection'),
+      }),
+    }))
+  })
+
   it('still emits an error event when steer rejects for other reasons', async () => {
     const events: AgentStreamEvent[] = []
     const sendCalls: Array<string | undefined> = []

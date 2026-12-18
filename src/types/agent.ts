@@ -858,6 +858,8 @@ export type AgentNoticeKind =
    * turn instead. Informational — the conversation keeps flowing.
    */
   | 'steerFallback'
+  /** The interjection failed while the original reply was still streaming. */
+  | 'steerFailed'
   /**
    * Edit-and-resend could NOT branch the server-side context (missing turn
    * mapping / fork failure / unsupported backend), so the edit was resent on

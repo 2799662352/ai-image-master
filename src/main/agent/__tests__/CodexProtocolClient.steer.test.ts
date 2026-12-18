@@ -14,7 +14,7 @@ interface FakeCodexServer {
 // Minimal app-server fake that responds to initialize / turn/start / turn/steer.
 // turn/start deliberately does NOT stream a turn_completed so the turn stays
 // "active", which is the precondition turn/steer requires.
-async function startFakeCodexServer(): Promise<FakeCodexServer> {
+async function startFakeCodexServer(options: { rejectFirstInterrupt?: boolean } = {}): Promise<FakeCodexServer> {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
   await new Promise<void>((resolve) => wss.once('listening', () => resolve()))
   const port = (wss.address() as AddressInfo).port
@@ -32,6 +32,14 @@ async function startFakeCodexServer(): Promise<FakeCodexServer> {
           jsonrpc: '2.0',
           id: msg.id,
           result: { userAgent: 'fake', codexHome: '/tmp', platformFamily: 'unix', platformOs: 'linux' },
+        }))
+      } else if (msg.method === 'thread/start') {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { thread: { id: 'thread-A' } } }))
+      } else if (msg.method === 'turn/interrupt') {
+        const reject = options.rejectFirstInterrupt && received.filter((m) => m.method === 'turn/interrupt').length === 1
+        ws.send(JSON.stringify({
+          jsonrpc: '2.0', id: msg.id,
+          ...(reject ? { error: { code: -32000, message: 'interrupt rejected' } } : { result: {} }),
         }))
       } else if (msg.method === 'turn/start') {
         // Deliberately delayed: the client only registers `turnIdByThread` after
@@ -89,6 +97,66 @@ describe('CodexProtocolClient.steer (turn/steer)', () => {
     await expect(client.steer('no-such-thread', textInput('hi'))).rejects.toThrow(/no active turn/i)
   })
 
+  it('applies Stop during turn/start to that turn once its id arrives', async () => {
+    server = await startFakeCodexServer()
+    client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const iterator = client.send('thread-A', textInput('start'))[Symbol.asyncIterator]()
+    const pending = iterator.next().catch(() => undefined)
+    await client.cancel('thread-A')
+    expect(server.receivedFromClient.filter((m) => m.method === 'turn/interrupt').map((m) => m.params))
+      .toEqual([{ threadId: 'thread-A', turnId: 'turn-1' }])
+    await client.stop()
+    await pending
+  })
+
+  it('keeps the active turn available when the first Stop is rejected', async () => {
+    server = await startFakeCodexServer({ rejectFirstInterrupt: true })
+    client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const iterator = client.send('thread-A', textInput('start'))[Symbol.asyncIterator]()
+    const pending = iterator.next().catch(() => undefined)
+    await expect(client.cancel('thread-A')).rejects.toThrow(/interrupt rejected/)
+    expect(client.hasActiveTurnOnThread('thread-A')).toBe(true)
+    await client.cancel('thread-A')
+    expect(server.receivedFromClient.filter((m) => m.method === 'turn/interrupt')).toHaveLength(2)
+    await client.stop()
+    await pending
+  })
+
+  it.each(['db-A', 'thread-A'])('routes an early Steer on %s to the admitted turn', async (id) => {
+    server = await startFakeCodexServer()
+    client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const iterator = client.send(undefined, { ...textInput('start'), ownerDbThreadId: 'db-A' })[Symbol.asyncIterator]()
+    const created = iterator.next()
+    if (id === 'thread-A') await created
+    const steering = client.steer(id, textInput('supplement'))
+    const pending = iterator.next().catch(() => undefined)
+    const [first, turnId] = await Promise.all([created, steering])
+    expect(first.value).toMatchObject({ type: 'thread_created', threadId: 'thread-A' })
+    expect(turnId).toBe('turn-1')
+    expect(server.receivedFromClient.find((m) => m.method === 'turn/steer')?.params)
+      .toMatchObject({ threadId: 'thread-A', expectedTurnId: 'turn-1' })
+    expect(server.receivedFromClient.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+    await client.stop()
+    await pending
+  })
+
+  it('cancels a fresh thread before turn/start without sending a DB id to Codex', async () => {
+    server = await startFakeCodexServer()
+    client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const iterator = client.send(undefined, { ...textInput('start'), ownerDbThreadId: 'db-A' })[Symbol.asyncIterator]()
+    const created = iterator.next()
+    const stopped = client.cancel('db-A')
+    expect((await created).value).toMatchObject({ type: 'thread_created', threadId: 'thread-A' })
+    expect((await iterator.next()).value).toMatchObject({ type: 'cancelled', threadId: 'thread-A' })
+    expect((await iterator.next()).done).toBe(true)
+    await stopped
+    expect(server.receivedFromClient.some((m) => m.method === 'turn/start' || m.method === 'turn/interrupt')).toBe(false)
+  })
+
   it('sends turn/steer with the active turnId as expectedTurnId', async () => {
     server = await startFakeCodexServer()
     client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
@@ -104,12 +172,8 @@ describe('CodexProtocolClient.steer (turn/steer)', () => {
     const iterator = client.send('thread-A', textInput('start'))[Symbol.asyncIterator]()
     const pending = iterator.next().catch(() => undefined)
 
-    // Wait for the CLIENT to have registered the turn, not merely for the server
-    // to have received `turn/start`. `turnIdByThread` is only written after the
-    // response lands (CodexProtocolClient.ts:342), one websocket round trip
-    // later — waiting on the request arrival lets `steer` run before the
-    // precondition it needs exists, which is exactly how this test flaked on
-    // loaded CI runners while always passing locally.
+    // This test exercises an established turn. The early Steer cases above
+    // separately cover requests made before the turn id is available.
     await waitUntil(() => client!.hasActiveTurnOnThread('thread-A'))
 
     const acceptedTurnId = await client.steer('thread-A', textInput('actually, focus on failing tests'))
