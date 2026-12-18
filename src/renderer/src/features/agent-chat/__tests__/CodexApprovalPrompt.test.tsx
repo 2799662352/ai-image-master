@@ -76,7 +76,7 @@ describe('CodexApprovalPrompt', () => {
           request={{
             id: 'cmd-1',
             method: 'item/commandExecution/requestApproval',
-            params: { command: 'rm -rf node_modules', cwd: '/repo' },
+            params: { command: 'npm test', cwd: '/repo', approvalId: 'opaque', reason: 'Retry outside the sandbox?' },
             createdAt: '2026-05-09T00:00:00.000Z',
           }}
           onRespond={onRespond}
@@ -86,7 +86,9 @@ describe('CodexApprovalPrompt', () => {
       expect(screen.getByRole('button', { name: /execute/i })).toBeTruthy()
       expect(screen.getByRole('button', { name: /block/i })).toBeTruthy()
       // The command should appear as a recognizable code fragment, not buried in JSON.
-      expect(screen.getByText(/rm -rf node_modules/)).toBeTruthy()
+      expect(screen.getByText('npm test')).toBeTruthy()
+      expect(screen.getByText('Retry outside the sandbox?')).toBeTruthy()
+      expect(screen.queryByRole('textbox')).toBeNull()
       expect(screen.getByText(/\/repo/)).toBeTruthy()
 
       fireEvent.click(screen.getByRole('button', { name: /execute/i }))
@@ -100,7 +102,7 @@ describe('CodexApprovalPrompt', () => {
           request={{
             id: 'fc-1',
             method: 'item/fileChange/requestApproval',
-            params: { path: 'src/foo.ts', changes: [{ kind: 'edit', diff: '...' }] },
+            params: { path: 'src/foo.ts', changes: [{ kind: 'edit', diff: '...' }], grantRoot: '/project' },
             createdAt: '2026-05-09T00:00:00.000Z',
           }}
           onRespond={onRespond}
@@ -110,6 +112,8 @@ describe('CodexApprovalPrompt', () => {
       expect(screen.getByRole('button', { name: /apply/i })).toBeTruthy()
       expect(screen.getByRole('button', { name: /reject/i })).toBeTruthy()
       expect(screen.getByText(/src\/foo\.ts/)).toBeTruthy()
+      expect(screen.getByText('/project')).toBeTruthy()
+      expect(screen.queryByRole('textbox')).toBeNull()
     })
 
     it('renders a permissions request with Grant/Deny buttons and a list', () => {

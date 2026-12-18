@@ -7,17 +7,15 @@
 // tools, and whether the global AGENTS.md, the memory summary, the skills list
 // or MCP tools leaked into it.
 //
-// Safety: no network and no real key. A fresh temporary CODEX_HOME (removed
-// afterwards) is seeded with copies of ~/.codex/AGENTS.md and
-// ~/.codex/memories/memory_summary.md when they exist, so the numbers match
-// this machine. The catimation MCP points at a dead port: if the thread-level
-// `enabled=false` did not take, thread/start would wedge on rmcp retries and
-// the run fails on its deadline.
+// The local mock uses a fake key. Seed a disposable CODEX_HOME with
+// deterministic markers so this regression check also works on clean CI
+// machines without reading the developer's personal instructions or memory.
+// The catimation MCP points at a dead port. Unwanted startup blocks on retries.
 //
 // Usage: pnpm exec tsx scripts/smoke-thread-title.ts [--cwd <dir>] [--model <slug>] [--effort <low|default>]
 // Worktree/CI: CODEX_RESOURCE_ROOT=<absolute-resources-path> pnpm exec tsx ...
 
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -140,14 +138,10 @@ async function resolveResourceRoot(): Promise<string> {
   return resourceRoot
 }
 
-/** First line long enough to be distinctive; used to detect a file's text in the request. */
-async function markerLine(file: string): Promise<string | undefined> {
-  const text = await readFile(file, 'utf8').catch(() => undefined)
-  return text?.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length >= 24)
-}
+const AGENTS_MARKER = 'Private test instructions for global Codex agent settings.'
+const MEMORY_MARKER = 'Private test instructions from previous user settings.'
 
-async function seedCodexHome(codexHome: string): Promise<{ agentsMarker?: string; memoryMarker?: string }> {
-  const realHome = path.join(os.homedir(), '.codex')
+async function seedCodexHome(codexHome: string): Promise<void> {
   const node = JSON.stringify(process.execPath)
   await writeFile(path.join(codexHome, 'config.toml'), [
     '[mcp_servers.cinematography_kb]',
@@ -157,17 +151,9 @@ async function seedCodexHome(codexHome: string): Promise<{ agentsMarker?: string
     '',
   ].join('\n'), 'utf8')
 
-  const agentsSource = path.join(realHome, 'AGENTS.md')
-  const agentsMarker = await markerLine(agentsSource)
-  if (agentsMarker) await copyFile(agentsSource, path.join(codexHome, 'AGENTS.md'))
-
-  const memorySource = path.join(realHome, 'memories', 'memory_summary.md')
-  const memoryMarker = await markerLine(memorySource)
-  if (memoryMarker) {
-    await mkdir(path.join(codexHome, 'memories'), { recursive: true })
-    await copyFile(memorySource, path.join(codexHome, 'memories', 'memory_summary.md'))
-  }
-  return { agentsMarker, memoryMarker }
+  await writeFile(path.join(codexHome, 'AGENTS.md'), AGENTS_MARKER)
+  await mkdir(path.join(codexHome, 'memories'), { recursive: true })
+  await writeFile(path.join(codexHome, 'memories', 'memory_summary.md'), MEMORY_MARKER)
 }
 
 function contentTexts(item: Record<string, unknown>): string[] {
@@ -182,10 +168,7 @@ function firstLine(text: string): string {
   return line.length > 60 ? `${line.slice(0, 60)}...` : line
 }
 
-function report(
-  request: RecordedRequest,
-  markers: { agentsMarker?: string; memoryMarker?: string },
-): void {
+function report(request: RecordedRequest): void {
   const body = request.body
   const instructions = typeof body.instructions === 'string' ? body.instructions : ''
   const input = Array.isArray(body.input) ? (body.input as Record<string, unknown>[]) : []
@@ -194,7 +177,7 @@ function report(
   const format = (body.text as Record<string, unknown> | undefined)?.format as Record<string, unknown> | undefined
 
   const inputTexts = input.flatMap(contentTexts)
-  const allText = [instructions, ...inputTexts].join('\n')
+  const allText = JSON.stringify(body)
   const total = estimateTokens(instructions) + inputTexts.reduce((sum, text) => sum + estimateTokens(text), 0)
     + estimateTokens(toolsJson) + estimateTokens(JSON.stringify(format ?? {}))
 
@@ -212,11 +195,13 @@ function report(
   })
   const toolNames = tools.map((tool) => String(tool.name ?? tool.type))
   console.log(`  tools: ${tools.length} (${Buffer.byteLength(toolsJson, 'utf8')} bytes ~${estimateTokens(toolsJson)} tokens) ${toolNames.join(', ')}`)
-  console.log('  leaks:')
-  console.log(`    global ~/.codex/AGENTS.md : ${markers.agentsMarker ? allText.includes(markers.agentsMarker) : 'n/a (no file)'}`)
-  console.log(`    memory_summary.md         : ${markers.memoryMarker ? allText.includes(markers.memoryMarker) : 'n/a (no file)'}`)
-  console.log(`    skills list (SKILL.md)    : ${allText.includes('SKILL.md')}`)
-  console.log(`    catimation / MCP tools    : ${toolNames.some((name) => /catimation|mcp__|generate_image/u.test(name))}`)
+  if (allText.includes(AGENTS_MARKER) || allText.includes(MEMORY_MARKER) || allText.includes('SKILL.md')) {
+    throw new Error('title request inherited local instructions, memory or skills')
+  }
+  if (tools.length > 0) throw new Error('title request exposed tools')
+  if (!inputTexts.includes(threadTitlePrompt(SAMPLE_MESSAGE)) || format?.type !== 'json_schema') {
+    throw new Error('missing title prompt or structured output schema')
+  }
 }
 
 async function runSmoke(): Promise<void> {
@@ -229,7 +214,7 @@ async function runSmoke(): Promise<void> {
   const mock = await startMockResponses()
   let backend: CodexLocalBackend | undefined
   try {
-    const markers = await seedCodexHome(codexHome)
+    await seedCodexHome(codexHome)
     const deadPort = await pickFreePort(47_000)
     backend = new CodexLocalBackend({
       resourceRoot,
@@ -264,7 +249,8 @@ async function runSmoke(): Promise<void> {
     console.log(`[smoke] upstream requests: ${mock.requests.map((r) => `${r.method} ${r.path}`).join(' | ') || '(none)'}`)
     const titleRequests = mock.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/responses'))
     if (titleRequests.length !== 1) throw new Error(`expected exactly 1 Responses request, saw ${titleRequests.length}`)
-    report(titleRequests[0], markers)
+    report(titleRequests[0])
+    if (parseThreadTitle(result.text) !== MOCK_TITLE) throw new Error('mock title did not round-trip')
   } finally {
     await backend?.stop().catch(() => undefined)
     mock.close()

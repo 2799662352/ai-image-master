@@ -92,7 +92,12 @@ export interface ThreadStartParams {
     [CATIMATION_MCP_OWNER_HEADER_CONFIG_KEY]?: string
   }
 }
-export interface ThreadStartResponse { thread: Thread }
+export interface ThreadStartResponse {
+  thread: Thread
+  sandbox?: unknown
+  /** Experimental since 0.179. Older servers may ignore the request flag. */
+  isolatedDynamicTools?: boolean
+}
 
 /**
  * Explicit config overrides for `thread/resume` / `thread/fork`

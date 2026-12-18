@@ -93,6 +93,50 @@ describe('CodexProtocolClient approvals', () => {
     })
   })
 
+  it('requires a fresh decision for a 0.179 sandbox retry with the same itemId', async () => {
+    const approvals: CodexApprovalRequest[] = []
+    server = await startFakeApprovalServer()
+    const s = server
+    client = new CodexProtocolClient({
+      url: s.url,
+      clientInfo: { name: 'catimation-test', version: '0.0.0' },
+      onApprovalRequest: (request) => approvals.push(request),
+    })
+    await client.start()
+    const method = 'item/commandExecution/requestApproval'
+    const params = { threadId: 't', turnId: 'turn', itemId: 'cmd-1', command: 'npm test', startedAtMs: 1 }
+    s.sendRequest({ id: 51, method, params: { ...params, approvalId: null } })
+    await vi.waitFor(() => expect(approvals).toHaveLength(1))
+    client.respondToServerRequest({ id: '51', approved: true })
+    await vi.waitFor(() => expect(s.receivedFromClient).toContainEqual({
+      jsonrpc: '2.0', id: 51, result: { decision: 'accept' },
+    }))
+
+    s.sendRequest({ id: 52, method, params: { ...params, approvalId: 'opaque-retry' } })
+    await vi.waitFor(() => expect(approvals[1]).toMatchObject({ id: '52', params: { approvalId: 'opaque-retry' } }))
+    expect(() => client!.respondToServerRequest({ id: '51', approved: true })).toThrow(/No pending/)
+    expect(s.receivedFromClient.some((msg) => msg.id === 52)).toBe(false)
+    client.respondToServerRequest({ id: '52', approved: false })
+    await vi.waitFor(() => expect(s.receivedFromClient.filter((msg) => msg.id === 52)).toEqual([
+      { jsonrpc: '2.0', id: 52, result: { decision: 'decline' } },
+    ]))
+  })
+
+  it('declines expired file changes using the v2 decision envelope', async () => {
+    server = await startFakeApprovalServer()
+    const s = server
+    client = new CodexProtocolClient({
+      url: s.url,
+      clientInfo: { name: 'catimation-test', version: '0.0.0' },
+      approvalTimeoutMs: 30,
+    })
+    await client.start()
+    s.sendRequest({ id: 53, method: 'item/fileChange/requestApproval', params: { itemId: 'edit-1' } })
+    await vi.waitFor(() => expect(s.receivedFromClient).toContainEqual({
+      jsonrpc: '2.0', id: 53, result: { decision: 'decline' },
+    }))
+  })
+
   it('denies and cleans up pending requests when they expire', async () => {
     vi.useFakeTimers()
     server = await startFakeApprovalServer()
