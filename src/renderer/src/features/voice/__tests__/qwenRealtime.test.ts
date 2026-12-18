@@ -211,6 +211,18 @@ describe('QwenRealtimeAsrAdapter', () => {
     ])
   })
 
+  it('ignores late recognition from a closed dictation after a new recording starts', async () => {
+    const adapter = makeAdapter()
+    await adapter.start()
+    const previous = realtime.last
+    await adapter.stop()
+    await adapter.start()
+    previous.emit({ type: 'conversation.item.input_audio_transcription.completed', transcript: '已取消' })
+    realtime.last.emit({ type: 'conversation.item.input_audio_transcription.text', text: '这一次' })
+    expect(results).toEqual([['这一次', true]])
+    await adapter.stop()
+  })
+
   it('drops audio while paused', async () => {
     const adapter = makeAdapter()
     await adapter.start()

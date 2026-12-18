@@ -11,6 +11,7 @@ import { useAgentChatStore } from '../store'
 import type { ArtifactItem, Message } from '../../../../../types/agent-timeline'
 
 const sendMessage = vi.fn()
+const cancel = vi.fn()
 const listThreads = vi.fn()
 const openThread = vi.fn()
 
@@ -61,10 +62,11 @@ const state = () => useAgentChatStore.getState()
 
 beforeEach(() => {
   sendMessage.mockReset()
+  cancel.mockReset().mockResolvedValue({ success: true })
   listThreads.mockReset().mockResolvedValue([])
   openThread.mockReset()
   ;(window as unknown as { electronAPI: unknown }).electronAPI = {
-    agent: { sendMessage, listThreads, openThread, onEvent: () => () => undefined },
+    agent: { sendMessage, cancel, listThreads, openThread, onEvent: () => () => undefined },
   }
   useAgentChatStore.setState({
     threadId: undefined,
@@ -93,6 +95,87 @@ afterEach(() => {
 })
 
 describe('send():IPC 在途时用户切走,返回后不能把活动线程抢回发送方', () => {
+  it.each([undefined, 'A'])('Stop before admission only interrupts the original send (%s)', async (threadId) => {
+    useAgentChatStore.setState({ threadId })
+    const gate = deferSend()
+    const sending = state().send()
+    void state().cancel()
+    void state().cancel()
+    expect(cancel).not.toHaveBeenCalled()
+    void state().switchThread('B')
+    useAgentChatStore.setState({ isRunning: true, runningByThread: { B: true }, input: '留在 B' })
+    gate.resolve({ threadId: 'A' })
+    await sending
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ threadId: 'A' })
+    expect(state().threadId).toBe('B')
+    expect(state().isRunning).toBe(true)
+    expect(state().input).toBe('留在 B')
+    expect(state().threadSlices.A?.isRunning).toBe(false)
+    expect(state().runningByThread).toEqual({ B: true })
+  })
+
+  it('a late Stop acknowledgement cannot turn off B while B is replying', async () => {
+    useAgentChatStore.setState({ threadId: 'A', isRunning: true })
+    const stopping = state().cancel()
+    void state().switchThread('B')
+    useAgentChatStore.setState({ isRunning: true, input: 'B' })
+    await stopping
+    expect(state().threadSlices.A?.isRunning).toBe(false)
+    expect(state().isRunning).toBe(true)
+    expect(state().input).toBe('B')
+  })
+
+  it('ignores a late Stop acknowledgement after another turn started in the same chat', async () => {
+    useAgentChatStore.setState({ threadId: 'A', isRunning: true, runningByThread: { A: true } })
+    const stopping = state().cancel()
+    state().applyEvent({ type: 'cancelled', threadId: 'A' })
+    useAgentChatStore.setState({ isRunning: true, runningByThread: { A: true }, input: '新一轮' })
+    await stopping
+    expect(state().isRunning).toBe(true)
+    expect(state().runningByThread.A).toBe(true)
+    expect(state().input).toBe('新一轮')
+  })
+
+  it('keeps Stop until the stream actually ends and ignores repeated clicks in between', async () => {
+    useAgentChatStore.setState({ threadId: 'A', isRunning: true, runningByThread: { A: true }, input: '草稿' })
+    cancel.mockResolvedValueOnce({ success: true, data: 'stopping' })
+    await state().cancel()
+    expect(state().isRunning).toBe(true)
+    await state().cancel()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    state().applyEvent({ type: 'turn_completed', threadId: 'A', turnId: 'first' })
+    expect(state().isRunning).toBe(false)
+    expect(state().input).toBe('草稿')
+    expect(state().runningByThread.A).toBeUndefined()
+  })
+
+  it('a rejected stop keeps the reply interruptible', async () => {
+    useAgentChatStore.setState({ threadId: 'A', isRunning: true })
+    cancel.mockRejectedValueOnce(new Error('stop failed'))
+    await state().cancel()
+    expect(state().isRunning).toBe(true)
+    expect(state().error).toBe('stop failed')
+    await state().cancel()
+    expect(cancel).toHaveBeenCalledTimes(2)
+    expect(state().isRunning).toBe(false)
+  })
+
+  it('clears submitted references immediately and keeps a new draft when send settles', async () => {
+    const file = {
+      id: 'old', type: 'file', label: 'a.ts', source: { kind: 'localPath', path: 'D:/a.ts' },
+      status: 'ready', openBehavior: 'code',
+    } as const
+    useAgentChatStore.setState({ threadId: 'A', pendingReferences: [file] })
+    const gate = deferSend()
+    const sending = state().send()
+    expect(state().pendingReferences).toEqual([])
+    const next = { ...file, id: 'new' }
+    state().addPendingReference(next)
+    gate.resolve({ threadId: 'A' })
+    await sending
+    expect(state().pendingReferences).toEqual([next])
+  })
+
   it('已有对话 A 发消息 → 切到 B → IPC 返回:B 仍是活动对话,列表不变;A 的气泡在 A 的分片里变「已送达」', async () => {
     useAgentChatStore.setState({ threadId: 'A' })
     const gate = deferSend()

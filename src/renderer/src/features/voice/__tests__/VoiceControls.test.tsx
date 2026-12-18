@@ -44,13 +44,23 @@ describe('VoiceControls', () => {
     act(() => useVoiceStore.getState().setAsr({ enabled: true, loading: false, running: true }))
     expect(mic.textContent).toContain('听写中')
     expect(mic.getAttribute('data-active')).toBe('true')
-    expect(mic.getAttribute('title')).toBe('暂停语音输入')
+    expect(mic.getAttribute('title')).toBe('关闭语音输入')
 
     act(() => useVoiceStore.getState().setAsr({ enabled: true, loading: false, running: false }))
     expect(mic.textContent).toContain('等回复')
 
     act(() => useVoiceStore.getState().setError('麦克风没能启动: NotAllowedError'))
     expect(mic.getAttribute('title')).toBe('麦克风没能启动: NotAllowedError')
+  })
+
+  it('allows stopping a live mic while the assistant runs, but prevents a new capture', () => {
+    render(<VoiceControls disabled />)
+    const mic = screen.getByTestId('agent-voice-mic') as HTMLButtonElement
+    expect(mic.disabled).toBe(true)
+    act(() => useVoiceStore.getState().setAsr({ enabled: true, loading: false, running: false }))
+    expect(mic.disabled).toBe(false)
+    fireEvent.click(mic)
+    expect(session.toggleListening).toHaveBeenCalledTimes(1)
   })
 
   it('switches reading on and stops a reading in progress', () => {
@@ -91,6 +101,11 @@ describe('VoiceControls', () => {
     fireEvent.change(screen.getByLabelText('声线描述'), { target: { value: '一位老人' } })
     expect(useVoiceStore.getState().settings.voicePrompt).toBe('一位老人')
 
+    const continuous = screen.getByLabelText('持续语音对话') as HTMLInputElement
+    expect(continuous.checked).toBe(false)
+    fireEvent.click(continuous)
+    expect(useVoiceStore.getState().settings.continuousListening).toBe(true)
+    expect(useVoiceStore.getState().settings.autoSend).toBe(true)
     fireEvent.change(screen.getByLabelText('说完后'), { target: { value: 'fill' } })
     expect(useVoiceStore.getState().settings.autoSend).toBe(false)
     fireEvent.change(screen.getByLabelText('停顿多久算说完'), { target: { value: '4000' } })

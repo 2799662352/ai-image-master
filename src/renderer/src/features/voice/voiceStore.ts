@@ -17,6 +17,8 @@ export interface VoiceSettings {
   asrProvider: string
   language: string
   holdToTalk: boolean
+  /** 只在用户明确开启后才在回复结束时继续听写。 */
+  continuousListening: boolean
   /** 说完自动发出;关掉则识别结果只写进输入框,由用户自己点发送。 */
   autoSend: boolean
   /** 一句识别完后再等多久没有新话才算说完(持续收听模式)。 */
@@ -37,6 +39,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   asrProvider: DEFAULT_ASR_PROVIDER,
   language: 'zh',
   holdToTalk: false,
+  continuousListening: false,
   autoSend: true,
   sendDelayMs: 60_000,
   ttsEnabled: false,
@@ -104,8 +107,8 @@ export interface CommitPending {
   since: number
 }
 
-/** 输入波形保留的最近采样条数。一块音频约 128ms,32 条大约 4 秒。 */
-export const MIC_LEVEL_BARS = 32
+/** 每 5px 一条，宽面板也有足够的历史响度。这里不保存音频。 */
+export const MIC_LEVEL_BARS = 160
 
 interface VoiceStore {
   settings: VoiceSettings
@@ -156,6 +159,7 @@ export const useVoiceStore = create<VoiceStore>((set, get) => ({
     })
   },
   pushInputLevel: (level) => {
+    if (!get().asr.running) return
     const clamped = Math.max(0, Math.min(1, level))
     const previous = get().inputLevels
     const inputLevels = previous.length >= MIC_LEVEL_BARS

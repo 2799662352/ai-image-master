@@ -40,6 +40,17 @@ export const agentChatVoiceBridge: VoiceChatBridge = {
     return useAgentChatStore.getState().input !== text
   },
   isRunning: () => useAgentChatStore.getState().isRunning,
+  subscribeContextExit: (listener) =>
+    useAgentChatStore.subscribe((state, previous) => {
+      // 首次发送会为当前空白对话分配 ID，不能把它当作切换会话。
+      const assigned = !previous.threadId && previous.isRunning && state.isRunning
+      // 点击切换时先停，不等待异步加载结束。新建空白会话也可能没有 ID 变化。
+      const navigating = state.collabModeNavigationSequence !== previous.collabModeNavigationSequence
+      const leavingComposer = (previous.isOpen && !state.isOpen) || Boolean(state.editingMessageId && !previous.editingMessageId)
+      if (navigating || leavingComposer || (state.threadId !== previous.threadId && !assigned)) {
+        listener()
+      }
+    }),
   subscribeRunning: (listener) =>
     useAgentChatStore.subscribe((state, previous) => {
       if (state.isRunning !== previous.isRunning) listener(state.isRunning)

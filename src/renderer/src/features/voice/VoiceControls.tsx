@@ -1,6 +1,6 @@
 // src/renderer/src/features/voice/VoiceControls.tsx
 /**
- * Composer 工具栏上的语音入口:一颗分段药丸 —— 语音输入(持续收听)| 朗读开关 | 设置。
+ * Composer 工具栏上的语音入口:一颗分段药丸 —— 语音输入(默认单次)| 朗读开关 | 设置。
  * 设置面板 portal 到 body、fixed 定位在药丸上方,不受侧栏等祖先的裁剪和层叠压制。
  */
 
@@ -138,10 +138,10 @@ export function VoiceControls({ disabled }: { disabled: boolean }) {
     (pending
       ? `停顿 ${Math.round(pending.delayMs / 100) / 10} 秒内接着说会续在后面;${settings.autoSend ? '之后自动发送' : '之后填进输入框'}`
       : asr.enabled
-        ? '暂停语音输入'
+        ? '关闭语音输入'
         : usesVosk
           ? '开启语音输入(首次使用会下载约 44 MB 的离线识别模型)'
-          : '开启语音输入(千问实时识别,按平台余额计费,只在说话时送音频)')
+          : '开启语音输入（千问实时识别，按平台余额计费。周围声音也可能被识别）')
   const border = error
     ? 'border-red-400/50'
     : asr.enabled || settings.ttsEnabled || speaking || audioLocked
@@ -217,6 +217,18 @@ export function VoiceControls({ disabled }: { disabled: boolean }) {
       </label>
       <p className="text-[10px] leading-relaxed text-zinc-500">
         话尾像没说完(逗号、「然后」「就是」「嗯」这类)会多等一倍,最多 1 分钟。服务端也要静音满 1.2 秒才切句。
+      </p>
+      <label className="flex items-center justify-between gap-2">
+        <span>持续语音对话</span>
+        <input
+          type="checkbox"
+          checked={settings.continuousListening}
+          onChange={(event) => updateSettings({ continuousListening: event.target.checked })}
+        />
+      </label>
+      <p className="text-[10px] leading-relaxed text-zinc-500">
+        默认只听一次。开启后，回复或朗读结束会自动继续听写，周围的声音也可能被识别并计费。
+        每次开始听写后 30 秒内没有识别到文字，或窗口失焦、切换对话时，自动停止收听。
       </p>
       <label className="flex items-center justify-between gap-2">
         <span>按住 F8 说话,松手结束这段话</span>
@@ -316,6 +328,7 @@ export function VoiceControls({ disabled }: { disabled: boolean }) {
       <button
         type="button"
         data-testid="agent-voice-mic"
+        disabled={disabled && !asr.enabled}
         data-active={asr.enabled ? 'true' : 'false'}
         onClick={() => getVoiceSession().toggleListening()}
         className={`${SEGMENT} ${error ? 'text-red-200' : asr.enabled ? 'text-cyan-100' : 'text-zinc-200'}`}
@@ -324,7 +337,7 @@ export function VoiceControls({ disabled }: { disabled: boolean }) {
       >
         {asr.loading ? (
           <Loader2 size={11} aria-hidden className="animate-spin opacity-80" />
-        ) : asr.enabled ? (
+        ) : asr.enabled && !asr.running ? (
           <MicOff size={11} aria-hidden className="opacity-80" />
         ) : (
           <Mic size={11} aria-hidden className="opacity-80" />

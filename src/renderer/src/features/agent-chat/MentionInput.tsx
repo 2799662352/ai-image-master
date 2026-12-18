@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
+import { ArrowUp, ChevronUp, Square, X } from 'lucide-react'
 import type { AgentAttachmentInput, CodexSkillSummary } from '../../../../types/agent'
 import type { AgentReference } from '../../../../types/agent-reference'
 import { CollabModeControl } from './CollabModeControl'
@@ -41,6 +42,8 @@ import { parseGoalCommand } from './goalCommand'
 import { usePetStore } from './pets/petStore'
 import { PetPickerButton } from './pets/PetPickerButton'
 import { MicWaveform } from '../voice/MicWaveform'
+import { getVoiceSession } from '../voice/agentChatVoice'
+import './dictation.css'
 import { VoiceControls } from '../voice/VoiceControls'
 import { useVoiceStore } from '../voice/voiceStore'
 import { ComposerAttachBar } from './ComposerAttachBar'
@@ -490,10 +493,76 @@ function ScopeChip({ scope }: { scope: 'repo' | 'user' | 'system' | string }): J
   )
 }
 
+// 有草稿时仍可停止本轮，菜单随 Steer 一起卸载，不会留到下个回合。
+function SteerAction({ onStop }: { onStop: () => void }) {
+  const [open, setOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+  return (
+    <div
+      className="relative flex w-full"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (!open || event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        setOpen(false)
+        toggle.current?.focus()
+      }}
+    >
+      <button
+        type="submit"
+        title="插话，追加到当前回复（Enter）"
+        className="group h-10 flex-1 cursor-pointer rounded-l-lg text-[12px] font-semibold text-zinc-950"
+      >
+        <span className="flex h-8 items-center justify-center rounded-l-lg bg-cyan-300 group-hover:bg-cyan-200">Steer</span>
+      </button>
+      <button
+        ref={toggle}
+        type="button"
+        aria-label="更多回复操作"
+        title="停止回复并保留草稿"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            setOpen(true)
+          }
+        }}
+        className="group h-10 w-7 cursor-pointer rounded-r-lg text-zinc-950 group-data-[c2]/tb:w-6"
+      >
+        <span className="flex h-8 items-center justify-center rounded-r-lg border-l border-zinc-950/20 bg-cyan-300 group-hover:bg-cyan-200">
+          <ChevronUp size={14} aria-hidden="true" className={open ? 'rotate-180' : undefined} />
+        </span>
+      </button>
+      {open && (
+        <div id={menuId} role="menu" aria-label="回复操作" className="absolute right-0 bottom-full z-20 rounded-lg border border-zinc-700 bg-zinc-900 p-1">
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            onClick={onStop}
+            className="flex h-10 cursor-pointer items-center gap-2 rounded-md px-3 text-[12px] whitespace-nowrap text-zinc-100 hover:bg-zinc-800 focus-visible:bg-zinc-800"
+          >
+            <Square size={10} fill="currentColor" className="text-red-200" aria-hidden="true" />
+            停止回复，保留草稿
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function MentionInput() {
   const input = useAgentChatStore((state) => state.input)
   const voiceListening = useVoiceStore((state) => state.asr.running)
   const isRunning = useAgentChatStore((state) => state.isRunning)
+  const threadId = useAgentChatStore((state) => state.threadId)
   // A model-selection transaction may restart the Codex backend; block new
   // sends and composer channel controls until it commits or rolls back.
   const modelSelectionPending = useAgentChatStore(
@@ -512,6 +581,7 @@ export function MentionInput() {
   const steer = useAgentChatStore((state) => state.steer)
   const cancel = useAgentChatStore((state) => state.cancel)
   const editingMessageId = useAgentChatStore((state) => state.editingMessageId)
+  const dictating = voiceListening && !isRunning && !editingMessageId
   const submitEditMessage = useAgentChatStore((state) => state.submitEditMessage)
   const cancelEditMessage = useAgentChatStore((state) => state.cancelEditMessage)
   const pendingChatInsert = useFileExplorerStore((state) => state.pendingChatInsert)
@@ -1030,7 +1100,11 @@ export function MentionInput() {
     )
     el.style.height = `${next}px`
     el.style.overflowY = el.scrollHeight > TEXTAREA_MAX_HEIGHT ? 'auto' : 'hidden'
-  }, [input])
+  }, [input, dictating])
+
+  useLayoutEffect(() => {
+    if (dictating) textareaRef.current?.focus({ preventScroll: true })
+  }, [dictating])
 
   function appendInput(text: string): void {
     setInput(input ? `${input}\n${text}` : text)
@@ -1567,14 +1641,34 @@ export function MentionInput() {
     return true
   }
 
+  const submitDisabled = modelSelectionPending || (isRunning && !isEditing && !threadId)
+    || (!input.trim() && attachments.length === 0 && pendingReferences.length === 0)
+
+  function stopReply(): void {
+    textareaRef.current?.focus({ preventScroll: true })
+    void cancel()
+  }
+
+  function endDictation(cancel: boolean): void {
+    const session = getVoiceSession()
+    if (cancel) session.cancelDictation()
+    else session.stopListening()
+    textareaRef.current?.focus({ preventScroll: true })
+  }
+
   function runSubmit(): void {
-    if (tryHandlePetsCommand()) return
-    if (tryHandleGoalCommand()) return
-    void submitAction()
+    if (submitDisabled) return
+    const handled = tryHandlePetsCommand() || tryHandleGoalCommand()
+    // 单次听写只发送框内可见内容。持续对话由 send 同步触发的回合事件负责暂停。
+    if (dictating && (handled || !useVoiceStore.getState().settings.continuousListening)) {
+      getVoiceSession().stopListening()
+    }
+    if (!handled) void submitAction()
   }
 
   return (
     <form
+      className="agent-composer"
       onDragOver={(event) => {
         // preventDefault 保持无条件:它是「这里可以放」的开关,收窄它会连带
         // 掐掉浏览器原生的选中文本拖入 textarea。高亮才按 MIME 收窄。
@@ -1675,7 +1769,7 @@ export function MentionInput() {
             ))}
         </div>
       ) : null}
-      <div className="relative">
+      <div className={dictating ? 'relative dictation-composer' : 'relative'} data-dragging={dropActive || undefined}>
         <textarea
           ref={textareaRef}
           rows={2}
@@ -1686,11 +1780,9 @@ export function MentionInput() {
           }}
           // 投放高亮只换边框色(发丝线,不加投影)。同属性的两个 border-* 不能
           // 并存 —— Tailwind 的胜负由生成样式表的顺序决定,不是这里的书写顺序。
-          className={`w-full resize-none rounded-lg border ${
+          className={dictating ? 'dictation-text' : `composer-text w-full resize-none ${
             dropActive ? 'border-cyan-300/80' : 'border-cyan-400/20'
-          } bg-black/40 px-3 py-2 text-[13px] text-cyan-50 outline-none placeholder:text-zinc-500 focus:border-cyan-300/50${
-            voiceListening ? ' pb-8' : ''
-          }`}
+          } px-3 py-2 outline-none`}
           onChange={(event) => {
             setInput(event.target.value)
             // Defer until React commits the new value so `selectionStart`
@@ -1791,6 +1883,11 @@ export function MentionInput() {
               event.preventDefault()
               runSubmit()
             }
+            if (event.key === 'Escape' && dictating && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              endDictation(true)
+              return
+            }
             // Esc bails out of edit mode without sending. Only fires when
             // no popup is open (popups consume Esc above).
             if (event.key === 'Escape' && isEditing && !slashPopup && !skillPopup && !filePopup) {
@@ -1799,15 +1896,46 @@ export function MentionInput() {
             }
           }}
           placeholder={
-            isEditing
+            dictating ? '正在听写…' : isEditing
               ? 'Edit your message — Enter to save & submit, Esc to cancel'
               : isRunning
-                ? '运行中… 输入可插话(steer)追加到当前回合,↵ 发送 · ⇧↵ 换行 · Stop 取消'
+                ? '输入补充内容，按 Enter 插话 · Shift+Enter 换行'
                 : 'Ask Codex to generate, inspect, batch, or edit…   / command · $ skill · @ file · Ctrl+V image · ↵ send · ⇧↵ newline'
           }
           value={input}
         />
-        {voiceListening ? <MicWaveform /> : null}
+        {dictating && (
+          <div className="dictation-controls" role="group" aria-label="正在听写">
+            <MicWaveform />
+            <button
+              type="button"
+              className="dictation-action"
+              aria-label="取消本次听写"
+              title="取消听写，恢复原草稿 (Esc)"
+              onClick={() => endDictation(true)}
+            >
+              <X size={17} aria-hidden />
+            </button>
+            <button
+              type="button"
+              className="dictation-action"
+              aria-label="停止听写并保留文字"
+              title="停止听写，保留文字继续编辑"
+              onClick={() => endDictation(false)}
+            >
+              <Square size={14} fill="currentColor" aria-hidden />
+            </button>
+            <button
+              type="submit"
+              className="dictation-action dictation-send"
+              aria-label="停止听写并发送"
+              title="停止听写，发送输入框内容 (Enter)"
+              disabled={submitDisabled}
+            >
+              <ArrowUp size={18} strokeWidth={2.25} aria-hidden />
+            </button>
+          </div>
+        )}
         {slashPopup && flatPaletteItems.length > 0 ? (
           <ul
             role="listbox"
@@ -2073,7 +2201,10 @@ export function MentionInput() {
         attachmentMax={MAX_ATTACHMENTS}
         disabled={isRunning}
         onPickFiles={() => fileInputRef.current?.click()}
-        onSketch={() => setSketchOpen(true)}
+        onSketch={() => {
+          if (dictating) getVoiceSession().stopListening()
+          setSketchOpen(true)
+        }}
         onGenerateImage={() => {
           const trigger = '$catimation-image '
           setInput(input ? `${input}${input.endsWith(' ') || input.endsWith('\n') ? '' : ' '}${trigger}` : trigger)
@@ -2085,8 +2216,7 @@ export function MentionInput() {
         data-toolbar-row=""
         data-c1={toolbarCompact.c1 ? '' : undefined}
         data-c2={toolbarCompact.c2 ? '' : undefined}
-        data-wrap={toolbarCompact.wrap ? '' : undefined}
-        className="group/tb mt-1.5 flex min-w-0 items-center gap-x-1.5 gap-y-1.5 data-[wrap]:flex-wrap"
+        className="group/tb mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1.5 data-[c2]:gap-x-1"
       >
         <span
           className={
@@ -2111,45 +2241,49 @@ export function MentionInput() {
         <ImageChannelPicker disabled={isRunning || modelSelectionPending} />
         <PetPickerButton />
         {isEditing ? null : <VoiceControls disabled={isRunning || modelSelectionPending} />}
-        {/* 右侧动作组靠 ml-auto 贴右且不收缩;分级收纳见 toolbarCompact.ts:
-            先省文字(省略号 → 纯图标),只有极窄时药丸才整颗换行,按钮不丢、形状不变。 */}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          {isEditing ? (
+        {/* 运行中只占一格，输入或清空草稿不改变工具栏的布局。 */}
+        {isRunning && !isEditing ? (
+          <div key="turn" className="ml-auto flex w-20 shrink-0 group-data-[c2]/tb:w-18" data-turn-action="">
+            {submitDisabled ? (
+              <button
+                type="button"
+                title="停止当前回复"
+                className="group h-10 w-full cursor-pointer rounded-lg text-[12px] font-medium text-red-200"
+                onClick={(event) => {
+                  // 双击发送或插话时，第二下可能正好落在刚切换出来的 Stop 上。
+                  if (event.detail <= 1) stopReply()
+                }}
+              >
+                <span className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-red-400/30 group-hover:bg-red-500/10">
+                  <Square size={10} fill="currentColor" aria-hidden="true" />
+                  Stop
+                </span>
+              </button>
+            ) : (
+              <SteerAction key={threadId} onStop={stopReply} />
+            )}
+          </div>
+        ) : (
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {isEditing ? (
+              <button
+                className="rounded-lg border border-zinc-700/80 px-2.5 py-1.5 text-[12px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
+                onClick={() => cancelEditMessage()}
+                type="button"
+              >
+                Cancel
+              </button>
+            ) : null}
             <button
-              className="rounded-lg border border-zinc-700/80 px-2.5 py-1.5 text-[12px] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
-              onClick={() => cancelEditMessage()}
-              type="button"
+              className="rounded-lg bg-cyan-300 px-3 py-1.5 text-[12px] font-semibold text-zinc-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
+              disabled={submitDisabled}
+              title={modelSelectionPending ? '正在切换模型通道…' : undefined}
+              type="submit"
             >
-              Cancel
+              {isEditing ? 'Save & Submit' : 'Send'}
             </button>
-          ) : null}
-          <button
-            className="rounded-lg bg-cyan-300 px-3 py-1.5 text-[12px] font-semibold text-zinc-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
-            disabled={
-              modelSelectionPending
-              || (input.trim().length === 0 && attachments.length === 0 && pendingReferences.length === 0)
-            }
-            title={
-              modelSelectionPending
-                ? '正在切换模型通道…'
-                : isRunning && !isEditing
-                  ? '插话:把这条追加到当前运行的回合(turn/steer)'
-                  : undefined
-            }
-            type="submit"
-          >
-            {isEditing ? 'Save & Submit' : isRunning ? 'Steer' : 'Send'}
-          </button>
-          {isRunning && !isEditing ? (
-            <button
-              className="rounded-lg border border-red-400/30 px-2.5 py-1.5 text-[12px] text-red-200 hover:bg-red-500/10"
-              onClick={() => void cancel()}
-              type="button"
-            >
-              Stop
-            </button>
-          ) : null}
-        </div>
+          </div>
+        )}
       </div>
     </form>
   )

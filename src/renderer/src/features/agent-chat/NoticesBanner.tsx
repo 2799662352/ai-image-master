@@ -84,6 +84,8 @@ function labelFor(kind: AgentNotice['kind']): string {
       return 'context reset'
     case 'steerFallback':
       return 'new turn'
+    case 'steerFailed':
+      return 'Steer'
     case 'editBranchDegraded':
       return 'edit'
     case 'toolOutputDetached':

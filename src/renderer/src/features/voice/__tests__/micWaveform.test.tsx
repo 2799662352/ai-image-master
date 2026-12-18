@@ -15,18 +15,27 @@ describe('mic level', () => {
 describe('MicWaveform', () => {
   afterEach(() => {
     cleanup()
-    useVoiceStore.setState({ inputLevels: [], listeningSince: null })
+    useVoiceStore.setState({ inputLevels: [], listeningSince: null, commitPending: null })
   })
 
-  it('draws one bar per stored level while listening', () => {
+  it('right-aligns microphone levels and shows elapsed minutes and seconds', () => {
     useVoiceStore.setState({
       inputLevels: [0.2, 0.8],
-      listeningSince: Date.now() - 1500,
+      listeningSince: Date.now() - 61_200,
     })
     render(<MicWaveform />)
     const waveform = screen.getByTestId('mic-waveform')
-    expect(waveform.querySelectorAll('.mic-level-bar')).toHaveLength(32)
-    expect(waveform.textContent).toContain('1s')
+    expect(waveform.querySelector('svg')?.getAttribute('preserveAspectRatio')).toBe('xMaxYMid slice')
+    const heights = waveform.querySelector('path')!.getAttribute('d')!.split('M').slice(-2)
+      .map((bar) => Number(bar.split('v')[1]))
+    expect(heights[1]).toBeGreaterThan(heights[0])
+    expect(screen.getByRole('timer').textContent).toBe('1:01')
+  })
+
+  it('shows a countdown next to the waveform before auto-send', () => {
+    useVoiceStore.setState({ commitPending: { since: Date.now(), delayMs: 4_000 } })
+    render(<MicWaveform />)
+    expect(screen.getByTestId('mic-waveform').textContent).toContain('4秒后发送')
   })
 })
 
