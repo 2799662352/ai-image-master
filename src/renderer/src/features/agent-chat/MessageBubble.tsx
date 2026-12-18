@@ -215,7 +215,7 @@ function MessageBubbleImpl({ message }: { message: Message }) {
               group.type === 'item' ? (
                 <TimelineItemRenderer key={group.item.id} item={group.item} />
               ) : group.type === 'work' ? (
-                <WorkTrail key={group.items.map((item) => item.id).join(':')} items={group.items} />
+                <WorkTrail key={group.items[0].id} items={group.items} />
               ) : (
                 <EvidenceStack key={group.items.map((item) => item.id).join(':')} items={group.items} />
               ),
@@ -264,7 +264,7 @@ function MessageBubbleImpl({ message }: { message: Message }) {
           group.type === 'item' ? (
             <TimelineItemRenderer key={group.item.id} item={group.item} />
           ) : group.type === 'work' ? (
-            <WorkTrail key={group.items.map((item) => item.id).join(':')} items={group.items} />
+            <WorkTrail key={group.items[0].id} items={group.items} />
           ) : (
             <EvidenceStack key={group.items.map((item) => item.id).join(':')} items={group.items} />
           ),
@@ -272,9 +272,8 @@ function MessageBubbleImpl({ message }: { message: Message }) {
         {message.items.length === 0 && (
           <span className="italic text-zinc-500">Empty message</span>
         )}
-        {/* 回合级账单,压在时间线之后:单次编辑看上面的卡,「这一轮一共动了什么」
-            看这里。自己判断少于两个文件就不渲染。 */}
-        {!isUser && <FileChangeSummary message={message} />}
+        {/* 每次编辑的历史保留在工作记录里，最终文件清单按路径合并。 */}
+        <FileChangeSummary message={message} />
       </div>
     </article>
   )

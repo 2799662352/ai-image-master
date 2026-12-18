@@ -58,6 +58,7 @@ export interface ReasoningItem extends BaseItem {
 
 export interface ShellItem extends BaseItem {
   type: 'shell'
+  status?: 'error' | 'cancelled'
   command: string
   cwd?: string
   stdout: string
@@ -85,6 +86,7 @@ export interface FileChange {
 
 export interface FileEditItem extends BaseItem {
   type: 'fileEdit'
+  status?: 'error' | 'cancelled'
   changes: FileChange[]
   totalAdded: number
   totalRemoved: number
@@ -239,6 +241,8 @@ export interface ActivityItem extends BaseItem {
   label?: string
   detail?: string
   status?: 'running' | 'success' | 'error' | 'cancelled'
+  /** Error text from item/completed, separate from the tool arguments in detail. */
+  error?: string
   /**
    * Set when `kind === 'collabAgentToolCall'`. Kept on `ActivityItem` for the
    * same reason as `steps`: the Evidence Stack grouping stays unaware of it,

@@ -87,9 +87,27 @@ describe('collectFileChanges', () => {
 })
 
 describe('FileChangeSummary', () => {
-  it('只有一个文件时不显示 —— 上面那张卡已经说完了', () => {
-    const { container } = render(<FileChangeSummary message={assistantMessage([[change('a.ts')]])} />)
-    expect(container.firstChild).toBeNull()
+  it('只有一个文件时直接展示操作和文件名，不重复统计', () => {
+    render(<FileChangeSummary message={assistantMessage([[change('a.ts')]])} />)
+    expect(screen.getByText('修改')).toBeTruthy()
+    expect(screen.getByText('a.ts')).toBeTruthy()
+    expect(screen.queryByText(/编辑了/)).toBeNull()
+  })
+
+  it('删除后可以直接对比，不打开已经不存在的文件', () => {
+    const spy = vi.spyOn(useFileExplorerStore.getState(), 'openAiChange').mockResolvedValue(undefined)
+    render(<FileChangeSummary message={assistantMessage([[change('a.ts', { operation: 'delete' })]])} />)
+    expect(screen.getByText('删除')).toBeTruthy()
+    expect(screen.queryByLabelText('在文件栏打开 a.ts')).toBeNull()
+    fireEvent.click(screen.getByLabelText('并排对比 a.ts'))
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ path: 'a.ts', operation: 'delete' }))
+    spy.mockRestore()
+  })
+
+  it('不把尚在流式写入的文件报成已完成', () => {
+    const message = assistantMessage([[change('a.ts')]])
+    delete message.items[0].endedAt
+    expect(collectFileChanges(message)).toEqual([])
   })
 
   it('多个文件时列出每一个,带 +N/-M 合计', () => {
@@ -189,13 +207,16 @@ describe('MessageBubble · fileEdit 渲染契约', () => {
     render(<MessageBubble message={assistantMessage([[change('src/a.ts')]])} />)
     expect(screen.queryByText('Show')).toBeNull()
     expect(screen.queryByLabelText('Open diff for src/a.ts')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /已编辑 1 个文件/ }))
+    expect(screen.getByLabelText('展开 src/a.ts 的改动')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /工作记录 · 1 步/ }))
     expect(screen.getByLabelText('Open diff for src/a.ts')).toBeTruthy()
   })
 
   it('多个 fileEdit item 时气泡末尾出现回合级汇总', () => {
-    render(<MessageBubble message={assistantMessage([[change('a.ts')], [change('b.ts')]])} />)
-    expect(screen.getByTestId('file-change-summary')).toBeTruthy()
+    render(<MessageBubble message={assistantMessage([[change('a.ts')], [change('b.ts')], [change('a.ts')]])} />)
+    expect(screen.getByText('agent 编辑了 2 个文件')).toBeTruthy()
+    expect(screen.getAllByText('a.ts')).toHaveLength(1)
+    expect(screen.queryByText(/3 个文件/)).toBeNull()
   })
 })
 

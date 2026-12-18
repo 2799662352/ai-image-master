@@ -234,6 +234,17 @@ describe('CodexNotificationRouter', () => {
       })
     })
 
+    it.each([
+      ['commandExecution', 'interrupted', 'cancelled'],
+      ['fileChange', 'declined', 'cancelled'],
+      ['fileChange', 'failed', 'error'],
+    ])('keeps the terminal outcome of %s (%s)', (type, status, expected) => {
+      const event = new CodexNotificationRouter().route('item/completed', {
+        threadId: 't', turnId: 'u', item: { type, id: 'i', status },
+      })
+      expect(event).toMatchObject({ type: 'item_completed', final: { status: expected } })
+    })
+
     it('emits item_completed for commandExecution', () => {
       const router = new CodexNotificationRouter()
       const event = router.route('item/completed', {
@@ -1061,6 +1072,21 @@ describe('CodexNotificationRouter', () => {
   // any item.type the router doesn't have a bespoke renderer for now goes
   // through the generic activity card instead of being silently dropped.
   describe('generic activity fallback (mcpToolCall, webSearch, contextCompaction, etc.)', () => {
+    it('preserves the app-server MCP tool name and structured error for the chat trail', () => {
+      const router = new CodexNotificationRouter()
+      const event = router.route('item/completed', {
+        threadId: 't', turnId: 'u',
+        item: {
+          type: 'mcpToolCall', id: 'mcp-2', server: 'catimation', tool: 'generate_image',
+          error: { message: 'Request failed' },
+        },
+      })
+      expect(event).toMatchObject({
+        itemType: 'activity',
+        final: { label: 'mcp:catimation/generate_image', status: 'error', error: 'Request failed' },
+      })
+    })
+
     it('emits item_started as activity for mcpToolCall with server/tool/args summary', () => {
       const router = new CodexNotificationRouter()
       const event = router.route('item/started', {
