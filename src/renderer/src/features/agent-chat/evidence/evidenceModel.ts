@@ -9,10 +9,12 @@ import type {
 } from '../../../../../types/agent-timeline'
 import { classifyMediaKind } from '../../../components/shared/media/MediaThumbnail'
 import { referencesFromTimelineItem } from '../references/referenceUtils'
+import { isWorkTrailItem } from './workTrailModel'
 
 export type ChatRenderGroup =
   | { type: 'item'; item: TimelineItem }
   | { type: 'evidence'; items: TimelineItem[] }
+  | { type: 'work'; items: TimelineItem[] }
 
 export type EvidenceStatus = 'running' | 'success' | 'error' | 'cancelled'
 
@@ -66,6 +68,7 @@ export function isEvidenceItem(item: TimelineItem): boolean {
 export function groupTimelineItemsForChat(items: TimelineItem[]): ChatRenderGroup[] {
   const groups: ChatRenderGroup[] = []
   let pendingEvidence: TimelineItem[] = []
+  let pendingWork: TimelineItem[] = []
 
   const flushEvidence = (): void => {
     if (pendingEvidence.length === 0) return
@@ -73,14 +76,28 @@ export function groupTimelineItemsForChat(items: TimelineItem[]): ChatRenderGrou
     pendingEvidence = []
   }
 
+  const flushWork = (): void => {
+    if (pendingWork.length === 0) return
+    groups.push({ type: 'work', items: pendingWork })
+    pendingWork = []
+  }
+
   for (const item of items) {
+    if (isWorkTrailItem(item)) {
+      flushEvidence()
+      pendingWork.push(item)
+      continue
+    }
     if (isEvidenceItem(item)) {
+      flushWork()
       pendingEvidence.push(item)
       continue
     }
+    flushWork()
     flushEvidence()
     groups.push({ type: 'item', item })
   }
+  flushWork()
   flushEvidence()
   return groups
 }

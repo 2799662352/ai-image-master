@@ -103,12 +103,10 @@ describe('evidenceModel', () => {
 
     expect(groupSummaries).toEqual([
       { type: 'item', item: { id: 't1', itemType: 'text' } },
-      { type: 'evidence', items: [{ id: 'cmd1', itemType: 'shell' }] },
-      // fileEdit 自己成一组,把前后的证据堆断开 —— 这正是想要的:改文件是
-      // 时间线上的一个事件,不该被埋进一排药丸里。
-      { type: 'item', item: { id: 'edit1', itemType: 'fileEdit' } },
+      // 命令和改文件收进同一条可展开的工作记录,不再各占一张卡片。
+      { type: 'work', items: [{ id: 'cmd1', itemType: 'shell' }, { id: 'edit1', itemType: 'fileEdit' }] },
       { type: 'item', item: { id: 't2', itemType: 'text' } },
-      { type: 'evidence', items: [{ id: 'act1', itemType: 'activity' }] },
+      { type: 'work', items: [{ id: 'act1', itemType: 'activity' }] },
     ])
   })
 

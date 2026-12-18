@@ -185,11 +185,12 @@ describe('MessageBubble · fileEdit 渲染契约', () => {
     vi.spyOn(useFileExplorerStore.getState(), 'openAiChange').mockResolvedValue(undefined)
   })
 
-  it('带改动的 fileEdit 渲染成卡片,而不是折叠成灰药丸', () => {
+  it('带改动的 fileEdit 收进工作记录，点开后仍是改动卡片，不是灰药丸', () => {
     render(<MessageBubble message={assistantMessage([[change('src/a.ts')]])} />)
-    // 卡片会把 diff 直接摊开;药丸只会给一个 "Show"。
-    expect(screen.getByLabelText('Open diff for src/a.ts')).toBeTruthy()
     expect(screen.queryByText('Show')).toBeNull()
+    expect(screen.queryByLabelText('Open diff for src/a.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /已编辑 1 个文件/ }))
+    expect(screen.getByLabelText('Open diff for src/a.ts')).toBeTruthy()
   })
 
   it('多个 fileEdit item 时气泡末尾出现回合级汇总', () => {

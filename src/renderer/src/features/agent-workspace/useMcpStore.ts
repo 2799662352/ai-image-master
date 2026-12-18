@@ -147,6 +147,8 @@ interface McpStore {
    */
   refreshServer: (name: string) => Promise<void>
   updateStatus: (name: string, status: string, error: string | null) => void
+  /** Reflect `mcpServer/oauthLogin/completed` on the card the user can see. */
+  applyOauthCompleted: (name: string, success: boolean, error: string | null) => void
   toggleEnabled: (name: string, enabled: boolean) => Promise<void>
   deleteServer: (name: string) => Promise<void>
   disableTool: (serverName: string, toolName: string) => Promise<void>
@@ -639,6 +641,30 @@ export const useMcpStore = create<McpStore>((set, get) => ({
     }
   },
 
+  applyOauthCompleted(name, success, error) {
+    set((state) => ({
+      loggingIn: state.loggingIn === name ? null : state.loggingIn,
+      servers: state.servers.map((server) => {
+        if (server.name !== name) return server
+        if (success) {
+          const loginError = server.error === '需要登录' || server.error?.startsWith('登录未完成')
+          return {
+            ...server,
+            authStatus: 'oAuth' as const,
+            error: loginError ? null : server.error,
+            status: server.status === 'failed' && loginError ? 'ready' as const : server.status,
+          }
+        }
+        return {
+          ...server,
+          authStatus: 'notLoggedIn' as const,
+          status: 'failed' as const,
+          error: error ? `登录未完成：${error}` : '登录未完成',
+        }
+      }),
+    }))
+  },
+
   updateStatus(name, status, error) {
     set((state) => ({
       liveStatusByName: { ...state.liveStatusByName, [name]: { status, error } },
@@ -720,6 +746,10 @@ export function installMcpStatusListener(): void {
   api.onMcpStatus((event: any) => {
     if (event?.type === 'mcp_status_updated' && typeof event.name === 'string') {
       useMcpStore.getState().updateStatus(event.name, event.status, event.error ?? null)
+      return
+    }
+    if (event?.type === 'mcp_oauth_completed' && typeof event.name === 'string') {
+      useMcpStore.getState().applyOauthCompleted(event.name, event.success === true, event.error ?? null)
     }
   })
 

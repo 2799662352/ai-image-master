@@ -890,6 +890,11 @@ export type AgentNoticeKind =
    * ten minutes however many outputs there are.
    */
   | 'toolOutputDetached'
+  /**
+   * An MCP / Codex plugin finished (or failed) its OAuth login. The chat is
+   * where the user is looking; the MCP settings page alone is not enough.
+   */
+  | 'pluginLogin'
 
 export interface AgentNotice {
   /** Stable id so the renderer can dedupe identical notices. */
