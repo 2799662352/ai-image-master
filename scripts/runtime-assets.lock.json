@@ -2,19 +2,19 @@
   "schemaVersion": 1,
   "components": {
     "codex": {
-      "version": "0.178.0",
+      "version": "0.179.0",
       "targets": {
         "win32-x64": {
-          "codex-x86_64-pc-windows-msvc.exe": "sha256:6eec5fe53d543a96e588e4c21810824b31154770dea9dac1ad2c1d9c8a177c42",
-          "codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe": "sha256:d422c370bdf0a7d61a33f0c9c4285a1ec5878b41fd8baa3dd34c8fbae1b2bd2e",
-          "codex-command-runner-x86_64-pc-windows-msvc.exe": "sha256:6737be4d7789155ae6dd896710558a5e64c58c7fafd899c88a40fcaa299f5045",
-          "codex-code-mode-host-x86_64-pc-windows-msvc.exe": "sha256:47b2245aaa9355e89bd28c80d26b0039b5b34a5631385fecff5aba0cb6100af2",
-          "codex-responses-api-proxy-x86_64-pc-windows-msvc.exe": "sha256:001d218bdbefc7d0954572578e7445b8fac0e7cd009d82ace0f953ed67975b62"
+          "codex-x86_64-pc-windows-msvc.exe": "sha256:a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213",
+          "codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe": "sha256:234e98f05228836f1702e1fa0046f1a30d5222ad20ebda6f76b3ed76d18b5040",
+          "codex-command-runner-x86_64-pc-windows-msvc.exe": "sha256:3ad337c73777210c366cb95898b62e95bcc131fb37025088b1780d9ec71f6eb4",
+          "codex-code-mode-host-x86_64-pc-windows-msvc.exe": "sha256:99dda69333934211bbe36af14bd281dfd9627f82926bb383dd48d40758217cfa",
+          "codex-responses-api-proxy-x86_64-pc-windows-msvc.exe": "sha256:3622391a69ff3e03714e78587fa740d5e7e3b80c3f6205d4a8635cf6bb38e041"
         },
         "darwin-arm64": {
-          "codex-aarch64-apple-darwin.tar.gz": "sha256:a28d9ea62b56fd3a14769f045f433020f654ebc72255cb998d82b59ae0bcbbf7",
-          "codex-code-mode-host-aarch64-apple-darwin.tar.gz": "sha256:93b19063910f2e76f6171ff351e030eb80dfc34d7b46c54196e514c15ac23673",
-          "codex-responses-api-proxy-aarch64-apple-darwin.tar.gz": "sha256:711bc8d2f414b3bc5c6761bbeb83b78f5951dbe56a638a39dc1d3f5f42053457"
+          "codex-aarch64-apple-darwin.tar.gz": "sha256:284f2bc9c57035c21502ccbec64ffee0f3b10f869f84c639b2cfaf636c9bfb60",
+          "codex-code-mode-host-aarch64-apple-darwin.tar.gz": "sha256:46ae079ac2362fe08aa1d9b54fc14e72c90f7986a7933665a67f1b1f963b7839",
+          "codex-responses-api-proxy-aarch64-apple-darwin.tar.gz": "sha256:52131879f4bb5673137e65cedf2c18b8b4e99e69d1aea9b7cd2f9e0221cf062f"
         }
       }
     },
