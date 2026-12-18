@@ -10,15 +10,14 @@ const reasoning = (id: string, startedAt: number, endedAt?: number): TimelineIte
   content: '想一下',
 })
 
-const shell = (id: string): TimelineItem => ({
+const shell = (id: string, endedAt: number | null = 2): TimelineItem => ({
   type: 'shell',
   id,
   startedAt: 1,
-  endedAt: 2,
+  ...(endedAt == null ? {} : { endedAt, exitCode: 0 }),
   command: 'git status',
   stdout: '',
   stderr: '',
-  exitCode: 0,
 })
 
 const edit = (id: string): TimelineItem => ({
@@ -63,8 +62,16 @@ describe('workTrailHeadline', () => {
     )
   })
 
-  it('uses the live voice while a read is still going', () => {
-    expect(workTrailHeadline([read('r'), search('s')])).toBe('正在探索 1 个文件，1 次搜索')
+  it('names only the step that is still running', () => {
+    expect(workTrailHeadline([read('r'), search('s')])).toBe('正在探索 1 个文件')
+  })
+
+  it('says commands are in progress instead of a finished count', () => {
+    expect(workTrailHeadline([shell('a', null), shell('b', null)])).toBe('运行中 2 个命令')
+  })
+
+  it('keeps a thought visible beside a command that has not finished', () => {
+    expect(workTrailHeadline([reasoning('t', 0), shell('c', null)])).toBe('思考中，运行中 1 个命令')
   })
 
   it('names a finished thought by how long it took', () => {

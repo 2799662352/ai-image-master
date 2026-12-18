@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TimelineItem } from '../../../../../types/agent-timeline'
 import { FileDiffBlock } from '../cards/FileDiffBlock'
 import { useFileExplorerStore } from '../../file-explorer/store'
@@ -9,12 +9,26 @@ import { activityTitle, reasoningTitle, workTrailHeadline } from './workTrailMod
  * a single summary line, and a vertical list of steps after the click.
  * Commands and thoughts open a second level; file edits reuse the diff block.
  */
+function isItemRunning(item: TimelineItem): boolean {
+  if (item.type === 'activity') return !item.endedAt || item.status === 'running'
+  return item.endedAt == null
+}
+
+/** Follow start and finish. A manual toggle in between is left alone. */
+function useOpenWithRunning(running: boolean): [boolean, (value: boolean | ((value: boolean) => boolean)) => void] {
+  const [open, setOpen] = useState(running)
+  const wasRunning = useRef(running)
+  useEffect(() => {
+    if (running === wasRunning.current) return
+    setOpen(running)
+    wasRunning.current = running
+  }, [running])
+  return [open, setOpen]
+}
+
 export function WorkTrail({ items }: { items: TimelineItem[] }) {
-  const initiallyOpen = items.some((item) => {
-    if (item.type === 'activity') return !item.endedAt || item.status === 'running'
-    return item.endedAt == null
-  })
-  const [open, setOpen] = useState(initiallyOpen)
+  const running = items.some(isItemRunning)
+  const [open, setOpen] = useOpenWithRunning(running)
   const headline = workTrailHeadline(items)
 
   return (
@@ -22,9 +36,13 @@ export function WorkTrail({ items }: { items: TimelineItem[] }) {
       <button
         type="button"
         aria-expanded={open}
+        aria-busy={running}
         onClick={() => setOpen((value) => !value)}
         className="flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[13px] text-zinc-300 transition hover:bg-zinc-800/60 hover:text-zinc-100"
       >
+        {running ? (
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sky-400" aria-hidden="true" />
+        ) : null}
         <span className="min-w-0 truncate">{headline}</span>
         <span className="shrink-0 text-[10px] text-zinc-500" aria-hidden="true">
           {open ? '▾' : '▸'}
@@ -70,7 +88,7 @@ function FileEditSteps({ item }: { item: Extract<TimelineItem, { type: 'fileEdit
 function ShellStep({ item }: { item: Extract<TimelineItem, { type: 'shell' }> }) {
   const running = item.endedAt == null
   const failed = item.exitCode != null && item.exitCode !== 0
-  const [open, setOpen] = useState(running)
+  const [open, setOpen] = useOpenWithRunning(running)
   const title = running ? `正在运行 ${item.command}` : `已运行 ${item.command}`
   return (
     <div className="my-1">
@@ -102,8 +120,7 @@ function ShellStep({ item }: { item: Extract<TimelineItem, { type: 'shell' }> })
 }
 
 function ReasoningStep({ item }: { item: Extract<TimelineItem, { type: 'reasoning' }> }) {
-  const running = item.endedAt == null
-  const [open, setOpen] = useState(running)
+  const [open, setOpen] = useState(false)
   return (
     <div className="my-1">
       <button

@@ -100,18 +100,27 @@ function thoughtDurationMs(items: TimelineItem[]): number | null {
   return any ? total : null
 }
 
-/** One-line header. Live work leads with 正在; a finished turn leads with 已. */
+/**
+ * Header while something is still in flight. Only the live steps are counted,
+ * so a finished search does not turn the line into a past-tense summary.
+ */
+function liveHeadline(items: TimelineItem[]): string {
+  const counts = countWork(items.filter(itemRunning))
+  const parts: string[] = []
+  if (counts.thoughts) parts.push('思考中')
+  if (counts.reads) parts.push(`正在探索 ${counts.reads} 个文件`)
+  if (counts.edits) parts.push(`正在编辑 ${counts.edits} 个文件`)
+  if (counts.searches) parts.push(`正在搜索 ${counts.searches} 次`)
+  if (counts.commands) parts.push(`运行中 ${counts.commands} 个命令`)
+  if (parts.length === 0) return '正在处理'
+  return parts.join('，')
+}
+
+/** One-line header. Live work says 运行中 / 思考中; a finished turn says 已. */
 export function workTrailHeadline(items: TimelineItem[]): string {
   const counts = countWork(items)
   const parts: string[] = []
-  if (counts.running) {
-    if (counts.reads) parts.push(`正在探索 ${counts.reads} 个文件`)
-    else if (counts.edits) parts.push(`正在编辑 ${counts.edits} 个文件`)
-    if (counts.searches) parts.push(`${counts.searches} 次搜索`)
-    if (counts.commands) parts.push(`${counts.commands} 个命令`)
-    if (parts.length === 0) return counts.thoughts ? '思考中' : '正在处理'
-    return parts.join('，')
-  }
+  if (counts.running) return liveHeadline(items)
   if (counts.edits) parts.push(`已编辑 ${counts.edits} 个文件`)
   if (counts.reads) parts.push(`探索了 ${counts.reads} 个文件`)
   if (counts.searches) parts.push(`${counts.searches} 次搜索`)
