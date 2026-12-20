@@ -151,6 +151,18 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(uploader).toHaveBeenCalledTimes(2) // unchanged!
     expect(bufferFromSpy).not.toHaveBeenCalled()
     bufferFromSpy.mockRestore()
+
+    r2.restoreInlineImages?.()
+    expect(turn2.input).toEqual([
+      { role: 'user', content: [{ type: 'input_image', image_url: dataA }, { type: 'input_image', image_url: dataB }] },
+    ])
+    expect(userContent[1].image_url).toMatch(/^https:/)
+    r1.restoreInlineImages?.()
+    expect(userContent[1].image_url).toBe(dataA)
+    expect(userContent[2].image_url).toBe(dataA)
+    expect(userContent[3].image_url).toBe(dataTiny)
+    expect(userContent[4].image_url).toBe('https://assets.catimation.com/already-remote.png')
+    expect(toolOutput[0].image_url).toBe(dataB)
   })
 
   it('offloads inline base64 to R2 URL for DeepSeek 1214 models (including Dealigned >4MB bypass)', async () => {
@@ -264,6 +276,125 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     }
     expect((await offload(body2)).offloaded).toBe(0)
     expect(uploader).not.toHaveBeenCalled()
+  })
+
+  describe('upstream URL download failures', () => {
+    const dataUrl = makeDataUrl('image/png', Buffer.alloc(6000, 7))
+    const remoteUrl = 'https://assets.catimation.com/image-history/chat-media/sha256/a.png'
+    const timeout = {
+      type: 'invalid_request_error', param: 'url', code: 'invalid_value',
+      message: 'Unable to download content from the provided URL before the timeout. Check that the URL is publicly accessible and responds promptly, or upload the file and provide a file_id instead.',
+    }
+    const body = {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      input: [
+        { role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] },
+        { type: 'function_call_output', call_id: 'a', output: [{ type: 'input_image', image_url: dataUrl }] },
+      ],
+    }
+
+    async function exercise(
+      payload: Record<string, unknown> = body,
+      error = timeout,
+      status = 400,
+      retryFails = false,
+    ) {
+      const requests: Record<string, unknown>[] = []
+      const auth: Array<string | undefined> = []
+      const upstream = createServer(async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(Buffer.from(chunk))
+        requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        auth.push(req.headers.authorization)
+        if (requests.length === 1 || retryFails) {
+          res.writeHead(status, { 'content-type': 'application/json', 'x-attempt': String(requests.length) })
+          res.end(JSON.stringify({ error }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'x-attempt': '2' })
+        res.end('data: [DONE]\n\n')
+      })
+      await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+      const uploader = vi.fn(async () => ({ key: 'a.png', url: remoteUrl, deduplicated: false }))
+      const proxy = await startResponsesCompatibilityProxy('http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1', {
+        offloadInlineImages: createR2InlineImageOffloader({ uploader }),
+        isFastAstraTurn: (thread) => thread === 'test',
+        xaiServerTools: () => ({ xSearch: false, codeInterpreter: true, remoteMcp: [] }),
+      })
+      try {
+        const response = await fetch(proxy.baseUrl + '/responses', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer mock', thread_id: 'test' },
+          body: JSON.stringify(payload),
+        })
+        return { requests, auth, uploader, response, text: await response.text() }
+      } finally {
+        await proxy.close()
+        upstream.closeAllConnections()
+        await new Promise<void>((resolve) => upstream.close(() => resolve()))
+      }
+    }
+
+    it('restores user and tool images exactly once while preserving tier, headers and streaming', async () => {
+      const { requests, response, text, auth, uploader } = await exercise()
+      expect(requests).toHaveLength(2)
+      expect(uploader).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(requests[0]).split(remoteUrl)).toHaveLength(3)
+      expect(requests[1]).toEqual({ ...body, service_tier: 'priority' })
+      expect(auth).toEqual(['Bearer mock', 'Bearer mock'])
+      expect(response.status).toBe(200)
+      expect(response.headers.get('x-attempt')).toBe('2')
+      expect(text).toBe('data: [DONE]\n\n')
+    })
+
+    it('leaves xAI tools intact on image errors and never retries a second rejection', async () => {
+      const { requests, response, text } = await exercise(
+        { ...body, model: 'grok-4.7', tools: [{ type: 'web_search' }] },
+        { ...timeout, message: 'Failed to download file.' }, 422, true,
+      )
+      expect(requests).toHaveLength(2)
+      expect(JSON.stringify(requests[1])).toContain(dataUrl)
+      expect(requests[1]).toMatchObject({ tools: [{ type: 'web_search' }, { type: 'code_interpreter' }] })
+      expect(response.status).toBe(422)
+      expect(response.headers.get('x-attempt')).toBe('2')
+      expect(text).toContain('Failed to download file.')
+    })
+
+    it.each([
+      [400, { ...timeout, message: 'Invalid value for URL.' }],
+      [400, { ...timeout, param: 'file_id' }],
+      [400, { ...timeout, code: 'invalid_api_key' }],
+      [403, timeout],
+      [429, timeout],
+      [502, timeout],
+    ] as const)('passes through unrelated or uncertain HTTP %s failures', async (status, error) => {
+      const { requests, response, text } = await exercise(body, error, status)
+      expect(requests).toHaveLength(1)
+      expect(response.status).toBe(status)
+      expect(JSON.parse(text)).toEqual({ error })
+    })
+
+    it('keeps the original rejection when restoring the images would exceed the inline budget', async () => {
+      const large = 'data:image/png;base64,' + 'A'.repeat(26 * 1024 * 1024)
+      const image = { type: 'input_image', image_url: large }
+      const { requests, response, text } = await exercise({
+        ...body, input: [{ role: 'user', content: [image, image] }],
+      })
+      expect(requests).toHaveLength(1)
+      expect(JSON.stringify(requests[0])).toContain(remoteUrl)
+      expect(response.status).toBe(400)
+      expect(JSON.parse(text)).toEqual({ error: timeout })
+    })
+
+    it('does not fetch or retry external URLs supplied by the caller', async () => {
+      const { requests, uploader, response } = await exercise({
+        ...body, input: [{ role: 'user', content: [{ type: 'input_image', image_url: remoteUrl }] }],
+      })
+      expect(requests).toHaveLength(1)
+      expect(uploader).not.toHaveBeenCalled()
+      expect(response.status).toBe(400)
+    })
   })
 
   it('integrates cleanly with startResponsesCompatibilityProxy and stays fail-open when offloader throws', async () => {

@@ -20,7 +20,8 @@ import { notePlatformSpend } from '../services/auth/platformSpend'
 import { ASTRA_MODEL_ID, isMiauAstra, supportsRemoteImageUrl } from '../../shared/modelSettings'
 import { inferModelFamily } from './gatewayModelRouting'
 import { rewriteOmniMediaInput } from './omniMediaInput'
-import { evictStaleToolImages, type StaleToolImageOptions } from './staleToolImages'
+import { evictStaleToolImages, STALE_TOOL_IMAGE_MAX_BYTES, type StaleToolImageOptions } from './staleToolImages'
+import type { InlineImageOffloadResult } from './inlineImageOffload'
 import {
   hasInjectedXaiServerTools,
   injectXaiServerTools,
@@ -77,7 +78,8 @@ export interface CompatibilityProxyOptions {
   platformHeaders?: (target: URL) => Record<string, string> | null
   isFastAstraTurn?: (threadId: string, turnId?: string) => boolean
   xaiServerTools?: () => XaiServerToolsSettings | null
-  offloadInlineImages?: (body: JsonObject, signal: AbortSignal) => Promise<unknown> | unknown
+  offloadInlineImages?: (body: JsonObject, signal: AbortSignal) =>
+    Promise<InlineImageOffloadResult | void> | InlineImageOffloadResult | void
 }
 
 /**
@@ -87,16 +89,46 @@ export interface CompatibilityProxyOptions {
  */
 export const XAI_SERVER_TOOLS_REJECT_TTL_MS = 15 * 60 * 1000
 
-/** 把「上游拒绝了注入的工具就退回去重发」包在 fetch 外面。 */
-function createXaiServerToolsFallbackFetch(
+type InlineBody = () => string | undefined
+type BridgeFetch = (target: URL, init: RequestInit, inlineBody?: InlineBody) => Promise<Response>
+
+// Only inspect explicit input rejections, never a success stream. The original
+// response must remain readable for unrelated failures and oversized requests.
+async function isImageDownloadRejection(response: Response): Promise<boolean> {
+  if (response.headers.get('content-type')?.includes('text/event-stream')) return false
+  if (Number(response.headers.get('content-length')) > 64 * 1024) return false
+  try {
+    const payload: unknown = await response.clone().json()
+    if (!isJsonObject(payload) || !isJsonObject(payload.error)) return false
+    const { type, code, param, message } = payload.error
+    return type === 'invalid_request_error' && code === 'invalid_value' && param === 'url'
+      && typeof message === 'string'
+      && /^(?:Unable to download content from the provided URL before the timeout\b|Failed to download file\b)/i.test(message.trim())
+  } catch {
+    return false
+  }
+}
+
+/** A rejected request gets at most one retry. Image errors do not invalidate xAI tools. */
+function createResponsesFallbackFetch(
   baseFetch: typeof fetch,
-  currentSettings: () => XaiServerToolsSettings | null,
+  currentSettings: CompatibilityProxyOptions['xaiServerTools'],
   rejection: { signature: string | null; until: number },
-): typeof fetch {
-  return async (input, init) => {
+): BridgeFetch {
+  return async (input, init, inlineBody) => {
     const response = await baseFetch(input, init)
     if (response.status !== 400 && response.status !== 422) return response
-    if (typeof init?.body !== 'string' || init.signal?.aborted) return response
+    if (typeof init.body !== 'string' || init.signal?.aborted) return response
+
+    if (inlineBody && await isImageDownloadRejection(response)) {
+      if (init.signal?.aborted) return response
+      const body = inlineBody()
+      if (!body) return response
+      await response.body?.cancel().catch(() => undefined)
+      console.warn('[bridge] 上游无法下载转存的图片，改用本次请求的内嵌原图重试一次')
+      return baseFetch(input, { ...init, body })
+    }
+    if (!currentSettings || init.signal?.aborted) return response
 
     let parsed: JsonObject
     try {
@@ -587,7 +619,7 @@ interface CompatibilityBridgeTransport {
    * that can only serve `/responses`.
    */
   resolveTarget: (requestUrl: string) => URL | undefined
-  fetch: typeof fetch
+  fetch: BridgeFetch
   /**
    * 平台余额组头。给定这次请求的**上游** URL,回一整份要覆盖上去的头
    * (`Authorization` + 计费归属),或 `null` 表示这条不走平台余额。
@@ -603,7 +635,8 @@ interface CompatibilityBridgeTransport {
   /** Optional per-request options for outbound stale tool image eviction. */
   staleToolImageOptions?: (body: JsonObject) => StaleToolImageOptions | undefined
   /** Optional in-place tweak applied to a `/responses` body after flattening. */
-  transformBody?: (body: JsonObject, signal: AbortSignal, headers: IncomingHttpHeaders) => void | Promise<void>
+  transformBody?: (body: JsonObject, signal: AbortSignal, headers: IncomingHttpHeaders) =>
+    void | Promise<InlineBody | void>
 }
 
 /**
@@ -653,6 +686,7 @@ async function startCompatibilityBridgeServer(
         return
       }
       let body = rawBody
+      let inlineBody: InlineBody | void = undefined
       let bindings: NamespaceToolBinding[] = []
       if (
         rawBody
@@ -677,7 +711,7 @@ async function startCompatibilityBridgeServer(
         } catch (error) {
           console.warn('[bridge] 淘汰旧工具图失败,原样转发:', error)
         }
-        await transport.transformBody?.(flattened.body, abortController.signal, request.headers)
+        inlineBody = await transport.transformBody?.(flattened.body, abortController.signal, request.headers)
         body = JSON.stringify(flattened.body)
         bindings = flattened.bindings
       }
@@ -702,7 +736,9 @@ async function startCompatibilityBridgeServer(
           body: method === 'GET' || method === 'HEAD' ? undefined : body,
           signal: abortController.signal,
         },
+        method === 'POST' && inlineBody ? inlineBody : undefined,
       )
+      inlineBody = undefined
       upstreamAnswered = true
       response.statusCode = upstreamResponse.status
       copyResponseHeaders(upstreamResponse.headers, response)
@@ -839,9 +875,7 @@ export async function startResponsesCompatibilityProxy(
   return startCompatibilityBridgeServer({
     basePath: upstreamBase.pathname.replace(/\/+$/, ''),
     resolveTarget: (requestUrl) => upstreamUrl(upstreamBase, requestUrl),
-    fetch: xaiServerTools
-      ? createXaiServerToolsFallbackFetch(fetch, xaiServerTools, rejection)
-      : fetch,
+    fetch: createResponsesFallbackFetch(fetch, xaiServerTools, rejection),
     // 走 R2 URL 转存的模型（千问 / DeepSeek 火山与官方 / Gemini / Grok 等）出网时只发短 URL，
     // 不受 64 MB 原图 base64 请求体上限约束：放开 MB 限制，只按 20 张高水位 / 整批 8 张 / 压缩 3 张控制。
     // 仅收内联 base64 的模型（如 OriginTensor）或禁用/未挂 R2 转存时，仍严格执行 50 MiB 防 413 上限。
@@ -853,24 +887,29 @@ export async function startResponsesCompatibilityProxy(
     transformBody: async (body, signal, headers) => {
       if (options.isFastAstraTurn) applyAstraTier(body, headers, options.isFastAstraTurn)
       rewriteOmniMediaInput(body)
-      if (offloadInlineImages) {
+      if (xaiServerTools) {
         try {
-          await offloadInlineImages(body, signal)
+          const settings = xaiServerTools()
+          const stillRejected = rejection.signature === JSON.stringify(settings)
+            && Date.now() < rejection.until
+          if (settings && !stillRejected) injectXaiServerTools(body, settings)
         } catch (error) {
-          // 无损转存只是出网减负：任何异常一律 fail-open 保留原 base64，绝不打成 502。
-          console.warn('[bridge] R2 内联图片转存异常，保留原 base64 转发:', error)
+          console.warn('[bridge] 注入 xAI 服务端工具失败,原样转发:', error)
         }
       }
-      if (!xaiServerTools) return
+      if (!offloadInlineImages) return
       try {
-        const settings = xaiServerTools()
-        if (!settings) return
-        const stillRejected = rejection.signature === JSON.stringify(settings)
-          && Date.now() < rejection.until
-        if (!stillRejected) injectXaiServerTools(body, settings)
+        const result = await offloadInlineImages(body, signal)
+        if (!result?.restoreInlineImages || result.freedBytes > STALE_TOOL_IMAGE_MAX_BYTES) return
+        const restore = result.restoreInlineImages
+        return () => {
+          restore()
+          // Count the whole restored request, including tools, text and JSON overhead.
+          const retry = JSON.stringify(body)
+          return Buffer.byteLength(retry) <= STALE_TOOL_IMAGE_MAX_BYTES ? retry : undefined
+        }
       } catch (error) {
-        // 注入只是增强:出任何岔子都不能把用户的请求打成 502。
-        console.warn('[bridge] 注入 xAI 服务端工具失败,原样转发:', error)
+        console.warn('[bridge] R2 内联图片转存异常，保留原 base64 转发:', error)
       }
     },
     ...(options.platformHeaders ? { platformHeaders: options.platformHeaders } : {}),

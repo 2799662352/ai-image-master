@@ -186,6 +186,8 @@ export interface InlineImageOffloadResult {
   failed: number
   skippedModel: boolean
   freedBytes: number
+  /** Undo only this request's replacements. Never expose original images to the shared cache or summary. */
+  restoreInlineImages?: () => void
 }
 
 export interface InlineImageOffloaderOptions {
@@ -424,6 +426,13 @@ export function createR2InlineImageOffloader(
         )
       }
     }
-    return summary
+    if (!offloaded) return summary
+    // Never share the fallback across requests, even for a cached or deduplicated URL.
+    return {
+      ...summary,
+      restoreInlineImages: () => {
+        for (const slot of slots) slot.applyUrl(slot.rawUrl)
+      },
+    }
   }
 }
