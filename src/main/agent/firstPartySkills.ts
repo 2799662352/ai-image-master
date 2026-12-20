@@ -195,8 +195,10 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       '9c3d70ce462c6953746ad3ca0af2dbc6bcf75c2ea7bf41dec52d7128ff285081',
       // @Image1 / @Video1 / @Audio1 required, with spaces (2026-12-17).
       '914734899ea4a2079c4ed5eeb654609d17b753cc3f386432cbe60024f45510b9',
-      // Baidu VOD channel aliases on the workbench (2026-12-18) — current.
+      // Baidu VOD channel aliases on the workbench (2026-12-18).
       'f5ec4e1c56b64818157e7a977874546bba057b13bde3fd94f0cf7afc8453c97c',
+      // Kling 4.5 Preview draft mode (480p -> 1080p, 14d) + 4:3/3:4 (2026-12-20) — current.
+      'e12506c23e4ef92dff501945eb44c621b9eda07afa17a28c8249ad8fa4faee01',
     ]),
   ],
 ])

@@ -26,7 +26,7 @@ import { depthUpstreamModelId, pickDepthSourceUrl } from './depth/model'
 import { asKlingAlias } from './kling/model'
 import { buildKlingCreateBody } from './kling/request'
 import { isKling45Alias } from './kling45/model'
-import { Kling45RequestError, buildKling45CreateBody } from './kling45/request'
+import { Kling45RequestError, buildKling45CreateBody, buildKling45DraftFinalBody } from './kling45/request'
 import { MediaKitApiError } from './mediaKit/client'
 import { SeedanceApiError } from './seedance/apiError'
 import { coerceDocumentOrLink } from '../../shared/wan3Document'
@@ -474,6 +474,14 @@ export function createKling45Transport(
     async createTask(ctx) {
       if (!isKling45Alias(ctx.model)) {
         throw new Kling45RequestError(`可灵 4.5 组包器收到了非 4.5 模型：${String(ctx.model)}`)
+      }
+      if (ctx.input.fromDraftTaskId) {
+        const built = buildKling45DraftFinalBody({
+          draftTaskId: ctx.input.fromDraftTaskId,
+          resolution: ctx.input.finalResolution,
+        })
+        const resolved = resolveToken()
+        return client.createTask(built.body, resolved.token, gatewayAuthHeaders(resolved), built.path)
       }
       const built = buildKling45CreateBody({
         content: ctx.content,

@@ -15,6 +15,7 @@ import type { PortraitAssetItem } from '../../features/portrait-library/portrait
 import {
   capabilitiesFor,
   draftFinalResolutionsFor,
+  draftTtlDaysFor,
   isBaiduContentVideoModel,
   resolutionsFor,
   supportsSeedanceDraft,
@@ -1458,7 +1459,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             <label
               className={`flex items-center gap-1.5 select-none ${draftToggle.available ? 'text-white/70 cursor-pointer' : 'text-white/30 cursor-not-allowed'}`}
               title={draftToggle.available
-                ? `样片:先出 480p 预览(按 480p 计费),满意后在结果下方一键生成 ${draftFinalOptions.map(draftFinalLabel).join(' 或 ')} 成片;沿用样片的提示词、素材、时长、比例、seed 与音频,7 天内有效`
+                ? `样片:先出 480p 预览(按 480p 计费),满意后在结果下方一键生成 ${draftFinalOptions.map(draftFinalLabel).join(' 或 ')} 成片;沿用样片的提示词、素材、时长、比例、seed 与音频,${draftTtlDaysFor(card.model)} 天内有效`
                 : draftToggle.reason}
             >
               <input

@@ -80,6 +80,32 @@ describe('createKling45Transport', () => {
     const transport = createKling45Transport(gatewayClient(), () => ({ billing: 'own-key', token: 'k' }))
     expect(transport.deleteTask).toBeUndefined()
   })
+
+  it('样片转成片：走 /kling-tokenhub/draft-to-video，两个钱包各带各的头', async () => {
+    const client = gatewayClient()
+    const transport = createKling45Transport(client, () => ({ billing: 'platform', token: 'shadow-tok' }))
+    await transport.createTask(
+      ctx({
+        input: {
+          prompt: '由样片生成成片',
+          model: 'kling45',
+          fromDraftTaskId: 'task_k45_draft',
+          finalResolution: '1080p',
+          generateAudio: false,
+        },
+        resolution: '1080p',
+      }),
+    )
+    const [body, key, auth, path] = client.createTask.mock.calls[0]
+    expect(path).toBe('/kling-tokenhub/draft-to-video')
+    expect(body).toEqual({
+      model: 'kling-video-v4.5-preview',
+      draft_id: 'task_k45_draft',
+      settings: { resolution: '1080p' },
+    })
+    expect(key).toBe('shadow-tok')
+    expect(auth).toMatchObject({ Authorization: 'Bearer shadow-tok', 'X-Platform-User-Id': 'u-1' })
+  })
 })
 
 describe('可灵 4.5 客户端路径', () => {

@@ -225,7 +225,7 @@ describe('modelHint(每个模型下面那一行小字,读能力表)', () => {
     expect(omni).toContain('参考 10 图 / 5 视频')
     expect(omni).not.toContain('音频')
     const preview = modelHint('kling45', 'platform')
-    expect(preview).toBe('3–45 秒 · 最高 1080p · 只收首帧 / 尾帧')
+    expect(preview).toBe('3–45 秒 · 最高 1080p · 只收首帧 / 尾帧 · 样片')
     expect(preview).not.toContain('分镜')
     expect(preview).not.toMatch(/参考/)
   })

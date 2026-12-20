@@ -123,8 +123,8 @@ const cardInputSchema = z.object({
     + 'Kling takes local files / https URLs (uploaded to a public link automatically) but NOT asset:// portrait '
     + 'references. For reference images/videos use "kling4-omni". '
     + '"kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text2video / first_frame / first_last_frame ONLY, '
-    + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9 '
-    + '(image-to-video ignores ratio; no adaptive), NO reference images/videos/audio, NO multiShot, NO draft, '
+    + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9/4:3/3:4 '
+    + '(image-to-video ignores ratio; no adaptive), supports draft (480p->1080p, 14d, either wallet, no 4k), NO reference images/videos/audio, NO multiShot, '
     + 'NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p. '
     + `${BAIDU_VIDEO_DIRECTIVE} `
     + '"seed-audio-1.5" is the 音频 channel (Seed Audio 1.5), not a Seedance task. '
@@ -144,7 +144,7 @@ const cardInputSchema = z.object({
   ),
   ratio: zRatio().optional().describe(
     'Default 16:9 (wan3/HappyWan including bd- default adaptive). 21:9 not for wan3 or bd-kling-3.0-turbo. '
-    + '4:3/3:4 supported by bd-kling-4.0* but not kling4/kling4-omni/kling45. edit_video / extend_video force adaptive.',
+    + '4:3/3:4 supported by kling45 and bd-kling-4.0* but not kling4/kling4-omni. edit_video / extend_video force adaptive.',
   ),
   // 刻意用**朴素整数区间**而不是 union([literal(-1), int().min(4)])。
   //
@@ -168,9 +168,9 @@ const cardInputSchema = z.object({
     'Output container, "dreamina-seedance-2-5" ONLY: "mp4" (default) or "mov" (for post-production; some players cannot open it). Ignored by every other model and by 样片 cards.',
   ),
   draft: z.boolean().optional().describe(
-    '样片 mode — model "2.5", "cn-seedance-2.5" (platform balance only) or "dreamina-seedance-2-5", "bd-seedance-2.5" (either wallet; use the SAME wallet for the final). true = the card renders a 480p draft (billed as '
+    '样片 mode — model "2.5", "cn-seedance-2.5" (platform balance only) or "dreamina-seedance-2-5", "bd-seedance-2.5", "kling45" (either wallet; use the SAME wallet for the final). true = the card renders a 480p draft (billed as '
     + '480p) instead of the full render; once it succeeds, call video_workbench_finalize_draft to turn it into '
-    + 'the 1080p final (valid 7 days, reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
+    + 'the 1080p final (valid 7 days; kling45 14 days; reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
   ),
   referenceImages: z.array(z.string()).max(50).optional().describe(
     'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL / wbref://<cardId>/referenceImages/<0-based-index> (reuse an image already on another card on this page). '
@@ -1295,8 +1295,8 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       'confirms twice; there is no parameter for it and you cannot confirm for them). Upstream reuses each draft\'s prompt, materials, duration, ratio, seed and audio — nothing ' +
       'can be changed (to change something, edit the card and render a new draft). The final becomes a new ' +
       'version on the same card; the draft stays in its version history. Seedance 2.5 on platform balance only ' +
-      '("dreamina-seedance-2-5" / "bd-seedance-2.5": either wallet, but the SAME wallet that made the draft), ' +
-      'within 7 days of the draft, billed at the 1080p rate. Fire-and-forget like video_workbench_start: returns ' +
+      '("dreamina-seedance-2-5" / "bd-seedance-2.5" / "kling45": either wallet, same wallet that made the draft), ' +
+      'within 7 days (14 days for kling45), billed at the 1080p rate. Fire-and-forget like video_workbench_start: returns ' +
       'started/skipped immediately and you are pushed the batch summary when renders settle. Honors the ' +
       '「允许 AI 自动生成」 switch (blocked:true → ask the user to click 「生成 1080P 成片」 on the card).',
     inputSchema: z.object({
