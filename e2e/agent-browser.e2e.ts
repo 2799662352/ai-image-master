@@ -108,7 +108,8 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
         params: { files: [{ path: file, description: '潮汐之间 · 分镜提案' }], open: true },
       })
     }, path)
-    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.opened)).toBe(true)
+    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+      { timeout: 12000 }).toBe('displayed')
     const result = await page.evaluate(() => (window as any).previewReply.result)
     await electronApp.evaluate(({ BrowserWindow }, presentation) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
@@ -119,6 +120,9 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     }, result)
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间' && t.visible)).toBe(true)
     await expect(page.getByText('潮汐之间 · 分镜提案')).toBeVisible()
+    await expect(page.getByText('已展示', { exact: true })).toBeVisible()
+    await page.getByText('返回预览', { exact: true }).click()
+    await expect.poll(async () => (await tabs()).filter(t => t.title === '潮汐之间').length).toBe(1)
     await expect(page.getByText(/交付快照/)).toBeVisible({ timeout: 10000 })
     await page.getByText(/交付快照/).click()
     await electronApp.evaluate(({ BrowserWindow }) => {
@@ -139,6 +143,22 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await page.getByText('加入草稿 1').click()
     await page.getByRole('button', { name: 'Close 潮汐之间' }).click()
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间')).toBe(false)
+    await expect(page.getByText('未展示', { exact: true })).toBeVisible()
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await page.evaluate(() => { (window as any).previewReply = null })
+    await electronApp.evaluate(({ BrowserWindow }, url) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:tool-request', {
+        toolName: 'browser_open', threadId: 'browser-fixture', id: 'offline', params: { url },
+      })
+    }, url)
+    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+      { timeout: 12000 }).toBe('failed')
+    server.listen(address.port, '127.0.0.1')
+    await once(server, 'listening')
+    await page.getByRole('button', { name: '重新加载' }).click()
+    await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
   } finally {
     server.closeAllConnections()
     server.close()

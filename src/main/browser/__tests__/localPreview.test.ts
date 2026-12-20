@@ -39,6 +39,10 @@ describe('preview scope', () => {
   it('uses display zoom and clips to the host content bounds', () => {
     expect(contentBounds({ x: 10, y: 50, width: 500, height: 500 }, 1.5, [500, 600]))
       .toEqual({ x: 15, y: 75, width: 485, height: 525 })
+    for (const zoom of [1, 1.25, 1.5]) {
+      const box = contentBounds({ x: 88, y: 24, width: 400, height: 200 }, zoom, [1300, 900])
+      expect(box).toEqual({ x: 88 * zoom, y: 24 * zoom, width: 400 * zoom, height: 200 * zoom })
+    }
     expect(contentBounds({ x: 112.5, y: 0, width: 390, height: 580 }, 1, [615, 680]).width).toBe(390)
     expect(() => contentBounds({ x: 500, y: 0, width: 0, height: 0 }, 1, [100, 100])).toThrow()
   })

@@ -48,7 +48,7 @@ export default defineConfig({
   projects: [
     {
       name: 'electron-stable',
-      testMatch: ['agent-chat.e2e.ts', 'app.e2e.ts'],
+      testMatch: ['agent-chat.e2e.ts', 'agent-browser.e2e.ts', 'app.e2e.ts'],
       grepInvert: /@quarantine/,
     },
     {
@@ -57,6 +57,7 @@ export default defineConfig({
       testIgnore: [
         '**/*.visual.e2e.ts',
         '**/agent-chat.e2e.ts',
+        '**/agent-browser.e2e.ts',
         '**/app.e2e.ts',
       ],
       grepInvert: /@quarantine/,

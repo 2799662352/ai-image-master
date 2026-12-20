@@ -1,0 +1,75 @@
+import { create } from 'zustand'
+import type { PageStatus, PreviewTarget, Receipt } from '../../../../shared/agentBrowser'
+
+type Live = Receipt & {
+  id: string
+  owner: string
+  revision: number
+  address?: string
+}
+
+export const useReceipts = create<{ pages: Record<string, Live> }>(() => ({ pages: {} }))
+
+export function beginDisplay(id: string, owner: string) {
+  const requestId = crypto.randomUUID()
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { id, owner, requestId, state: 'requested', revision: -1 } } }))
+  return requestId
+}
+
+export function forgetDisplay(id: string) {
+  useReceipts.setState(s => {
+    const pages = { ...s.pages }
+    delete pages[id]
+    return { pages }
+  })
+}
+
+export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
+  const { id, requestId, owner, revision, error } = status
+  const prev = useReceipts.getState().pages[id]
+  if (!prev || prev.requestId !== requestId || prev.owner !== owner || prev.revision > revision) return false
+  const state = error ? 'failed' : !status.visible || !uncovered ? 'hidden'
+    : !status.ready || status.loading ? 'loading' : 'displayed'
+  const address = status.ready && status.url ? status.url : prev.address
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, revision, state, error, address } } }))
+  return true
+}
+
+export function markDisplay(id: string, requestId: string, state: 'hidden' | 'failed', error?: string) {
+  const prev = useReceipts.getState().pages[id]
+  if (prev?.requestId !== requestId || (state === 'hidden' && prev.state === 'failed')) return
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state, error } } }))
+}
+
+export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
+  if (target.kind === 'html') return original.kind === 'html' && original.path === target.path && original.mtime === target.mtime
+  return original.kind === 'web' && (page?.address || original.url) === target.url
+}
+
+// MCP receives a bounded, point-in-time receipt. Live cards follow subsequent
+// changes independently. Never include the page title, final address or pixels.
+export function waitForDisplay(id: string, target: PreviewTarget, active: () => boolean, timeout = 8000): Promise<Receipt> {
+  const start = useReceipts.getState().pages[id]
+  if (!start) return Promise.resolve({ requestId: '', state: 'expired' })
+  const { requestId, owner } = start
+  return new Promise(resolve => {
+    const finish = (state: Receipt['state']) => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve({ requestId, state })
+    }
+    let firstRevision: number | undefined
+    const check = () => {
+      const page = useReceipts.getState().pages[id]
+      if (!page || page.owner !== owner || page.requestId !== requestId) return finish('expired')
+      if (!active()) return finish('hidden')
+      if (page.revision > 0 && page.state === 'loading') firstRevision ??= page.revision
+      if (firstRevision != null && firstRevision !== page.revision) return finish('expired')
+      if (page.state === 'displayed' && !matchesTarget(target, target, page)) return finish('expired')
+      if (page.state !== 'requested' && page.state !== 'loading') finish(page.state)
+    }
+    const timer = setTimeout(() => finish('expired'), timeout)
+    const unsubscribe = useReceipts.subscribe(check)
+    check()
+  })
+}

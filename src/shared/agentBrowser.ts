@@ -3,7 +3,7 @@ export type PreviewTarget = { kind: 'web'; url: string } | { kind: 'html'; path:
 export type PageKey = { id: string; owner: string }
 export type PageBounds = { x: number; y: number; width: number; height: number }
 export type PageCommand = PageKey & (
-  | { action: 'show'; target: PreviewTarget; bounds: PageBounds }
+  | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
   | { action: 'navigate'; url: string }
   | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
   | { action: 'capture' | 'thumbnail'; revision: number }
@@ -11,6 +11,9 @@ export type PageCommand = PageKey & (
 export interface PageStatus extends PageKey {
   title: string
   url: string
+  requestId: string
+  ready: boolean
+  visible: boolean
   loading: boolean
   back: boolean
   forward: boolean
@@ -23,7 +26,18 @@ export interface BrowserBridge {
   subscribe(listener: (status: PageStatus) => void): () => void
 }
 export type Delivery = { path: string; description?: string; mtime: number; size: number }
-export type Presentation = { files: Delivery[]; url?: string; opened: boolean }
+export const MAX_LIVE_PAGES = 12
+export type DisplayState = 'requested' | 'loading' | 'displayed' | 'hidden' | 'failed' | 'expired'
+export type Receipt = { requestId: string; state: DisplayState; error?: string }
+export type Presentation = { files: Delivery[]; url?: string; opened: boolean; display?: Receipt }
+
+function readReceipt(value: unknown): { display?: Receipt } {
+  if (!value || typeof value !== 'object') return {}
+  const { requestId, state, error } = value as Receipt
+  if (typeof requestId !== 'string' || requestId.length > 80 ||
+    !['requested', 'loading', 'displayed', 'hidden', 'failed', 'expired'].includes(state)) return {}
+  return { display: { requestId, state, ...(typeof error === 'string' ? { error: error.slice(0, 220) } : {}) } }
+}
 
 export const isHtml = (path: string) => /\.html?$/i.test(path)
 export function webAddress(value: string): string | null {
@@ -47,12 +61,12 @@ export function presentationFromResult(raw: unknown): Presentation | undefined {
     try { data = JSON.parse(result.content[0].text) } catch { return }
   }
   if (!data || typeof data !== 'object') return
-  const { files, url, opened } = data as Presentation
+  const { files, url, opened, display } = data as Presentation
   if (typeof opened !== 'boolean') return
-  if (typeof url === 'string' && webAddress(url) === url) return { files: [], url, opened }
+  if (typeof url === 'string' && webAddress(url) === url) return { files: [], url, opened, ...readReceipt(display) }
   if (!Array.isArray(files) || !files.length || files.length > 8) return
   if (!files.every(f => f && typeof f.path === 'string' && f.path.length > 0 && f.path.length <= 4096
     && (f.description == null || typeof f.description === 'string')
     && Number.isFinite(f.mtime) && Number.isFinite(f.size))) return
-  return { files, opened }
+  return { files, opened, ...readReceipt(display) }
 }

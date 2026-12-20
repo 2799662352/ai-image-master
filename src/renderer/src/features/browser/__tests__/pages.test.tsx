@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
 import { openBrowser, observePages, present } from '../pages'
+import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
 import { useBrowserNotes, addNotesToMessage, NoteChips } from '../annotations'
 
@@ -15,6 +16,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'electronAPI', {
     configurable: true, value: { agentBrowser: { request }, fs: { stat } },
   })
+  useReceipts.setState({ pages: {} })
   files.setState({ tabs: [], activeTabId: null, fxOpen: false })
   chat.setState({ threadId: 'a', isOpen: true, input: '', attachments: [] })
   stop = observePages()
@@ -65,7 +67,13 @@ describe('Agent presentations', () => {
     await expect(present('present', { files: [file, { path: '/no' }], open: true }, 'a')).rejects.toThrow()
     expect(files.getState().fxOpen).toBe(false)
     const args = { files: [file], open: true }
-    const { opened, files: result } = await present('present', args, 'a')
+    const delivering = present('present', args, 'a')
+    await waitFor(() => expect(files.getState().tabs).toHaveLength(1))
+    const tab = files.getState().tabs[0]
+    displayStatus({ id: tab.id, owner: tab.browser!.nativeOwner, requestId: tab.browser!.requestId,
+      title: '', loading: false, ready: true, visible: true, revision: 1, url: '', back: false, forward: false }, true)
+    const { opened, files: result, display } = await delivering
+    expect(display?.state).toBe('displayed')
     expect(opened).toBe(true)
     expect(result[0]).toMatchObject({ ...file, mtime: 123 })
     await present('present', args, 'a')

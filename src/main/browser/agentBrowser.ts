@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
-import { webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
 import { localPreview } from './localPreview'
 import { guardPreviewPartition } from '../file-explorer/protocolHandler'
 
@@ -10,6 +10,10 @@ type Page = {
   view: WebContentsView
   target: PreviewTarget
   revision: number
+  requestId: string
+  ready: boolean
+  latestUrl: string
+  navigation: number
   local?: Awaited<ReturnType<typeof localPreview>>
   error?: string
 }
@@ -51,7 +55,9 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (host.isDestroyed() || wc.isDestroyed() || pages.get(page.id) !== page) return
     const { id, owner, error } = page
     const status: PageStatus = {
-      id, owner, error, revision: page.revision,
+      id, owner, error, revision: page.revision, requestId: page.requestId,
+      ready: page.ready && !page.error && !wc.isCrashed(),
+      visible: visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized(),
       title: wc.getTitle().slice(0, 256), url: page.local ? '' : wc.getURL(),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
       loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime,
@@ -64,6 +70,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     visible = undefined
     page.view.setVisible(false)
     page.view.webContents.setAudioMuted(true)
+    emit(page)
   }
 
   function close(page: Page) {
@@ -86,7 +93,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
     } })
-    const page: Page = { id, owner, target, view, local, revision: ++revision }
+    const page: Page = {
+      id, owner, target, view, local, revision: 0, requestId: cmd.requestId,
+      ready: false, latestUrl: '', navigation: 0,
+    }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
     const wc = view.webContents
     const allowed = (url: string) => local
@@ -99,20 +109,39 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       emit(page)
       return { action: 'deny' }
     })
-    wc.on('did-start-navigation', (_event, _url, _inPlace, main) => {
-      if (!main) return
-      page.error = undefined
+    wc.on('did-start-navigation', details => {
+      if (!details.isMainFrame) return
+      if (!details.isSameDocument) {
+        page.error = undefined
+        page.ready = false
+        page.latestUrl = details.url
+      }
       page.revision = ++revision
       emit(page)
     })
-    wc.on('did-navigate', () => emit(page))
-    wc.on('did-navigate-in-page', () => emit(page))
+    wc.on('did-navigate', (_event, url, code) => {
+      page.latestUrl = url
+      if (code >= 400) page.error = '页面返回 HTTP ' + code
+      emit(page)
+    })
+    wc.on('did-navigate-in-page', (_event, url, main) => {
+      if (main) page.latestUrl = url
+      emit(page)
+    })
+    wc.on('did-finish-load', () => {
+      page.ready = !!wc.getURL() && wc.getURL() !== 'about:blank' && !page.error
+      emit(page)
+    })
     wc.on('page-title-updated', () => emit(page))
     wc.on('did-stop-loading', () => emit(page))
-    wc.on('did-fail-load', (_event, code, reason, _url, main) => {
-      if (main && code !== -3) { page.error = '无法加载页面 · ' + reason; emit(page) }
+    wc.on('did-fail-load', (_event, code, reason, url, main) => {
+      if (!main || code === -3 || (url && url !== page.latestUrl)) return
+      page.ready = false
+      page.error = code === -102 ? '连接被拒绝，请确认服务已启动。' : '无法加载页面 · ' + reason
+      emit(page)
     })
     wc.on('render-process-gone', () => {
+      page.ready = false
       page.error = '页面意外关闭，请刷新。'
       emit(page)
     })
@@ -124,10 +153,13 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function navigate(page: Page, url: string) {
     const wc = page.view.webContents
+    const navigation = ++page.navigation
     page.error = undefined
+    page.ready = false
+    page.latestUrl = url
     void wc.loadURL(url).catch(error => {
-      if (error.code === 'ERR_ABORTED' || wc.isDestroyed()) return
-      page.error = '无法加载页面，请检查网址或本地服务。'
+      if (error.code === 'ERR_ABORTED' || wc.isDestroyed() || page.navigation !== navigation || page.latestUrl !== url) return
+      page.error ??= '无法加载页面，请检查网址或本地服务。'
       emit(page)
     })
   }
@@ -148,24 +180,28 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       return
     }
     if (cmd.action === 'show') {
+      if (typeof cmd.requestId !== 'string' || !cmd.requestId) throw new Error('缺少展示请求标识')
       const token = ++serial
       requested = cmd.id
       if (visible && visible !== page) hide(visible)
       const rect = contentBounds(cmd.bounds, host.getZoomFactor(), win.getContentSize())
+      let destination: string | undefined
       if (!page) {
-        if (pages.size >= 12) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
+        if (pages.size >= MAX_LIVE_PAGES) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
         const dest = cmd.target
         const local = dest.kind === 'html' ? await localPreview(dest.path, dest.mtime) : undefined
         if (token !== serial || win.isDestroyed()) return
         const url = dest.kind === 'web' ? webAddress(dest.url) : local?.url
         if (!url) throw new Error('请输入有效的网页地址')
         page = create(cmd, local)
-        navigate(page, url)
+        destination = url
       }
+      page.requestId = cmd.requestId
       visible = page
       page.view.setBounds(rect)
       page.view.setVisible(true)
       page.view.webContents.setAudioMuted(false)
+      if (destination) navigate(page, destination)
       emit(page)
       return
     }
@@ -186,7 +222,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
           if (visible !== page) return
           page.local = updated
           navigate(page, updated.url)
-        } else wc.reload()
+        } else if (page.error && page.latestUrl) navigate(page, page.latestUrl)
+        else wc.reload()
         break
       }
       case 'thumbnail':
@@ -209,6 +246,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     requested = undefined
     for (const p of pages.values()) close(p)
   }
+  const updateVisibility = () => { if (visible) emit(visible) }
+  win.on('show', updateVisibility)
+  win.on('hide', updateVisibility)
+  win.on('minimize', updateVisibility)
+  win.on('restore', updateVisibility)
   host.on('did-start-navigation', (_e, _url, inPlace, main) => { if (main && !inPlace) reset() })
   host.on('render-process-gone', reset)
   win.on('closed', () => {

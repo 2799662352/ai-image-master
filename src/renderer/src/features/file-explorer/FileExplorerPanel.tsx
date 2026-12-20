@@ -80,7 +80,7 @@ export function ViewerHost({ owner, full = false, toggleFull = () => {} }: {
         </div>
       )}
       {activeTab?.browser && activeTab.browser.owner === owner
-        ? <BrowserPane key={activeTab.id} tab={activeTab} full={full} toggleFull={toggleFull} />
+        ? <BrowserPane key={activeTab.browser.requestId} tab={activeTab} full={full} toggleFull={toggleFull} />
         : !canvasActive && <ActiveViewer tab={activeTab} />}
     </div>
   )

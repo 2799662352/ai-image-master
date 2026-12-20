@@ -1,11 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, CodeXml, ExternalLink, Globe, Maximize2, Minimize2, Monitor, Plus, RotateCw, ScanLine, Smartphone } from 'lucide-react'
-import { webAddress, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
+import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { browserApi, nameOf, openBrowser, patchTab, prefersExternal, setExternal } from './pages'
+import { displayStatus, markDisplay } from './receipts'
 import { AnnotationEditor } from './annotations'
 import { rememberSnapshot, snapshotFor, snapshotKey } from './snapshots'
+
+function PageLimit({ owner, current, retry }: { owner: string; current: string; retry: () => void }) {
+  const tabs = useFileExplorerStore(s => s.tabs)
+  return <div className="my-2 max-h-40 overflow-auto">
+    <p>最多保留 {MAX_LIVE_PAGES} 个活动页面。请先保存表单，再关闭不需要的页面。其他会话的标签请回原会话关闭。</p>
+    {tabs.filter(t => t.id !== current && t.browser?.owner === owner &&
+      (t.browser.target.kind === 'html' || t.browser.target.url)).map(t =>
+      <button type="button" key={t.id} className="block min-h-8 max-w-full truncate underline"
+        onClick={() => void useFileExplorerStore.getState().closeTab(t.id).then(closed => { if (closed) retry() })}>
+        关闭 {t.name} 并重试
+      </button>)}
+  </div>
+}
 
 function Control({ label, children, disabled, onClick }: {
   label: string; children: ReactNode; disabled?: boolean; onClick: () => void
@@ -17,7 +31,7 @@ function Control({ label, children, disabled, onClick }: {
 }
 
 export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boolean; toggleFull: () => void }) {
-  const { owner: conversation, nativeOwner: owner, target, phone } = tab.browser!
+  const { owner: conversation, nativeOwner: owner, requestId, target, phone } = tab.browser!
   const id = tab.id
   const api = browserApi()
   const initial = target.kind === 'web' ? target.url : ''
@@ -27,6 +41,11 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const [error, setError] = useState('')
   const [shot, setShot] = useState<{ image: string; source: string }>()
   const viewport = useRef<HTMLDivElement>(null)
+  const uncovered = useRef(false)
+  const canShow = () => {
+    const fx = useFileExplorerStore.getState()
+    return uncovered.current && !document.hidden && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+  }
   const input = useRef<HTMLInputElement>(null)
   const blank = target.kind === 'web' && !target.url
   const last = useRef(initial)
@@ -35,7 +54,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const failed = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason))
 
   useLayoutEffect(() => api?.subscribe(next => {
-    if (id !== next.id || owner !== next.owner) return
+    if (id !== next.id || owner !== next.owner || requestId !== next.requestId || !displayStatus(next, canShow())) return
     setStatus(next)
     if (next.url && webAddress(next.url) && (next.url !== last.current || (pendingAddress.current && !next.loading))) {
       last.current = next.url
@@ -44,12 +63,12 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     }
     const name = next.title || (target.kind === 'html' ? nameOf(target.path) : next.url)
     if (name && name !== tab.name) patchTab(id, t => ({ ...t, name }))
-  }), [id, owner, api, tab.name, target])
+  }), [id, owner, api, tab.name, target, requestId])
 
   useLayoutEffect(() => {
     const node = viewport.current
     if (!node || !api || blank || shot) return
-    let previous = ''
+    let previous = 'initial'
     let frame = 0
     let timer = 0
     let stopped = false
@@ -71,9 +90,15 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       const key = covered ? '' : [x, y, width, height, window.devicePixelRatio].join(',')
       if (previous === key) return
       previous = key
+      uncovered.current = !covered
+      if (covered) markDisplay(id, requestId, 'hidden')
       const cmd: PageCommand = covered ? { id, owner, action: 'hide' }
-        : { id, owner, action: 'show', target, bounds: { x, y, width, height } }
-      void api.request(cmd).catch(err => { if (!stopped) failed(err) })
+        : { id, owner, requestId, action: 'show', target, bounds: { x, y, width, height } }
+      void api.request(cmd).catch(err => {
+        if (stopped || previous !== key) return
+        failed(err)
+        markDisplay(id, requestId, 'failed', err instanceof Error ? err.message : String(err))
+      })
     }
     const schedule = () => {
       cancelAnimationFrame(frame)
@@ -87,6 +112,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     sync()
     return () => {
       stopped = true
+      uncovered.current = false
+      markDisplay(id, requestId, 'hidden')
       resize.disconnect()
       window.removeEventListener('resize', schedule)
       document.removeEventListener('visibilitychange', sync)
@@ -94,7 +121,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       cancelAnimationFrame(frame)
       void api.request({ id, owner, action: 'hide' }).catch(() => {})
     }
-  }, [api, id, owner, blank, target, shot, retry])
+  }, [api, id, owner, blank, target, shot, retry, requestId])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -106,7 +133,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   }, [full, toggleFull])
 
   useEffect(() => {
-    if (!api || !status || status.loading || status.error || shot || target.kind !== 'html'
+    if (!api || !status?.ready || !status.visible || status.loading || status.error || shot || target.kind !== 'html'
       || target.mtime === undefined || target.mtime !== status.mtime || conversation === 'new-chat') return
     const key = snapshotKey(conversation, { path: target.path, mtime: target.mtime })
     let disposed = false
@@ -121,7 +148,10 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   function command(action: 'reload' | 'back' | 'forward') {
     setError('')
     if (!status) { setRetry(v => v + 1); return }
-    void api?.request({ id, owner, action }).catch(failed)
+    void api?.request({ id, owner, action }).catch(err => {
+      failed(err)
+      markDisplay(id, requestId, 'failed', '请检查文件或本地服务。')
+    })
   }
   function go() {
     const url = webAddress(address)
@@ -176,12 +206,14 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       <Control label={phone ? '桌面宽度' : '手机宽度'} onClick={() => patchTab(id, t => ({ ...t, browser: { ...t.browser!, phone: !phone } }))}>
         {phone ? <Monitor size={16} /> : <Smartphone size={16} />}
       </Control>
-      <button type="button" disabled={!status || status.loading || !!status.error} onClick={() => void capture()}
+      <button type="button" disabled={!status?.ready || status.loading || !!status.error} onClick={() => void capture()}
         className="flex h-8 items-center gap-1 rounded-md px-2 text-cyan-200 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />标注</button>
       <Control label={full ? '返回分屏' : '全宽展示'} onClick={toggleFull}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Control>
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
       {error || status?.error || '请在 CATIMATION 桌面端预览。'}
+      {api && !blank && <button type="button" className="ml-3 min-h-8 underline" onClick={() => command('reload')}>重新加载</button>}
+      {error.includes('标签已达') && <PageLimit owner={conversation} current={id} retry={() => command('reload')} />}
     </div>}
     {blank ? <div className="m-auto flex max-w-sm flex-col items-center gap-4 px-4 text-center">
       <Globe size={32} strokeWidth={1.4} className="text-cyan-200" />
