@@ -5,14 +5,23 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { supportsRemoteImageUrl } from '../../../shared/modelSettings'
-import { createR2InlineImageOffloader, parseImageDataUrl } from '../inlineImageOffload'
+import { resetAssetStorageRegionForTests, setAssetStorageRegion } from '../../services/assetStorageRegion'
+import { createInlineImageOffloader, parseImageDataUrl } from '../inlineImageOffload'
 import { startResponsesCompatibilityProxy } from '../responsesCompatibilityProxy'
+
+const putObject = vi.hoisted(() => vi.fn())
+const cancelTask = vi.hoisted(() => vi.fn())
+vi.mock('cos-nodejs-sdk-v5', () => ({
+  default: function MockCos() { return { putObject, cancelTask } },
+}))
+vi.mock('../../services/tencent/credentials', () => ({ onCredentialsInvalidated: vi.fn() }))
+vi.mock('../../services/tencent/stsCredentials', () => ({ getStsCredentials: vi.fn(async () => ({})) }))
 
 function makeDataUrl(mime: string, raw: Buffer): string {
   return `data:${mime};base64,${raw.toString('base64')}`
 }
 
-describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
+describe('inlineImageOffload (lossless region-aware offload)', () => {
   beforeEach(() => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -20,6 +29,10 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    putObject.mockReset()
+    cancelTask.mockReset()
+    resetAssetStorageRegionForTests()
     delete process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD
     delete process.env.CATIMATION_DISABLE_R2_ASSETS
   })
@@ -83,7 +96,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
       }
     })
 
-    const offload = createR2InlineImageOffloader({ uploader })
+    const offload = createInlineImageOffloader({ uploader })
     const imgA = crypto.randomBytes(6000)
     const imgB = crypto.randomBytes(7500)
     const tiny = crypto.randomBytes(512) // below 4 KB threshold
@@ -151,6 +164,18 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(uploader).toHaveBeenCalledTimes(2) // unchanged!
     expect(bufferFromSpy).not.toHaveBeenCalled()
     bufferFromSpy.mockRestore()
+
+    r2.restoreInlineImages?.()
+    expect(turn2.input).toEqual([
+      { role: 'user', content: [{ type: 'input_image', image_url: dataA }, { type: 'input_image', image_url: dataB }] },
+    ])
+    expect(userContent[1].image_url).toMatch(/^https:/)
+    r1.restoreInlineImages?.()
+    expect(userContent[1].image_url).toBe(dataA)
+    expect(userContent[2].image_url).toBe(dataA)
+    expect(userContent[3].image_url).toBe(dataTiny)
+    expect(userContent[4].image_url).toBe('https://assets.catimation.com/already-remote.png')
+    expect(toolOutput[0].image_url).toBe(dataB)
   })
 
   it('offloads inline base64 to R2 URL for DeepSeek 1214 models (including Dealigned >4MB bypass)', async () => {
@@ -159,7 +184,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
       url: `https://assets.catimation.com/image-history/chat-media/sha256/${opts.sha256Hex.slice(0, 32)}.png`,
       deduplicated: false,
     }))
-    const offload = createR2InlineImageOffloader({ uploader })
+    const offload = createInlineImageOffloader({ uploader })
     const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
 
     for (const model of [
@@ -183,9 +208,107 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(uploader).toHaveBeenCalledTimes(1)
   })
 
+  describe('Codex storage region', () => {
+    const bytes = Buffer.alloc(6000, 2)
+    const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32)
+    const key = 'chat-media/sha256/' + hash + '.png'
+    const domestic = 'https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/image-history/cn/' + key
+    const global = 'https://assets.catimation.com/image-history/' + key
+    const image = makeDataUrl('image/png', bytes)
+    function request(src = image) {
+      return { model: 'gpt-6.3-astra', input: [{ type: 'input_image', image_url: src }] }
+    }
+
+    it('routes each request to the selected bucket, including both caches after a live switch', async () => {
+      const r2 = vi.fn(async () => new Response(null, { status: 200 }))
+      vi.stubGlobal('fetch', r2)
+      putObject.mockImplementation((_options, cb) => cb(null, {}))
+      const offload = createInlineImageOffloader()
+      const first = request()
+      await offload(first)
+      expect(first.input[0].image_url).toBe(domestic)
+      expect(putObject).toHaveBeenCalledWith(expect.objectContaining({
+        Bucket: 'image-master-1345773498', Region: 'ap-guangzhou', Key: 'image-history/cn/' + key,
+        Body: bytes, ContentType: 'image/png',
+      }), expect.any(Function))
+      expect(r2).not.toHaveBeenCalled()
+
+      await setAssetStorageRegion('r2-global')
+      // Same bytes with different data URL spelling must miss even the decoded content cache.
+      for (const src of [image.replace(';base64', ';charset=utf-8;base64'), image]) {
+        const next = request(src)
+        await offload(next)
+        expect(next.input[0].image_url).toBe(global)
+      }
+      expect(r2).toHaveBeenCalledTimes(1)
+      await setAssetStorageRegion('cos-cn')
+      const replay = request()
+      expect((await offload(replay)).deduplicated).toBe(1)
+      expect(replay.input[0].image_url).toBe(domestic)
+      expect(putObject).toHaveBeenCalledTimes(1)
+      expect(r2).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps concurrent uploads isolated and pins queued images to their original request', async () => {
+      const r2 = vi.fn(async () => new Response(null, { status: 200 }))
+      vi.stubGlobal('fetch', r2)
+      let finish!: () => void
+      putObject.mockImplementationOnce((_options, cb) => { finish = () => cb(null, {}) })
+        .mockImplementation((_options, cb) => cb(null, {}))
+      const offload = createInlineImageOffloader({ maxConcurrency: 1 })
+      const first = request()
+      first.input.push(request(makeDataUrl('image/png', Buffer.alloc(6000, 3))).input[0])
+      const inFlight = offload(first)
+      await vi.waitFor(() => expect(putObject).toHaveBeenCalledTimes(1))
+      await setAssetStorageRegion('r2-global')
+      const second = request()
+      const other = offload(second)
+      finish()
+      await Promise.all([inFlight, other])
+      expect(first.input[0].image_url).toBe(domestic)
+      expect(first.input[1].image_url).toContain('/image-history/cn/chat-media/')
+      expect(second.input[0].image_url).toBe(global)
+      expect(putObject).toHaveBeenCalledTimes(2)
+      expect(r2).toHaveBeenCalledTimes(1)
+    })
+
+    it('cancels an outstanding COS task and keeps the inline image on abort', async () => {
+      const controller = new AbortController()
+      putObject.mockImplementation(({ onTaskReady }) => {
+        onTaskReady('cos-upload')
+        queueMicrotask(() => controller.abort())
+      })
+      const input = request()
+      const result = await createInlineImageOffloader()(input, controller.signal)
+      expect(cancelTask).toHaveBeenCalledWith('cos-upload')
+      expect(putObject).toHaveBeenCalledTimes(1)
+      expect(result.failed).toBe(1)
+      expect(input.input[0].image_url).toBe(image)
+    })
+
+    it('does not wait past the deadline for a shared upload or a pending credential lookup', async () => {
+      const uploader = vi.fn(() => new Promise<never>(() => {}))
+      const input = request()
+      const result = await createInlineImageOffloader({ uploader, timeoutMs: 25 })(input)
+      expect(result.failed).toBe(1)
+      expect(input.input[0].image_url).toBe(image)
+    })
+
+    it('keeps the original bytes on a domestic upload failure and never falls back to R2', async () => {
+      const r2 = vi.fn(async () => new Response(null, { status: 200 }))
+      vi.stubGlobal('fetch', r2)
+      putObject.mockImplementation((_options, cb) => cb(new Error('simulated COS rejection')))
+      const input = request()
+      const result = await createInlineImageOffloader()(input)
+      expect(result.failed).toBe(1)
+      expect(input.input[0].image_url).toBe(image)
+      expect(r2).not.toHaveBeenCalled()
+    })
+  })
+
   it('leaves base64 untouched for base64-only models (zero uploads)', async () => {
     const uploader = vi.fn()
-    const offload = createR2InlineImageOffloader({ uploader })
+    const offload = createInlineImageOffloader({ uploader })
     const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
 
     for (const model of [
@@ -220,7 +343,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
       }
     })
 
-    const offload = createR2InlineImageOffloader({ uploader })
+    const offload = createInlineImageOffloader({ uploader })
     const dataOk = makeDataUrl('image/png', imgOk)
     const dataBad = makeDataUrl('image/png', imgBad)
     const body: Record<string, unknown> = {
@@ -246,7 +369,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
 
   it('honors CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD and CATIMATION_DISABLE_R2_ASSETS kill switches', async () => {
     const uploader = vi.fn()
-    const offload = createR2InlineImageOffloader({ uploader })
+    const offload = createInlineImageOffloader({ uploader })
     const dataUrl = makeDataUrl('image/png', crypto.randomBytes(6000))
 
     process.env.CATIMATION_DISABLE_INLINE_IMAGE_OFFLOAD = '1'
@@ -266,6 +389,125 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     expect(uploader).not.toHaveBeenCalled()
   })
 
+  describe('upstream URL download failures', () => {
+    const dataUrl = makeDataUrl('image/png', Buffer.alloc(6000, 7))
+    const remoteUrl = 'https://assets.catimation.com/image-history/chat-media/sha256/a.png'
+    const timeout = {
+      type: 'invalid_request_error', param: 'url', code: 'invalid_value',
+      message: 'Unable to download content from the provided URL before the timeout. Check that the URL is publicly accessible and responds promptly, or upload the file and provide a file_id instead.',
+    }
+    const body = {
+      model: 'gpt-6.3-astra',
+      stream: true,
+      input: [
+        { role: 'user', content: [{ type: 'input_image', image_url: dataUrl }] },
+        { type: 'function_call_output', call_id: 'a', output: [{ type: 'input_image', image_url: dataUrl }] },
+      ],
+    }
+
+    async function exercise(
+      payload: Record<string, unknown> = body,
+      error = timeout,
+      status = 400,
+      retryFails = false,
+    ) {
+      const requests: Record<string, unknown>[] = []
+      const auth: Array<string | undefined> = []
+      const upstream = createServer(async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(Buffer.from(chunk))
+        requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        auth.push(req.headers.authorization)
+        if (requests.length === 1 || retryFails) {
+          res.writeHead(status, { 'content-type': 'application/json', 'x-attempt': String(requests.length) })
+          res.end(JSON.stringify({ error }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'x-attempt': '2' })
+        res.end('data: [DONE]\n\n')
+      })
+      await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+      const uploader = vi.fn(async () => ({ key: 'a.png', url: remoteUrl, deduplicated: false }))
+      const proxy = await startResponsesCompatibilityProxy('http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1', {
+        offloadInlineImages: createInlineImageOffloader({ uploader }),
+        isFastAstraTurn: (thread) => thread === 'test',
+        xaiServerTools: () => ({ xSearch: false, codeInterpreter: true, remoteMcp: [] }),
+      })
+      try {
+        const response = await fetch(proxy.baseUrl + '/responses', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer mock', thread_id: 'test' },
+          body: JSON.stringify(payload),
+        })
+        return { requests, auth, uploader, response, text: await response.text() }
+      } finally {
+        await proxy.close()
+        upstream.closeAllConnections()
+        await new Promise<void>((resolve) => upstream.close(() => resolve()))
+      }
+    }
+
+    it('restores user and tool images exactly once while preserving tier, headers and streaming', async () => {
+      const { requests, response, text, auth, uploader } = await exercise()
+      expect(requests).toHaveLength(2)
+      expect(uploader).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(requests[0]).split(remoteUrl)).toHaveLength(3)
+      expect(requests[1]).toEqual({ ...body, service_tier: 'priority' })
+      expect(auth).toEqual(['Bearer mock', 'Bearer mock'])
+      expect(response.status).toBe(200)
+      expect(response.headers.get('x-attempt')).toBe('2')
+      expect(text).toBe('data: [DONE]\n\n')
+    })
+
+    it('leaves xAI tools intact on image errors and never retries a second rejection', async () => {
+      const { requests, response, text } = await exercise(
+        { ...body, model: 'grok-4.7', tools: [{ type: 'web_search' }] },
+        { ...timeout, message: 'Failed to download file.' }, 422, true,
+      )
+      expect(requests).toHaveLength(2)
+      expect(JSON.stringify(requests[1])).toContain(dataUrl)
+      expect(requests[1]).toMatchObject({ tools: [{ type: 'web_search' }, { type: 'code_interpreter' }] })
+      expect(response.status).toBe(422)
+      expect(response.headers.get('x-attempt')).toBe('2')
+      expect(text).toContain('Failed to download file.')
+    })
+
+    it.each([
+      [400, { ...timeout, message: 'Invalid value for URL.' }],
+      [400, { ...timeout, param: 'file_id' }],
+      [400, { ...timeout, code: 'invalid_api_key' }],
+      [403, timeout],
+      [429, timeout],
+      [502, timeout],
+    ] as const)('passes through unrelated or uncertain HTTP %s failures', async (status, error) => {
+      const { requests, response, text } = await exercise(body, error, status)
+      expect(requests).toHaveLength(1)
+      expect(response.status).toBe(status)
+      expect(JSON.parse(text)).toEqual({ error })
+    })
+
+    it('keeps the original rejection when restoring the images would exceed the inline budget', async () => {
+      const large = 'data:image/png;base64,' + 'A'.repeat(26 * 1024 * 1024)
+      const image = { type: 'input_image', image_url: large }
+      const { requests, response, text } = await exercise({
+        ...body, input: [{ role: 'user', content: [image, image] }],
+      })
+      expect(requests).toHaveLength(1)
+      expect(JSON.stringify(requests[0])).toContain(remoteUrl)
+      expect(response.status).toBe(400)
+      expect(JSON.parse(text)).toEqual({ error: timeout })
+    })
+
+    it('does not fetch or retry external URLs supplied by the caller', async () => {
+      const { requests, uploader, response } = await exercise({
+        ...body, input: [{ role: 'user', content: [{ type: 'input_image', image_url: remoteUrl }] }],
+      })
+      expect(requests).toHaveLength(1)
+      expect(uploader).not.toHaveBeenCalled()
+      expect(response.status).toBe(400)
+    })
+  })
+
   it('integrates cleanly with startResponsesCompatibilityProxy and stays fail-open when offloader throws', async () => {
     const receivedBodies: Array<Record<string, unknown>> = []
     const upstream = createServer(async (req, res) => {
@@ -283,7 +525,7 @@ describe('inlineImageOffload (lossless R2 content-addressed offload)', () => {
     const digest = crypto.createHash('sha256').update(img).digest('hex')
     const dataUrl = makeDataUrl('image/png', img)
 
-    const offloader = createR2InlineImageOffloader({
+    const offloader = createInlineImageOffloader({
       uploader: async () => ({
         key: `image-history/chat-media/sha256/${digest.slice(0, 32)}.png`,
         url: `https://assets.catimation.com/image-history/chat-media/sha256/${digest.slice(0, 32)}.png`,

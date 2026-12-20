@@ -143,6 +143,7 @@ async function withAccelerateFallback(
   ctx: Record<string, unknown>,
   bucket: string,
   run: (cos: CosInstance) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!accelerateAllowed(bucket)) {
     await run(getStsCosInstance())
@@ -153,6 +154,7 @@ async function withAccelerateFallback(
     accelerateStrikes = 0
     return
   } catch (err) {
+    signal?.throwIfAborted()
     console.warn(`[cosClient] ${op}: 加速域名上传失败,退回默认域名重传`, {
       ...ctx,
       code: (err as { code?: unknown })?.code,
@@ -336,13 +338,29 @@ export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): P
       picOperations: opts.picOperations,
     })
   }
+  return uploadBufferToCos(opts)
+}
+
+/** Fixed COS destination for callers that already resolved their storage region. */
+export async function uploadBufferToCos(opts: UploadBufferToBucketOptions, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted()
   await ensureStsCredentials()
+  signal?.throwIfAborted()
   const Key = rewriteCosCnIsolatedKey(opts.bucket, opts.key)
   const picOperations = rewriteCosCnPicOperations(opts.bucket, opts.picOperations)
   const ctx = { Bucket: opts.bucket, Region: opts.region, Key }
   await withPicOperationsFallback('uploadBufferToBucket', ctx, picOperations, (Headers) =>
     withAccelerateFallback('uploadBufferToBucket', ctx, opts.bucket, (cos) =>
       new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted()
+        let taskId: string | undefined
+        const abort = (): void => {
+          reject(signal?.reason)
+          if (taskId) {
+            try { cos.cancelTask(taskId) } catch { /* already settled */ }
+          }
+        }
+        signal?.addEventListener('abort', abort, { once: true })
         cos.putObject(
           {
             Bucket: opts.bucket,
@@ -351,8 +369,15 @@ export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): P
             Body: opts.body,
             ContentType: opts.contentType,
             ...(Headers ? { Headers } : {}),
+            ...(signal && {
+              onTaskReady: (id: string) => {
+                taskId = id
+                if (signal.aborted) abort()
+              },
+            }),
           },
           (err: any) => {
+            signal?.removeEventListener('abort', abort)
             if (err) {
               logCosError('uploadBufferToBucket', err, ctx)
               reject(err)
@@ -362,6 +387,7 @@ export async function uploadBufferToBucket(opts: UploadBufferToBucketOptions): P
           },
         )
       }),
+      signal,
     ),
   )
   // 链接永远是默认域名,哪怕这次是经加速域名传上去的(见 ACCELERATE_BUCKETS 的注释)。
