@@ -1,9 +1,15 @@
 import { create } from 'zustand'
 import type { AgentAttachmentInput } from '../../../../types/agent'
 import type { Scope, Selection } from './selectionImage'
+import type { HitArea } from '../../../../shared/agentBrowser'
+import { useReceipts } from './receipts'
+import { resolveRef, targetName } from './targets'
 import { previewAttachment } from './selectionImage'
 
-export type CaptureInfo = { tabId: string; revision: number; width: number; height: number }
+export type CaptureInfo = {
+  tabId: string; revision: number; width: number; height: number
+  areas?: HitArea[]; local?: boolean
+}
 
 export type Note = {
   capture: CaptureInfo
@@ -48,7 +54,19 @@ export async function submitNotes(
   }
   const text = notes.map((n, i) => [
     '网页标注 · 附图 ' + (i + order + 1) + ' · ' + n.source + (n.scope === 'regions' ? ' · 仅选区' : ' · 整张可见画面'),
-    ...n.boxes.map((b, j) => (j + 1) + '. ' + (b.comment.trim() || '请查看标注区域')),
+    ...n.boxes.map((b, j) => {
+      const target = b.target
+      let label = ''
+      if (target?.ref) {
+        const page = useReceipts.getState().pages[n.capture.tabId]
+        const current = resolveRef(target.ref, page?.shotRefs)
+        const old = current === 'missing' ? ' · 目标已失效，仅参考原图'
+          : current === 'changed' ? ' · 版本已变化，请核对原图'
+            : current === 'unknown' && page?.revision !== n.capture.revision ? ' · 旧版截图' : ''
+        label = '【' + targetName(target) + old + '】'
+      }
+      return (j + 1) + '. ' + label + (b.comment.trim() || '请查看标注区域')
+    }),
   ].join('\n')).join('\n\n')
   const ids = new Set(notes.map(n => n.id))
   const setPending = (pending: boolean) => useBrowserNotes.setState(s => ({

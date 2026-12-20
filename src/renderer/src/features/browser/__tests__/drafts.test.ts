@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
+import { useReceipts, beginDisplay, displayStatus, forgetDisplay } from '../receipts'
 import { observePages } from '../pages'
 import { submitNotes, useBrowserNotes as draft, type Note, type BrowserSubmission } from '../drafts'
 import { composeSelection, cropPixels, type Selection } from '../selectionImage'
@@ -77,6 +78,26 @@ describe('browser draft admission', () => {
     await submitNotes('A', [], 20, chat.getState().steer)
     expect(steer.mock.calls[1][0].attachments).toHaveLength(1)
     expect(notes()).toHaveLength(0)
+  })
+
+  it('submits only the selected shot reference and flags a removed target after a new delivery', async () => {
+    const item = note('proposal')
+    const ref = { shot: '03', version: 'v1', field: 'title' as const }
+    item.boxes[0].target = { x: 0.1, y: 0.1, width: 0.25, height: 0.25, field: 'title', ref }
+    draft.setState({ notes: [item] })
+    const requestId = beginDisplay('test', 'owner')
+    const base = { id: 'test', owner: 'owner', requestId, ready: true, loading: false,
+      visible: true, title: 'private', url: '', back: false, forward: false }
+    displayStatus({ ...base, revision: 5, shotRefs: [{ ...ref, shot: '04' }, ref] }, true)
+    const send = vi.fn(async (_batch: BrowserSubmission) => {})
+    await submitNotes('A', [], 20, send)
+    expect(send.mock.calls[0][0].text).toContain('【镜头 03 · 标题 · v1】缩小标题')
+    expect(send.mock.calls[0][0].text).not.toContain('04')
+    displayStatus({ ...base, revision: 6, shotRefs: [] }, true)
+    await submitNotes('A', [], 20, send)
+    expect(send.mock.calls[1][0].text).toContain('目标已失效，仅参考原图')
+    expect(useReceipts.getState().pages.test.revision).toBe(6)
+    forgetDisplay('test')
   })
 
   it('does not restore a failed annotation into a different chat', async () => {

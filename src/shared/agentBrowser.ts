@@ -2,11 +2,20 @@
 export type PreviewTarget = { kind: 'web'; url: string } | { kind: 'html'; path: string; mtime?: number }
 export type PageKey = { id: string; owner: string }
 export type PageBounds = { x: number; y: number; width: number; height: number }
+export type ShotRef = {
+  shot: string
+  field: 'title' | 'description' | 'image' | 'caption' | 'shot'
+  version?: string
+}
+export type HitArea = PageBounds & { ref?: ShotRef; field: ShotRef['field']; ambiguous?: boolean }
+export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
+export type CaptureResult = { image: string; targets?: TargetMap }
 export type PageCommand = PageKey & (
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
   | { action: 'navigate'; url: string }
+  | { action: 'locate'; requestId: string; revision: number; ref: ShotRef }
   | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
-  | { action: 'capture' | 'thumbnail'; revision: number }
+  | { action: 'capture' | 'thumbnail'; revision: number; requestId: string }
 )
 export interface PageStatus extends PageKey {
   title: string
@@ -20,9 +29,10 @@ export interface PageStatus extends PageKey {
   revision: number
   error?: string
   mtime?: number
+  shotRefs?: ShotRef[]
 }
 export interface BrowserBridge {
-  request(command: PageCommand): Promise<string | void>
+  request(command: PageCommand): Promise<string | CaptureResult | void>
   subscribe(listener: (status: PageStatus) => void): () => void
 }
 export type Delivery = { path: string; description?: string; mtime: number; size: number }

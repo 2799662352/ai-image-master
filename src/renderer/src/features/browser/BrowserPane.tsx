@@ -40,6 +40,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const [address, setAddress] = useState(initial)
   const [external, setPreference] = useState(prefersExternal)
   const [error, setError] = useState('')
+  const [capturing, setCapturing] = useState(false)
   const [shot, setShot] = useState<{ image: string; source: string; capture: CaptureInfo }>()
   const viewport = useRef<HTMLDivElement>(null)
   const uncovered = useRef(false)
@@ -140,11 +141,11 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     let disposed = false
     const timer = window.setTimeout(async () => {
       if (await snapshotFor(key) || disposed) return
-      const data = await api.request({ id, owner, action: 'thumbnail', revision: status.revision }).catch(() => {})
-      if (!disposed && data) void rememberSnapshot(key, data)
+      const data = await api.request({ id, owner, requestId, action: 'thumbnail', revision: status.revision }).catch(() => {})
+      if (!disposed && typeof data === 'string') void rememberSnapshot(key, data)
     }, 650)
     return () => { disposed = true; window.clearTimeout(timer) }
-  }, [api, owner, id, target, status, shot, conversation])
+  }, [api, owner, id, target, status, shot, conversation, requestId])
 
   function command(action: 'reload' | 'back' | 'forward') {
     setError('')
@@ -167,13 +168,21 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   async function capture() {
     const bounds = viewport.current?.getBoundingClientRect()
     if (!status || !api || !bounds || !canShow()) return
-    const capture = { tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height) }
+    if (capturing) return
+    setCapturing(true)
+    setError('')
     try {
-      const image = await api.request({ id, owner, action: 'capture', revision: status.revision })
-      if (image && canShow()) setShot({ image, capture, source: target.kind === 'html'
+      const result = await api.request({ id, owner, requestId, action: 'capture', revision: status.revision })
+      if (!result || typeof result === 'string' || !canShow()) return
+      const capture = {
+        tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
+        areas: result.targets?.areas, local: target.kind === 'html',
+      }
+      setShot({ image: result.image, capture, source: target.kind === 'html'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
         : new URL(status.url).origin })
     } catch (err) { failed(err) }
+    finally { setCapturing(false) }
   }
   if (shot) return <AnnotationEditor {...shot} owner={conversation} finish={() => {
     setShot(undefined)
@@ -209,8 +218,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       <Control label={phone ? '桌面宽度' : '手机宽度'} onClick={() => patchTab(id, t => ({ ...t, browser: { ...t.browser!, phone: !phone } }))}>
         {phone ? <Monitor size={16} /> : <Smartphone size={16} />}
       </Control>
-      <button type="button" disabled={!status?.ready || status.loading || !!status.error} onClick={() => void capture()}
-        className="flex h-8 items-center gap-1 rounded-md px-2 text-cyan-200 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />标注</button>
+      <button type="button" disabled={capturing || !status?.ready || status.loading || !!status.error} onClick={() => void capture()}
+        className="flex h-8 items-center gap-1 rounded-md px-2 text-cyan-200 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />{capturing ? '准备中…' : '标注'}</button>
       <Control label={full ? '返回分屏' : '全宽展示'} onClick={toggleFull}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Control>
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">

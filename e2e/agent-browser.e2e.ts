@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures/electron'
+import { CodexNotificationRouter } from '../src/main/agent/codexNotificationRouter'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { writeFile, mkdir } from 'node:fs/promises'
@@ -147,11 +148,11 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       i{position:absolute;top:22%;right:20%;width:14%;border-radius:50%;aspect-ratio:1;background:#fffae3}
       svg{width:100%;height:100%}</style>
       <header>浮光影像 <span>分镜提案　 /　 30 s</span></header>
-      <article><i></i><svg viewBox="0 0 360 200" preserveAspectRatio="none">
+      <article data-shot-id="03" data-shot-version="v1"><i></i><svg viewBox="0 0 360 200" preserveAspectRatio="none">
       <path d="M0 55 L110 109 242 119 360 85 V200 H0Z" fill="#50828e"/>
       <path d="M0 91 Q100 116 225 129 L360 99 V200 H0Z" fill="#27596a"/>
       <path d="M0 114 L126 150 275 138 360 119 V200 H0Z" fill="#183f51"/>
-      </svg><h1>潮汐之间</h1></article><footer>01　海平线 <span>00 – 06 s</span></footer>
+      </svg><h1 data-shot-field="title">潮汐之间</h1></article><footer>03　海平线 <span>00 – 06 s</span></footer>
       <script src="./app.js"></script>`)
     await writeFile(join(folder, 'app.js'), 'document.title = "潮汐之间"')
     // Real tool executor and native view, with a deterministic completion event
@@ -170,13 +171,19 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
       { timeout: 12000 }).toBe('displayed')
     const result = await page.evaluate(() => (window as any).previewReply.result)
-    await electronApp.evaluate(({ BrowserWindow }, presentation) => {
+    const router = new CodexNotificationRouter()
+    const completion = router.route('item/completed', {
+      threadId: 'browser-fixture', turnId: 'fixture-turn',
+      item: {
+        id: 'show-local', type: 'mcpToolCall', status: 'completed', server: 'catimation', tool: 'present',
+        arguments: { files: [{ path }], open: true }, result: { structuredContent: result },
+      },
+    })
+    expect(completion).toMatchObject({ type: 'item_completed', final: { presentation: result } })
+    await electronApp.evaluate(({ BrowserWindow }, event) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
-      host.webContents.send('agent:event', {
-        type: 'item_completed', itemType: 'activity', itemId: 'show-local', threadId: 'browser-fixture',
-        final: { kind: 'mcpToolCall', label: 'mcp:catimation/present', status: 'success', presentation },
-      })
-    }, result)
+      host.webContents.send('agent:event', event)
+    }, completion)
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间' && t.visible)).toBe(true)
     await expect(page.getByText('潮汐之间 · 分镜提案')).toBeVisible()
     await expect(page.getByText('已展示', { exact: true })).toBeVisible()
@@ -193,14 +200,88 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
     const localBox = await area.boundingBox()
     if (!localBox) throw new Error('Missing preview')
-    await page.mouse.move(localBox.x + localBox.width * 0.085, localBox.y + localBox.height * 0.37)
-    await page.mouse.down()
-    await page.mouse.move(localBox.x + localBox.width * 0.58, localBox.y + localBox.height * 0.55)
-    await page.mouse.up()
+
+    // Use keyboard selection too. The heading and its parent have distinct hit areas.
+    await area.focus()
+    await area.press('ArrowRight')
+    await area.press('ArrowRight')
+    await expect(page.getByText('单击选择 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await area.press('Enter')
+    await expect(page.getByLabel('标注 1', { exact: true })).toBeFocused()
+    await page.mouse.move(localBox.x - 4, localBox.y + 5)
     await page.getByLabel('标注 1', { exact: true }).fill('片名往左一点，保留海平线。')
     await expect(preview).toBeVisible()
+    const exact = await preview.getAttribute('src')
+    await page.getByRole('button', { name: '查看原尺寸预览' }).click()
+    await expect(page.getByAltText('实际发送图片原尺寸')).toHaveAttribute('src', exact!)
+    await page.getByText('返回标注').click()
     await page.screenshot({ path: test.info().outputPath('annotation.png') })
     await page.getByText('加入草稿 1').click()
+    await page.getByText(/1 条网页标注 · 仅选区/).click()
+    await expect(page.getByText('1 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '手机宽度' }).click()
+    const proposalPage = async () => (await tabs()).find(t => t.title === '潮汐之间')
+    await expect.poll(async () => (await proposalPage())?.width).toBe(390)
+    async function updateProposal(shots: string[], version = 'v1') {
+      const markup = shots.map(id => '<section data-shot-id="' + id + '" data-shot-version="' + version + '"><h2 data-shot-field="title">潮汐之间</h2></section>').join('')
+      await writeFile(path, '<!doctype html><meta charset="utf-8"><title>潮汐之间</title><style>body{margin:0;background:#f7f7f4;min-height:180vh}section{height:30vh;display:grid;place-items:center;background:#e1e9ed;color:#22465f}section:nth-child(even){background:#264857;color:#f7f7f4}h2{margin:0}</style>' + markup)
+      await page.evaluate(() => { (window as any).previewReply = null })
+      await electronApp.evaluate(({ BrowserWindow }, file) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        host.webContents.send('agent:tool-request', {
+          toolName: 'present', threadId: 'browser-fixture', id: 'update-local',
+          params: { files: [{ path: file }], open: true },
+        })
+      }, path)
+      await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+        { timeout: 12000 }).toBe('displayed')
+      expect((await tabs()).filter(t => t.title === '潮汐之间')).toHaveLength(1)
+      expect((await proposalPage())?.width).toBe(390)
+    }
+    await updateProposal(['04', '03'])
+    await expect(page.getByText(/已按镜头编号匹配/)).toBeVisible()
+    await page.getByRole('button', { name: '定位 镜头 03 · 标题 · v1' }).click()
+    await expect(page.getByText('已定位到标注 1')).toBeVisible()
+    await page.getByRole('button', { name: '标注', exact: true }).click()
+    await expect(area).toBeVisible()
+    await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
+    const reordered = await area.boundingBox()
+    if (!reordered) throw new Error('Missing updated screenshot')
+    const x = reordered.x + reordered.width / 2
+    await page.mouse.move(x, reordered.y + reordered.height * 0.15)
+    await expect(page.getByText('单击选择 · 镜头 04 · 标题 · v1', { exact: true })).toBeVisible()
+    const y = reordered.y + reordered.height * 0.45
+    await page.mouse.move(x, y)
+    await expect(page.getByText('单击选择 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('object-hover')).toContainText('镜头 03')
+    await page.screenshot({ path: test.info().outputPath('hover.png') })
+    await page.mouse.click(x, y)
+    await page.mouse.click(x, y)
+    await expect(page.getByLabel('标注 1', { exact: true })).toHaveCount(1)
+    await expect(page.getByLabel('标注 2', { exact: true })).toHaveCount(0)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 28, y + 32, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByText('自由选区', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByText('放弃修改', { exact: true }).click()
+    const position = async (setY?: number) => electronApp.evaluate(async ({ BrowserWindow }, y) => {
+      const view = BrowserWindow.getAllWindows().flatMap(w => w.contentView.children)
+        .find((v: any) => v.webContents?.getTitle() === '潮汐之间') as any
+      if (y !== undefined) await view.webContents.executeJavaScript('window.scrollTo(0,' + Number(y) + ')')
+      return view.webContents.executeJavaScript('window.scrollY')
+    }, setY)
+    await position(120)
+    await expect.poll(() => position()).toBe(120)
+    await updateProposal(['03', '04'], 'v2')
+    await expect.poll(() => position()).toBe(120)
+    await expect(page.getByText(/镜头版本已变化/)).toBeVisible()
+    await expect(page.getByText('已定位到标注 1')).toHaveCount(0)
+    await updateProposal(['04'])
+    await expect(page.getByText(/找不到唯一目标/)).toBeVisible()
+    await expect(page.getByRole('button', { name: /定位 镜头/ })).toHaveCount(0)
+    await expect(page.getByRole('img', { name: '即将发送的标注图' })).toBeVisible()
     await page.getByRole('button', { name: 'Close 潮汐之间' }).click()
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间')).toBe(false)
     await expect(page.getByText('未展示', { exact: true })).toBeVisible()

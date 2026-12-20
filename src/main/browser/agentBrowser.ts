@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { proposalMap } from './shotTargets'
 import { localPreview } from './localPreview'
 import { guardPreviewPartition } from '../file-explorer/protocolHandler'
 
@@ -13,7 +14,9 @@ type Page = {
   requestId: string
   ready: boolean
   latestUrl: string
+  shotRefs?: PageStatus['shotRefs']
   navigation: number
+  starting?: boolean
   local?: Awaited<ReturnType<typeof localPreview>>
   error?: string
 }
@@ -60,7 +63,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       visible: visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized(),
       title: wc.getTitle().slice(0, 256), url: page.local ? '' : wc.getURL(),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
-      loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime,
+      loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime, shotRefs: page.shotRefs,
     }
     host.send('agent-browser:status', status)
   }
@@ -114,9 +117,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       if (!details.isSameDocument) {
         page.error = undefined
         page.ready = false
+        page.shotRefs = undefined
         page.latestUrl = details.url
       }
-      page.revision = ++revision
+      if (!page.starting) page.revision = ++revision
+      page.starting = false
       emit(page)
     })
     wc.on('did-navigate', (_event, url, code) => {
@@ -131,6 +136,14 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     wc.on('did-finish-load', () => {
       page.ready = !!wc.getURL() && wc.getURL() !== 'about:blank' && !page.error
       emit(page)
+      if (page.ready && page.local) {
+        const revision = page.revision
+        void proposalMap(wc).then(map => {
+          if (page.revision !== revision || !page.ready || !map || map.clipped) return
+          page.shotRefs = map.refs
+          emit(page)
+        })
+      }
     })
     wc.on('page-title-updated', () => emit(page))
     wc.on('did-stop-loading', () => emit(page))
@@ -154,11 +167,17 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   function navigate(page: Page, url: string) {
     const wc = page.view.webContents
     const navigation = ++page.navigation
+    // loadURL may emit the show receipt before did-start-navigation. Reserve
+    // one revision here, including on a reused view, and consume it exactly once.
+    page.revision = ++revision
+    page.starting = true
+    page.shotRefs = undefined
     page.error = undefined
     page.ready = false
     page.latestUrl = url
     void wc.loadURL(url).catch(error => {
       if (error.code === 'ERR_ABORTED' || wc.isDestroyed() || page.navigation !== navigation || page.latestUrl !== url) return
+      page.starting = false
       page.error ??= '无法加载页面，请检查网址或本地服务。'
       emit(page)
     })
@@ -196,6 +215,29 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         page = create(cmd, local)
         destination = url
       }
+      const update = cmd.target.kind === 'html' && page.target.kind === 'html'
+        && cmd.target.path === page.target.path && cmd.target.mtime !== undefined
+        && cmd.target.mtime !== page.local?.mtime && cmd.target.mtime !== page.target.mtime
+      if (update && cmd.target.kind === 'html') {
+        const previous = page
+        const wc = page.view.webContents
+        const scroll = await wc.executeJavaScriptInIsolatedWorld(1042, [{
+          code: '({x: window.scrollX, y: window.scrollY})',
+        }]).catch(() => null)
+        const updated = await localPreview(cmd.target.path, cmd.target.mtime)
+        if (token !== serial || win.isDestroyed() || pages.get(cmd.id) !== previous) return
+        page.local = updated
+        page.target = cmd.target
+        destination = updated.url
+        if (scroll && Number.isFinite(scroll.x) && Number.isFinite(scroll.y)) {
+          wc.once('did-finish-load', () => {
+            if (previous.local !== updated || previous.error || wc.isDestroyed()) return
+            void wc.executeJavaScriptInIsolatedWorld(1042, [{
+              code: 'window.scrollTo(' + Number(scroll.x) + ',' + Number(scroll.y) + ')',
+            }]).catch(() => {})
+          })
+        }
+      }
       page.requestId = cmd.requestId
       visible = page
       page.view.setBounds(rect)
@@ -226,18 +268,39 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         else wc.reload()
         break
       }
+      case 'locate': {
+        if (!page.local || !page.ready || page.requestId !== cmd.requestId || page.revision !== cmd.revision ||
+          !page.shotRefs?.some(t => t.shot === cmd.ref?.shot && t.field === cmd.ref.field && t.version === cmd.ref.version)) {
+          throw new Error('目标已变化，请重新选择')
+        }
+        const match = await proposalMap(wc, cmd.ref)
+        if (!match?.refs.length || visible !== page || page.requestId !== cmd.requestId || page.revision !== cmd.revision) {
+          throw new Error('无法定位，请重新标注')
+        }
+        return
+      }
       case 'thumbnail':
       case 'capture': {
         if (cmd.action === 'thumbnail' && !page.local) throw new Error('仅支持本地 HTML 快照')
-        if (page.revision !== cmd.revision || wc.isLoadingMainFrame()) throw new Error('页面正在变化，请稍后重试')
+        const current = () => visible === page && !wc.isDestroyed() && page.ready && !page.error
+          && page.revision === cmd.revision && page.requestId === cmd.requestId && !wc.isLoadingMainFrame()
+        if (!current()) throw new Error('页面正在变化，请稍后重试')
+        const before = cmd.action === 'capture' && page.local ? await proposalMap(wc) : undefined
+        if (!current()) throw new Error('页面已变化，请重新框选')
         const image = await wc.capturePage()
-        if (visible !== page || page.revision !== cmd.revision || image.isEmpty()) throw new Error('页面已变化，请重新框选')
+        const after = before ? await proposalMap(wc) : undefined
+        if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
         if (cmd.action === 'thumbnail') {
           const size = image.getSize()
           const width = Math.min(640, size.width, Math.max(1, Math.floor(size.width * 520 / size.height)))
           return 'data:image/jpeg;base64,' + image.resize({ width }).toJPEG(78).toString('base64')
         }
-        return image.toDataURL()
+        const targets = before && JSON.stringify(before) === JSON.stringify(after) ? before : undefined
+        if (targets && !targets.clipped) {
+          page.shotRefs = targets.refs
+          emit(page)
+        }
+        return { image: image.toDataURL(), targets }
       }
     }
   })

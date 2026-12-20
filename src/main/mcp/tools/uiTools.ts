@@ -9,7 +9,7 @@ export function registerUiTools(server: McpServer, router: ToolRouter): void {
     return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
   }
   server.registerTool('present', {
-    description: 'Present finished files to the requesting conversation as clickable result cards. Pass existing absolute workspace paths. For interactive HTML prefer a self-contained document with local assets. Set open:true when asked to show the first HTML beside chat. Records current file references, not copies. Only display.state=displayed confirms a visible loaded page. opened alone means requested. If failed, hidden or expired, report that state and leave the result card for manual use.',
+    description: 'Present finished files to the requesting conversation as clickable result cards. Pass existing absolute workspace paths. For interactive HTML prefer a self-contained document with local assets. In storyboard HTML give each shot a stable unique data-shot-id (e.g. 03), data-shot-version (e.g. v1), and data-shot-field=title|image|description|caption on its parts. Preserve IDs when reordering. Set open:true when asked to show the first HTML beside chat. Records current file references, not copies. Only display.state=displayed confirms a visible loaded page. opened alone means requested. If failed, hidden or expired, report that state and leave the result card for manual use.',
     annotations: WRITE_ADDITIVE,
     inputSchema: z.object({
       files: z.array(z.object({

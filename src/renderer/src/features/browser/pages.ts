@@ -29,16 +29,22 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
     const b = tab.browser
     if (!b || b.owner !== owner) return false
     if (target.kind === 'web' && !target.url) return b.target.kind === 'web'
+    // Re-presenting a changed proposal keeps the tab, native instance and width.
+    if (target.kind === 'html' && b.target.kind === 'html') {
+      return b.target.path === target.path
+    }
     return matchesTarget(b.target, target, useReceipts.getState().pages[tab.id])
   })
   fx.setFxOpen(true)
   if (old) {
     const state = useReceipts.getState().pages[old.id]?.state
     const retry = state === 'failed' && (target.kind !== 'web' || !!target.url)
-    if (retry || state === 'hidden' || state === 'expired') {
+    const updated = target.kind === 'html' && old.browser?.target.kind === 'html'
+      && target.mtime !== undefined && (useReceipts.getState().pages[old.id]?.mtime ?? old.browser.target.mtime) !== target.mtime
+    if (retry || updated || state === 'hidden' || state === 'expired') {
       if (retry) closeNative(old)
       const requestId = beginDisplay(old.id, old.browser!.nativeOwner)
-      patchTab(old.id, t => ({ ...t, browser: { ...t.browser!, requestId, target: retry ? target : t.browser!.target } }))
+      patchTab(old.id, t => ({ ...t, browser: { ...t.browser!, requestId, target: retry || updated ? target : t.browser!.target } }))
     }
     fx.setActiveTab(old.id)
     fx.requestScrollActiveTabIntoView()
@@ -135,7 +141,9 @@ export async function present(tool: string, params: Record<string, unknown>, own
   if (!owner || !browserApi()) throw new Error('无法确认浏览器或对话归属')
   const foreground = () => {
     const chat = useAgentChatStore.getState()
+    // A tool finishing while the user annotates must not unmount the editor.
     return chat.isOpen && chat.threadId === owner && params.open !== false
+      && !document.querySelector('[data-browser-editor="active"]')
   }
   async function report(target: PreviewTarget) {
     if (!foreground()) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }

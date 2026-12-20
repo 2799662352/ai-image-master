@@ -1,15 +1,34 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowDown, ArrowUp, Check, Pencil, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, LocateFixed, Pencil, Trash2, Undo2, X } from 'lucide-react'
 import { useAgentChatStore } from '../agent-chat/store'
+import { browserApi } from './pages'
 import { useReceipts } from './receipts'
 import { replaceNote, useBrowserNotes, type Note, type CaptureInfo } from './drafts'
-import { composeSelection, rectOf, type Point, type Scope, type Selection } from './selectionImage'
+import { SelectionSurface } from './SelectionSurface'
+import { resolveRef, targetName } from './targets'
+import { composeSelection, type Scope, type Selection } from './selectionImage'
 
 function Draft({ note }: { note: Note }) {
   const [editing, setEditing] = useState(false)
+  const [location, setLocation] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
-  const revision = useReceipts(s => s.pages[note.capture.tabId]?.revision)
+  const page = useReceipts(s => s.pages[note.capture.tabId])
+  const revision = page?.revision
+  useEffect(() => { setLocation('') }, [revision])
+  useEffect(() => {
+    if (!location) return
+    const timer = window.setTimeout(() => setLocation(''), 2200)
+    return () => window.clearTimeout(timer)
+  }, [location])
+  const missing = note.boxes.some(b => b.target?.ref && resolveRef(b.target.ref, page?.shotRefs) === 'missing')
+  const changed = note.boxes.some(b => b.target?.ref && resolveRef(b.target.ref, page?.shotRefs) === 'changed')
+  const notice = missing ? '找不到唯一目标，请在新页面重新选择。'
+    : changed ? '镜头版本已变化，请核对原图。'
+      : revision === note.capture.revision ? '原始画面'
+        : page?.shotRefs && note.boxes.every(b => b.target?.ref && resolveRef(b.target.ref, page.shotRefs) === 'matched')
+          ? '已按镜头编号匹配 · 附图仍为原版'
+          : '原页面已变化或关闭，保留原标注'
   useEffect(() => {
     if (!editing || !dialog.current) return
     const el = dialog.current
@@ -18,20 +37,37 @@ function Draft({ note }: { note: Note }) {
   }, [editing])
   return <details className="my-1 rounded-lg border border-cyan-500/25 px-2 text-zinc-200">
     <summary className="cursor-pointer truncate py-2 text-cyan-200">
+      {(missing || changed) && <span className="mr-2 text-amber-200">需核对</span>}
       {note.boxes.length} 条网页标注 · {note.scope === 'regions' ? '仅选区' : '整张可见画面'} · {note.source}
     </summary>
-    <div className="mb-1 text-zinc-400">{note.capture.width} × {note.capture.height} · {revision === note.capture.revision ? '标注时的画面' : '原页面已变化或关闭，保留原标注'}</div>
+    <div className="mb-1 text-zinc-400">{note.capture.width} × {note.capture.height} · <span className={missing || changed ? 'text-amber-200' : ''}>{notice}</span></div>
     <img src={note.preview} className="mx-auto max-h-36 max-w-full rounded" alt="即将发送的标注图" />
-    {note.boxes.map((box, i) => <label key={box.id} className="my-1 flex items-center gap-2">
-      {i + 1}
+    {location && <div role="status" className="my-1 text-cyan-200">{location}</div>}
+    {note.boxes.map((box, i) => <div key={box.id} className="my-2 flex flex-wrap items-center gap-1">
+      <div className="flex w-full min-w-0 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-zinc-300">{i + 1} · {box.target ? targetName(box.target) : '自由选区'}</span>
+        {page?.state === 'displayed' && box.target?.ref && resolveRef(box.target.ref, page.shotRefs) === 'matched'
+          && <button type="button" className="flex min-h-8 shrink-0 items-center gap-1 rounded px-2 text-cyan-200 hover:bg-zinc-800"
+            aria-label={'定位 ' + targetName(box.target)}
+            onClick={() => {
+              if (!box.target?.ref) return
+              setLocation('')
+              void browserApi()?.request({ id: page.id, owner: page.owner, requestId: page.requestId,
+                revision: page.revision, action: 'locate', ref: box.target.ref })
+                .then(() => setLocation('已定位到标注 ' + (i + 1)))
+                .catch(() => setLocation('目标已变化，请重新选择。'))
+            }}>
+            <LocateFixed size={14} />定位
+          </button>}
+      </div>
       <input className="min-w-0 flex-1 rounded bg-zinc-800 p-1" value={box.comment} disabled={note.pending} maxLength={500}
         aria-label={'修改意见 ' + (i + 1)}
-        onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault() }}
         onChange={event => {
           const comment = event.currentTarget.value
           replaceNote({ ...note, boxes: note.boxes.map(b => b === box ? { ...b, comment } : b) })
         }} />
-    </label>)}
+    </div>)}
     <div className="flex items-center justify-between">
       <button type="button" disabled={note.pending} className="flex min-h-8 items-center gap-1 text-cyan-200"
         onClick={() => setEditing(true)}><Pencil size={14} />调整选区与顺序</button>
@@ -41,9 +77,9 @@ function Draft({ note }: { note: Note }) {
       </button>
     </div>
     {editing && createPortal(<dialog ref={dialog} role="dialog" aria-label="调整网页标注" aria-modal="true"
-      onCancel={() => setEditing(false)}
+      onCancel={event => event.preventDefault()}
       className="fixed inset-0 z-[100000] m-auto h-[90vh] w-[90vw] rounded-xl bg-zinc-950 p-1"
-      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(false) } }}>
+      onKeyDown={e => e.stopPropagation()}>
       <AnnotationEditor initial={note} capture={note.capture} image={note.original} source={note.source} owner={note.owner} finish={() => setEditing(false)} />
     </dialog>, document.body)}
   </details>
@@ -66,16 +102,32 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
   const [encoded, setPreview] = useState<{ key: string; data: string }>()
   const [loaded, setLoaded] = useState(false)
   const [focus, setFocus] = useState<string>()
-  const [drag, setDrag] = useState<Selection>()
-  const start = useRef<Point | null>(null)
+  const inputs = useRef(new Map<string, HTMLInputElement>())
+  const [discard, setDiscard] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
   const [error, setError] = useState('')
   const img = useRef<HTMLImageElement>(null)
-  const point = (e: PointerEvent) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    const clamp = (v: number) => Math.min(1, Math.max(0, v))
-    return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) }
+  const cancel = () => {
+    if (dirty) setDiscard(true)
+    else finish()
+  }
+  function select(box: Selection) {
+    setZoomed(false)
+    const existing = boxes.some(b => b.id === box.id)
+    if (!existing) change([...boxes, box])
+    setFocus(box.id)
+    setDiscard(false)
+    requestAnimationFrame(() => {
+      const input = inputs.current.get(box.id)
+      input?.focus({ preventScroll: true })
+      input?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
   }
   function change(next: Selection[]) {
+    setZoomed(false)
+    setDiscard(false)
+    setDirty(true)
     setBoxes(next)
     setPreview(undefined)
   }
@@ -109,65 +161,56 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
     else useBrowserNotes.setState({ notes: [...notes, note] })
     finish()
   }
-  return <div className="flex h-full min-h-0 flex-col gap-2 bg-zinc-950 p-3 text-xs text-zinc-200">
+  return <div data-browser-editor="active" className="flex h-full min-h-0 flex-col gap-2 bg-zinc-950 p-3 text-xs text-zinc-200"
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (zoomed) setZoomed(false)
+        else if (discard) setDiscard(false)
+        else cancel()
+      }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
+    }}>
     <div className="flex flex-wrap items-center gap-2">
       <div role="group" aria-label="发送范围" className="flex rounded-lg border border-zinc-700 p-0.5">
         {(['regions', 'viewport'] as const).map(value => <button type="button" key={value} aria-pressed={scope === value}
           className="min-h-8 rounded-md px-2 text-zinc-400 aria-pressed:bg-cyan-400/15 aria-pressed:text-cyan-100"
-          onClick={() => { if (value !== scope) { setPreview(undefined); setScope(value) } }}>
+          onClick={() => { if (value !== scope) { setDirty(true); setPreview(undefined); setScope(value) } }}>
           {value === 'regions' ? '仅发送选区' : '整张可见画面'}
         </button>)}
       </div>
-      <button type="button" onClick={finish} className="ml-auto h-9 px-2">取消</button>
-      <button type="button" disabled={!preview || !boxes.length} onClick={save}
+      <button type="button" onClick={cancel} className="ml-auto h-9 px-2 text-zinc-300 hover:text-white">取消</button>
+      <button type="button" disabled={!preview || !boxes.length} title="Ctrl / ⌘ + Enter" onClick={save}
         className="flex h-10 shrink-0 items-center gap-1 rounded-lg bg-cyan-200 px-3 text-zinc-950 disabled:opacity-50">
         <Check size={14} />{initial ? '保存修改' : '加入草稿'} {boxes.length || ''}
       </button>
     </div>
-    {scope === 'viewport'
-      ? <p className="text-amber-200">整图包含未框选内容，请检查隐私后再发送。</p>
-      : <p className="text-zinc-400">拖动框选，最多 9 处。仅发送编号选区，框外内容留在本机。</p>}
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-      <div className="relative max-w-full touch-none cursor-crosshair select-none" data-testid="region-surface"
-        draggable={false}
-        onDragStart={e => e.preventDefault()}
-        onPointerDown={e => {
-          // Suppress native selection/drag: Chromium otherwise cancels a second quick drag.
-          e.preventDefault()
-          if (e.button || !e.isPrimary || !loaded || boxes.length >= 9) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          start.current = point(e)
-          setDrag({ id: 'drag', a: start.current, b: start.current, comment: '' })
-        }}
-        onPointerMove={e => { if (start.current) setDrag({ id: 'drag', a: start.current, b: point(e), comment: '' }) }}
-        onPointerCancel={() => { start.current = null; setDrag(undefined) }}
-        onPointerUp={e => {
-          if (!start.current) return
-          const box = { id: crypto.randomUUID(), a: start.current, b: point(e), comment: '' }
-          start.current = null
-          const r = rectOf(box)
-          if (r.w > 0.01 && r.h > 0.01) {
-            setPreview(undefined)
-            setBoxes(prev => [...prev, box])
-            setFocus(box.id)
-          }
-          setDrag(undefined)
-        }}>
-        <img ref={img} onLoad={() => setLoaded(true)} draggable={false} src={image} alt="正在标注的可见页面" className="pointer-events-none block max-h-[38vh] max-w-full" />
-        {[...boxes, ...(drag ? [drag] : [])].map((box, i) => {
-          const r = rectOf(box)
-          return <div key={box.id} className={'pointer-events-none absolute border-2 border-sky-500 bg-sky-500/10' +
-            (focus === box.id ? ' ring-2 ring-white' : '')}
-            style={{ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' }}>
-            <span className="bg-sky-700 px-1 text-white">{i + 1}</span>
-          </div>
-        })}
-      </div>
+    {discard && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/30 px-3 text-amber-100">
+      <span className="mr-auto">放弃未保存的修改？</span>
+      <button type="button" className="min-h-8 px-2" onClick={() => setDiscard(false)}>继续编辑</button>
+      <button type="button" className="min-h-8 px-2 text-red-200" onClick={finish}>放弃修改</button>
+    </div>}
+    {scope === 'viewport' && <p className="text-amber-200">整图包含未框选内容，请检查隐私后再发送。</p>}
+    {capture.local && !capture.areas?.length && <p className="text-zinc-400">当前画面没有可定位的对象，仍可自由框选。</p>}
+    <div className={zoomed ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+    <SelectionSurface image={image} areas={capture.areas ?? []} boxes={boxes} focus={focus} ready={loaded}
+      onLoad={el => { img.current = el; setLoaded(!!el) }} onSelect={select} onCancel={cancel} />
     </div>
-    <div className="flex h-[26vh] shrink-0 gap-3 border-t border-zinc-800 pt-2">
+    {zoomed && <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span>发送前核对 · {scope === 'regions' ? '只包含选中区域' : '包含未选中区域'}</span>
+        <button type="button" className="min-h-8 rounded-lg bg-zinc-800 px-3" onClick={() => setZoomed(false)}>返回标注</button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto rounded-lg bg-zinc-900 p-2">
+        {preview && <img className="mx-auto max-w-none" src={preview} alt="实际发送图片原尺寸" />}
+      </div>
+    </div>}
+    <div className="flex h-[clamp(128px,23vh,230px)] shrink-0 gap-3 border-t border-zinc-800 pt-2">
       <div className="min-w-0 flex-1 overflow-auto">
         <div className="flex min-h-8 items-center justify-between">
-          <span className="text-zinc-400">修改意见 · {boxes.length}/9</span>
+          <span className="font-medium text-zinc-200">修改意见</span>
           {removed && <button type="button" disabled={boxes.length >= 9} className="flex items-center gap-1 text-cyan-200"
             onClick={() => {
               const next = [...boxes]
@@ -176,11 +219,14 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
               setRemoved(undefined)
             }}><Undo2 size={14} />撤销删除</button>}
         </div>
-        {boxes.map((box, i) => <div key={box.id} className="my-1 flex items-center gap-1">
-          <button type="button" className="size-7 text-cyan-200" title="定位原选区" onClick={() => setFocus(box.id)}>{i + 1}</button>
-          <input className="min-w-0 flex-1 rounded bg-zinc-800 px-2 py-2" value={box.comment} maxLength={500}
-            aria-label={'标注 ' + (i + 1)} placeholder="写下修改意见" onFocus={() => setFocus(box.id)}
-            onChange={e => setBoxes(boxes.map(b => b === box ? { ...b, comment: e.target.value } : b))} />
+        {!boxes.length && <div className="mt-2 text-zinc-400">选择画面后，在这里写下修改意见。</div>}
+        {boxes.map((box, i) => <div key={box.id} className="mb-2">
+          <div className="flex min-w-0 items-center gap-1">
+          <button type="button" className="mr-auto flex min-h-8 min-w-0 items-center gap-2 text-left text-cyan-200"
+            title="定位原选区" onClick={() => select(box)}>
+            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sky-700 text-white">{i + 1}</span>
+            <span className="truncate">{box.target ? targetName(box.target) : '自由选区'}</span>
+          </button>
           <button type="button" disabled={!i} className="p-1.5 disabled:opacity-30" aria-label={'上移标注 ' + (i + 1)}
             onClick={() => move(i, -1)}><ArrowUp size={15} /></button>
           <button type="button" disabled={i === boxes.length - 1} className="p-1.5 disabled:opacity-30" aria-label={'下移标注 ' + (i + 1)}
@@ -189,11 +235,22 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
             setRemoved({ box, index: i })
             change(boxes.filter(b => b !== box))
           }}><X size={15} /></button>
+          </div>
+          <input ref={el => { if (el) inputs.current.set(box.id, el); else inputs.current.delete(box.id) }}
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-[13px] focus:border-cyan-300 focus:outline-none"
+            value={box.comment} maxLength={500} aria-label={'标注 ' + (i + 1)}
+            placeholder="想怎么改？" onFocus={() => setFocus(box.id)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey) e.preventDefault() }}
+            onChange={e => { setDirty(true); setBoxes(boxes.map(b => b === box ? { ...b, comment: e.target.value } : b)) }} />
         </div>)}
       </div>
       <div className="flex w-1/3 max-w-56 flex-col gap-2 border-l border-zinc-800 pl-3">
-        <span className="text-zinc-400">发送预览</span>
-        {preview ? <img className="min-h-0 flex-1 object-contain object-left-top" src={preview} alt="发送预览" />
+        <span className="truncate font-medium text-zinc-200">发送预览 · {scope === 'regions' ? '仅选区' : '整图'}</span>
+        {preview ? <button type="button" className="flex min-h-0 flex-1 flex-col items-start gap-1 text-cyan-200"
+          aria-label={zoomed ? '关闭原尺寸预览' : '查看原尺寸预览'} onClick={() => setZoomed(!zoomed)}>
+          <img className="min-h-0 max-w-full object-contain object-left-top" src={preview} alt="发送预览" />
+          <span className="shrink-0">{zoomed ? '收起' : '原尺寸预览'}</span>
+        </button>
           : <span className="text-zinc-500">{boxes.length ? '正在生成…' : '等待框选'}</span>}
       </div>
     </div>

@@ -49,6 +49,19 @@ describe('Agent presentations', () => {
     expect(files.getState().activeTabId).toBeNull()
   })
 
+  it('preserves in-progress annotations when a tool finishes and leaves a manual card', async () => {
+    const editor = document.createElement('div')
+    editor.dataset.browserEditor = 'active'
+    document.body.append(editor)
+    try {
+      const result = await present('present', { open: true, files: [file] }, 'a')
+      expect(result.opened).toBe(false)
+      expect(result.display?.state).toBe('hidden')
+      expect(result.files[0].path).toBe(file.path)
+      expect(files.getState().tabs).toHaveLength(0)
+    } finally { editor.remove() }
+  })
+
   it('retains the live view on first-send adoption and never transfers it on an unrelated switch', () => {
     chat.setState({ threadId: undefined, messages: [], isRunning: false })
     const id = openBrowser({ kind: 'web', url: 'http://localhost:4173/' })

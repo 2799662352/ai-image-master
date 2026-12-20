@@ -1,7 +1,8 @@
+import type { HitArea } from '../../../../shared/agentBrowser'
 import type { AgentAttachmentInput } from '../../../../types/agent'
 
 export type Point = { x: number; y: number }
-export type Selection = { id: string; a: Point; b: Point; comment: string }
+export type Selection = { id: string; a: Point; b: Point; comment: string; target?: HitArea }
 export type Scope = 'regions' | 'viewport'
 
 export function rectOf({ a, b }: Selection) {

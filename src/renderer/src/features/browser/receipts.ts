@@ -6,6 +6,8 @@ type Live = Receipt & {
   owner: string
   revision: number
   address?: string
+  shotRefs?: PageStatus['shotRefs']
+  mtime?: number
 }
 
 export const useReceipts = create<{ pages: Record<string, Live> }>(() => ({ pages: {} }))
@@ -31,7 +33,7 @@ export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
   const state = error ? 'failed' : !status.visible || !uncovered ? 'hidden'
     : !status.ready || status.loading ? 'loading' : 'displayed'
   const address = status.ready && status.url ? status.url : prev.address
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, revision, state, error, address } } }))
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, revision, state, error, address, shotRefs: status.shotRefs, mtime: status.mtime } } }))
   return true
 }
 
@@ -42,7 +44,8 @@ export function markDisplay(id: string, requestId: string, state: 'hidden' | 'fa
 }
 
 export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
-  if (target.kind === 'html') return original.kind === 'html' && original.path === target.path && original.mtime === target.mtime
+  if (target.kind === 'html') return original.kind === 'html' && original.path === target.path
+    && (page?.mtime ?? original.mtime) === target.mtime
   return original.kind === 'web' && (page?.address || original.url) === target.url
 }
 
