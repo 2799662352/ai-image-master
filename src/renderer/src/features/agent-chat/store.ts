@@ -4274,6 +4274,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     const agent = getAgentApi()
     if (!agent?.deleteThread) return
     await agent.deleteThread(threadId)
+    window.dispatchEvent?.(new CustomEvent('catimation:browser-dispose-thread', { detail: threadId }))
     const lifecycleGeneration = get().collabModeLifecycleSequence + 1
     addDeletedThreadTombstone(threadId, lifecycleGeneration)
     // Unblock any pending ask_user cards owned by the deleted thread (active view

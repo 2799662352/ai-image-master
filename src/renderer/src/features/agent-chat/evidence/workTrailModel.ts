@@ -66,6 +66,8 @@ export function activityBucket(item: ActivityItem): 'search' | 'read' | 'other' 
 // A tool call finishing doesn't mean a render finished. Name only the operation
 // we observed, leaving task progress and media results to their own cards.
 const toolLabels = new Map([
+  ['present', '提交交付文件'],
+  ['browser_open', '请求打开网页'],
   ['generate_image', '提交图片生成任务'],
   ['generate_images', '提交批量出图任务'],
   ['generate_video', '提交视频生成任务'],

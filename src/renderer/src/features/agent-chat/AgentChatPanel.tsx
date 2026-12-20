@@ -24,6 +24,7 @@ import { findModel, resolveModelSelection } from './models'
 import { createEventCoalescer } from './eventCoalescer'
 import { useAgentChatStore } from './store'
 import { useAgentWorkspaceStore } from '../agent-workspace/useAgentWorkspaceStore'
+import { observePages, openBrowser } from '../browser/pages'
 import { FileExplorerPanel } from '../file-explorer/FileExplorerPanel'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { FileTreeIcon } from '../file-explorer/icons'
@@ -44,6 +45,18 @@ export function AgentChatPanel() {
   const isOpen = useAgentChatStore((state) => state.isOpen)
   const messages = useAgentChatStore((state) => state.messages)
   const threadId = useAgentChatStore((state) => state.threadId)
+  useEffect(observePages, [])
+  useEffect(() => {
+    if (!isOpen) return
+    const newPage = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't' && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        openBrowser(undefined, true)
+      }
+    }
+    window.addEventListener('keydown', newPage)
+    return () => window.removeEventListener('keydown', newPage)
+  }, [isOpen])
   const editingMessageId = useAgentChatStore((state) => state.editingMessageId)
   const chatScrollRef = useRef<HTMLDivElement | null>(null)
   const { onScroll: onChatScroll } = useChatScroll({
@@ -424,11 +437,13 @@ export function AgentChatPanel() {
               </button>
             </div>
           </div>
-          <div className="mt-2 flex items-center justify-between gap-3 font-mono text-xs text-zinc-400">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-zinc-400">
             <span>
               {`Codex · ${codexStatus?.sandboxMode ?? '?'} · ${codexStatus?.approvalPolicy ?? '?'} · ${codexStatus?.webSearch ?? '?'}`}
             </span>
-            <span className="flex items-center gap-3">
+            <span className="flex flex-wrap items-center gap-x-3">
+              <button type="button" className="min-h-7 text-cyan-300 hover:text-cyan-100" title="打开浏览器 · Ctrl/Cmd+T 新建标签"
+                onClick={() => openBrowser()}>浏览器</button>
               <button
                 type="button"
                 onClick={() => {
@@ -573,7 +588,7 @@ export function AgentChatPanel() {
           </footer>
         )}
       </aside>
-      <FileExplorerPanel rightOffset={panelWidth + (sidebarOpen ? sidebarWidth : 0)} />
+      <FileExplorerPanel owner={threadId ?? 'new-chat'} rightOffset={panelWidth + (sidebarOpen ? sidebarWidth : 0)} />
       <ThreadSidebar />
       <Lightbox />
       <ThreadCommandPalette />

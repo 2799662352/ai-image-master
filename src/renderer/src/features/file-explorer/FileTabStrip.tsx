@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFileExplorerStore } from './store'
+import { Globe } from 'lucide-react'
 import { CloseIcon, DotIcon } from './icons'
 import { VscodeIcon } from './vscodeIcons'
 import type { FileTab } from './types'
 
-export function FileTabStrip() {
+export function FileTabStrip({ owner }: { owner?: string } = {}) {
   const { tabs, activeTabId, setActiveTab, closeTab, saveTab } = useFileExplorerStore()
   const scrollActiveTabToken = useFileExplorerStore((s) => s.scrollActiveTabToken)
   const [pendingClose, setPendingClose] = useState<FileTab | null>(null)
@@ -28,7 +29,7 @@ export function FileTabStrip() {
   if (tabs.length === 0) return null
   return (
     <div role="tablist" className="flex overflow-x-auto border-b border-cyan-500/15 bg-black/40">
-      {tabs.map((t) => {
+      {tabs.filter(t => !t.browser || t.browser.owner === owner).map((t) => {
         const active = t.id === activeTabId
         return (
           <div
@@ -50,7 +51,8 @@ export function FileTabStrip() {
                 <DotIcon className="text-cyan-300" />
               </span>
             )}
-            {t.kind !== 'canvas' && t.kind !== 'compare' && t.kind !== 'reference' && (
+            {t.browser && <Globe size={14} aria-hidden />}
+            {t.kind !== 'browser' && t.kind !== 'canvas' && t.kind !== 'compare' && t.kind !== 'reference' && (
               <VscodeIcon name={t.name} kind="file" className="h-3.5 w-3.5 shrink-0 select-none" />
             )}
             <span className="max-w-[180px] truncate">{t.name}</span>

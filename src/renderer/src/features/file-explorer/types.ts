@@ -15,7 +15,7 @@ export type FileNode = {
   children?: FileNode[]
 }
 
-export type FileTabKind = 'text' | 'image' | 'video' | 'audio' | 'pdf' | 'binary' | 'reference' | 'compare' | 'ai-change' | 'canvas'
+export type FileTabKind = 'text' | 'image' | 'video' | 'audio' | 'pdf' | 'binary' | 'reference' | 'compare' | 'ai-change' | 'canvas' | 'browser'
 
 export type FileTab = {
   id: string
@@ -31,6 +31,7 @@ export type FileTab = {
    * Synthetic reference tabs keep `path` empty so file watcher events cannot
    * accidentally match them as real filesystem tabs.
    */
+  browser?: { owner: string; nativeOwner: string; target: import('../../../../shared/agentBrowser').PreviewTarget; phone?: boolean }
   referenceKey?: string
   reference?: AgentReference
   aiChangeKey?: string

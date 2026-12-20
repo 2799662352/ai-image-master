@@ -107,7 +107,7 @@ export function extractMediaDownloadName(url: string, osPath: string): string {
  * 实现照 Electron 内部的 `makeStreamFromFileInfo`:`createReadStream` 带 start/end,
  * 经 `Readable.toWeb` 变成 WHATWG 流 —— 按需读盘,整份文件不进内存。
  */
-async function serveMedia(
+export async function serveMedia(
   osPath: string,
   rangeHeader: string | null,
   downloadName?: string,
@@ -229,6 +229,7 @@ export function registerLocalFileScheme(): void {
       },
     },
     // registerSchemesAsPrivileged 只认最后一次调用,所有自定义 scheme 都得在这一个数组里。
+    { scheme: 'cat-preview', privileges: { standard: true, secure: true, stream: true } },
     VOICE_MODEL_SCHEME_PRIVILEGES,
   ])
 }
@@ -322,6 +323,16 @@ export function installLocalFileFrameGuard(ses: Session): void {
       })
     }
     callback({ cancel: !allow })
+  })
+}
+
+/** Only dedicated, ephemeral HTML partitions may install this policy.
+ * The application session must retain installLocalFileFrameGuard exclusively.
+ */
+export function guardPreviewPartition(ses: Session): void {
+  if (ses === session.defaultSession) throw new Error('Local preview needs an isolated partition')
+  ses.webRequest.onBeforeRequest((request, respond) => {
+    respond({ cancel: !/^(cat-preview:|data:|blob:)/.test(request.url) })
   })
 }
 

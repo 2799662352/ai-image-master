@@ -1,0 +1,104 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useFileExplorerStore as files } from '../../file-explorer/store'
+import { useAgentChatStore as chat } from '../../agent-chat/store'
+import { openBrowser, observePages, present } from '../pages'
+import { DeliveryCards } from '../DeliveryCards'
+import { useBrowserNotes, addNotesToMessage, NoteChips } from '../annotations'
+
+const stat = vi.fn()
+const request = vi.fn(async () => {})
+const file = { path: '/work/film.html', description: '导演提案' }
+let stop: () => void
+beforeEach(() => {
+  stat.mockResolvedValue({ ok: true, mtime: 123, size: 234 })
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true, value: { agentBrowser: { request }, fs: { stat } },
+  })
+  files.setState({ tabs: [], activeTabId: null, fxOpen: false })
+  chat.setState({ threadId: 'a', isOpen: true, input: '', attachments: [] })
+  stop = observePages()
+})
+afterEach(() => {
+  cleanup()
+  stop()
+  vi.clearAllMocks()
+  useBrowserNotes.setState({ notes: [] })
+  Reflect.deleteProperty(window, 'electronAPI')
+})
+
+describe('Agent presentations', () => {
+  it('keeps background calls and unowned calls from touching the screen', async () => {
+    const id = openBrowser()
+    await expect(present('present', { files: [file], open: true })).rejects.toThrow('归属')
+    expect((await present('browser_open', { url: 'https://example.org' }, 'b')).opened).toBe(false)
+    const delivering = present('present', { files: [file], open: true }, 'a')
+    chat.setState({ threadId: 'b' })
+    expect((await delivering).opened).toBe(false)
+    expect(files.getState().activeTabId).toBeNull()
+    const b = openBrowser()
+    expect(b).not.toBe(id)
+    chat.setState({ threadId: 'a' })
+    expect(files.getState().activeTabId).toBe(id)
+    const nativeOwner = files.getState().tabs.find(t => t.id === id)!.browser!.nativeOwner
+    await files.getState().closeTab(id)
+    expect(request).toHaveBeenCalledWith({ id, owner: nativeOwner, action: 'close' })
+    expect(files.getState().activeTabId).toBeNull()
+  })
+
+  it('retains the live view on first-send adoption and never transfers it on an unrelated switch', () => {
+    chat.setState({ threadId: undefined, messages: [], isRunning: false })
+    const id = openBrowser({ kind: 'web', url: 'http://localhost:4173/' })
+    const nativeOwner = files.getState().tabs[0].browser!.nativeOwner
+    chat.setState({ isRunning: true, messages: [{ id: 'first', role: 'user', items: [], createdAt: 10 }] })
+    chat.setState({ threadId: 'new-id' })
+    expect(files.getState().tabs[0].browser).toMatchObject({ nativeOwner, owner: 'new-id' })
+    expect(files.getState().activeTabId).toBe(id)
+    chat.setState({ threadId: 'b', isRunning: false })
+    expect(files.getState().activeTabId).toBeNull()
+    chat.setState({ threadId: 'new-id' })
+    expect(files.getState().activeTabId).toBe(id)
+  })
+
+  it('validates the whole batch before opening and reuses an existing preview', async () => {
+    stat.mockResolvedValueOnce({ ok: true, mtime: 1, size: 5 }).mockResolvedValueOnce({ ok: false })
+    await expect(present('present', { files: [file, { path: '/no' }], open: true }, 'a')).rejects.toThrow()
+    expect(files.getState().fxOpen).toBe(false)
+    const args = { files: [file], open: true }
+    const { opened, files: result } = await present('present', args, 'a')
+    expect(opened).toBe(true)
+    expect(result[0]).toMatchObject({ ...file, mtime: 123 })
+    await present('present', args, 'a')
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('shows file changes before opening the current version from persisted history', async () => {
+    const presentation = await present('present', { files: [file], open: false }, 'a')
+    render(<DeliveryCards message={{ role: 'assistant', id: 'm', createdAt: 1, items: [{
+      type: 'activity', kind: 'mcpToolCall', id: 'a', startedAt: 1, endedAt: 2, status: 'success', presentation,
+    }] }} />)
+    stat.mockResolvedValue({ ok: true, mtime: 456, size: 234 })
+    fireEvent.click(screen.getByText('打开预览'))
+    await screen.findByText('打开当前文件')
+    expect(files.getState().tabs).toHaveLength(0)
+    fireEvent.click(screen.getByText('打开当前文件'))
+    await waitFor(() => expect(files.getState().tabs[0]?.browser?.target).toMatchObject({ mtime: 456 }))
+  })
+
+  it('submits only the owned annotated screenshot, preserves edits and respects attachment limits', () => {
+    const attachment = { name: 'marked.png', mime: 'image/png', size: 10, buffer: new ArrayBuffer(10) }
+    const note = { id: 'n', owner: 'a', source: 'film.html', comments: ['移到左侧', '标题'], attachment }
+    useBrowserNotes.setState({ notes: [note, { ...note, owner: 'b', id: 'other' }] })
+    render(<NoteChips owner="a" />)
+    fireEvent.change(screen.getByDisplayValue('标题'), { target: { value: '标题放大' } })
+    chat.setState({ attachments: Array.from({ length: 20 }, () => attachment) })
+    expect(addNotesToMessage('a', 20)).toBe(false)
+    expect(addNotesToMessage('b', 20)).toBe(false)
+    chat.setState({ attachments: [] })
+    expect(useBrowserNotes.getState().notes).toHaveLength(2)
+    expect(addNotesToMessage('a', 20)).toBe(true)
+    expect(chat.getState().attachments).toHaveLength(1)
+    expect(chat.getState().input).toContain('2. 标题放大')
+    expect(useBrowserNotes.getState().notes.map(n => n.owner)).toEqual(['b'])
+  })
+})

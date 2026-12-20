@@ -236,6 +236,7 @@ export interface DelegationSnapshot {
 }
 
 export interface ActivityItem extends BaseItem {
+  presentation?: import('../shared/agentBrowser').Presentation
   type: 'activity'
   kind: string
   label?: string

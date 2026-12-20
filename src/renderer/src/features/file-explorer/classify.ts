@@ -9,6 +9,7 @@ export const TEXT_EXT = new Set([
   'tsx',
   'json',
   'html',
+  'htm',
   'css',
   'md',
   'py',

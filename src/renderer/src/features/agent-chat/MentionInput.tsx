@@ -7,6 +7,7 @@ import { CollabModeControl } from './CollabModeControl'
 import { ModelPicker } from './ModelPicker'
 import { ImageChannelPicker } from './ImageChannelPicker'
 import { useToolbarCompact } from './toolbarCompact'
+import { NoteChips, addNotesToMessage, useBrowserNotes } from '../browser/annotations'
 import { ReferenceChip } from './references/ReferenceChip'
 import { makeFileReference } from './references/referenceUtils'
 import { useAgentChatStore, type PluginMentionCandidate } from './store'
@@ -1641,8 +1642,10 @@ export function MentionInput() {
     return true
   }
 
+  const noteOwner = threadId ?? 'new-chat'
+  const hasNotes = useBrowserNotes(s => !isEditing && s.notes.some(n => n.owner === noteOwner))
   const submitDisabled = modelSelectionPending || (isRunning && !isEditing && !threadId)
-    || (!input.trim() && attachments.length === 0 && pendingReferences.length === 0)
+    || (!hasNotes && !input.trim() && attachments.length === 0 && pendingReferences.length === 0)
 
   function stopReply(): void {
     textareaRef.current?.focus({ preventScroll: true })
@@ -1663,7 +1666,7 @@ export function MentionInput() {
     if (dictating && (handled || !useVoiceStore.getState().settings.continuousListening)) {
       getVoiceSession().stopListening()
     }
-    if (!handled) void submitAction()
+    if (!handled && (!hasNotes || addNotesToMessage(noteOwner, MAX_ATTACHMENTS))) void submitAction()
   }
 
   return (
@@ -1701,6 +1704,7 @@ export function MentionInput() {
         runSubmit()
       }}
     >
+      {hasNotes && <NoteChips owner={noteOwner} />}
       {attachments.some(isImageAttachment) || standaloneFileAttachments.length > 0 || pendingReferences.length > 0 ? (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {/* Staged IMAGES are 56px thumbnail tiles (design D2/D5) — buffer-backed ones

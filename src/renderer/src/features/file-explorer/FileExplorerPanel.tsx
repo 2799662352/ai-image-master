@@ -10,6 +10,7 @@ import {
   PanelRightExpandIcon,
 } from './icons'
 import { FileTabStrip } from './FileTabStrip'
+import { BrowserPane } from '../browser/BrowserPane'
 import { LatestPreviewBanner } from './LatestPreviewBanner'
 import { FileOpenErrorBanner } from './FileOpenErrorBanner'
 import { FileViewer } from './FileViewer'
@@ -60,7 +61,9 @@ function parentDirOf(p: string): string {
  * the hidden layer inert. Unmount (and canvasBridge.setEditor(null)) now only
  * happens when the canvas tab itself is CLOSED.
  */
-export function ViewerHost() {
+export function ViewerHost({ owner, full = false, toggleFull = () => {} }: {
+  owner?: string; full?: boolean; toggleFull?: () => void
+} = {}) {
   const { tabs, activeTabId } = useFileExplorerStore()
   const canvasTab = tabs.find((t) => t.kind === 'canvas')
   const activeTab = tabs.find((t) => t.id === activeTabId)
@@ -76,7 +79,9 @@ export function ViewerHost() {
           <CanvasSection />
         </div>
       )}
-      {!canvasActive && <ActiveViewer tab={activeTab} />}
+      {activeTab?.browser && activeTab.browser.owner === owner
+        ? <BrowserPane key={activeTab.id} tab={activeTab} full={full} toggleFull={toggleFull} />
+        : !canvasActive && <ActiveViewer tab={activeTab} />}
     </div>
   )
 }
@@ -130,7 +135,12 @@ function ActiveViewer({ tab }: { tab: FileTab | undefined }) {
   }
 }
 
-export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
+export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number; owner?: string }) {
+  const browserId = useFileExplorerStore(s => s.tabs.find(t => t.id === s.activeTabId && t.browser && t.browser.owner === owner)?.id)
+  const [expanded, setExpanded] = useState<string>()
+  const full = !!browserId && expanded === browserId
+  const toggleFull = () => setExpanded(full ? undefined : browserId)
+  useEffect(() => { setExpanded(undefined) }, [browserId])
   const fxOpen = useFileExplorerStore((s) => s.fxOpen)
   const fxCollapsed = useFileExplorerStore((s) => s.fxCollapsed)
   const fxViewerCollapsed = useFileExplorerStore((s) => s.fxViewerCollapsed)
@@ -284,10 +294,10 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
 
   useEffect(() => {
     // 收起时同样不抢键 —— 面板视觉上不存在,快捷键应回到底下的经典界面。
-    if (!fxOpen || fxCollapsed) return undefined
+    if (!fxOpen || fxCollapsed || (browserId && !fxViewerCollapsed)) return undefined
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [fxOpen, fxCollapsed, handleKeyDown])
+  }, [fxOpen, fxCollapsed, handleKeyDown, browserId, fxViewerCollapsed])
 
   if (!fxOpen) return null
 
@@ -314,7 +324,8 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
       // 完全可交互。transform 仅在收起时内联注入 —— 展开态不留 transform,
       // 避免给面板内 fixed 定位后代(tldraw 菜单等)造出 containing block。
       style={{
-        right: rightOffset,
+        right: full && !fxCollapsed && !viewerOnly ? 0 : rightOffset,
+        zIndex: full && !fxCollapsed && !viewerOnly ? 40020 : undefined,
         ...(fxCollapsed ? { transform: 'translateX(-100%)', visibility: 'hidden' as const } : {}),
       }}
       className={`fixed bottom-0 left-0 top-0 z-[40000] flex flex-col outline-none ${
@@ -331,7 +342,7 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
       >
         <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-cyan-200/70">
           <FileTreeIcon />
-          Files
+          {browserId && !viewerOnly ? '浏览器' : 'Files'}
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -367,6 +378,7 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
       </header>
 
       <div className="flex min-h-0 flex-1">
+        {(!browserId || viewerOnly) && <>
         <div
           style={{ width: fxTreeWidth }}
           className={`overflow-hidden border-r ${
@@ -391,16 +403,17 @@ export function FileExplorerPanel({ rightOffset }: { rightOffset: number }) {
           className={`w-1 cursor-col-resize hover:bg-cyan-400/30 ${viewerOnly ? 'pointer-events-auto' : ''}`}
         />
 
+        </>}
         <div
           data-testid="fx-viewer-column"
           aria-hidden={viewerOnly}
           className={`flex min-w-0 flex-1 flex-col ${viewerOnly ? 'pointer-events-none invisible' : ''}`}
         >
           <FileOpenErrorBanner />
-          <LatestPreviewBanner />
-          <FileTabStrip />
+          {!browserId && <LatestPreviewBanner />}
+          <FileTabStrip owner={owner} />
           <div className="min-h-0 flex-1 overflow-auto bg-black/40">
-            <ViewerHost />
+            <ViewerHost owner={owner} full={full} toggleFull={toggleFull} />
           </div>
         </div>
       </div>

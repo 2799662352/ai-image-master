@@ -65,6 +65,7 @@ import { saveAudioHistoryFile, readAudioHistoryFile, deleteAudioHistoryFile } fr
 import { registerAttachmentsTreeIpc, wireAttachmentBroadcast } from './file-explorer/AttachmentTreeProvider'
 import { AttachmentDirWatcher } from './file-explorer/AttachmentDirWatcher'
 import { registerFsIpc } from './file-explorer/fsIpc'
+import { attachAgentBrowser } from './browser/agentBrowser'
 import { registerProjectFileIpc } from './services/videoWorkbench/projectFileIpc'
 import { registerVideoBadcaseIpc } from './services/videoBadcase/ipc'
 import { registerWorkbenchBackupIpc } from './services/workbenchBackup/ipc'
@@ -568,6 +569,7 @@ function createWindow(): void {
   // 平台余额：出网时把标记头换成真凭据。必须用同一个 session 对象 ——
   // 用 session.defaultSession 在设了 partition 的窗口上会挂错地方。
   installGatewayHeaderInjector(mainWindow.webContents.session)
+  attachAgentBrowser(mainWindow)
 
   // 安全: 设置 Content Security Policy
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {

@@ -582,6 +582,7 @@ export type {
 }
 
 export interface ElectronAPI {
+  agentBrowser: import('../shared/agentBrowser').BrowserBridge
   isElectron: boolean
   // AI Skills
   loadSkills: () => Promise<Record<string, string>>
@@ -1104,6 +1105,10 @@ function safeOnWithCleanup<T>(
  * 所有方法都通过 IPC 与主进程通信
  */
 const electronAPI: ElectronAPI = {
+  agentBrowser: {
+    request: command => safeInvoke('agent-browser:request', command),
+    subscribe: cb => safeOnWithCleanup('agent-browser:status', cb, ['agent-browser:status']),
+  },
   isElectron: true,
 
   // ============ 图片存储 ============
