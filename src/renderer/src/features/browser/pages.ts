@@ -2,7 +2,7 @@ import { isHtml, webAddress, type BrowserBridge, type PreviewTarget, type Presen
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
-import { useBrowserNotes } from './annotations'
+import { useBrowserNotes } from './drafts'
 import { purgeSnapshots } from './snapshots'
 import { beginDisplay, forgetDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
 

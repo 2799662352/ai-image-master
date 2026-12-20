@@ -6,6 +6,7 @@ import type { FileTab } from '../file-explorer/types'
 import { browserApi, nameOf, openBrowser, patchTab, prefersExternal, setExternal } from './pages'
 import { displayStatus, markDisplay } from './receipts'
 import { AnnotationEditor } from './annotations'
+import type { CaptureInfo } from './drafts'
 import { rememberSnapshot, snapshotFor, snapshotKey } from './snapshots'
 
 function PageLimit({ owner, current, retry }: { owner: string; current: string; retry: () => void }) {
@@ -39,7 +40,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const [address, setAddress] = useState(initial)
   const [external, setPreference] = useState(prefersExternal)
   const [error, setError] = useState('')
-  const [shot, setShot] = useState<{ image: string; source: string }>()
+  const [shot, setShot] = useState<{ image: string; source: string; capture: CaptureInfo }>()
   const viewport = useRef<HTMLDivElement>(null)
   const uncovered = useRef(false)
   const canShow = () => {
@@ -164,10 +165,12 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     else void api?.request({ id, owner, action: 'navigate', url }).catch(failed)
   }
   async function capture() {
-    if (!status || !api) return
+    const bounds = viewport.current?.getBoundingClientRect()
+    if (!status || !api || !bounds || !canShow()) return
+    const capture = { tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height) }
     try {
       const image = await api.request({ id, owner, action: 'capture', revision: status.revision })
-      if (image) setShot({ image, source: target.kind === 'html'
+      if (image && canShow()) setShot({ image, capture, source: target.kind === 'html'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
         : new URL(status.url).origin })
     } catch (err) { failed(err) }

@@ -1,11 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
 import { openBrowser, observePages, present } from '../pages'
 import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
-import { useBrowserNotes, addNotesToMessage, NoteChips } from '../annotations'
+import { NoteChips } from '../annotations'
+import { useBrowserNotes, submitNotes, type Note } from '../drafts'
 
 const stat = vi.fn()
 const request = vi.fn(async () => {})
@@ -93,20 +94,27 @@ describe('Agent presentations', () => {
     await waitFor(() => expect(files.getState().tabs[0]?.browser?.target).toMatchObject({ mtime: 456 }))
   })
 
-  it('submits only the owned annotated screenshot, preserves edits and respects attachment limits', () => {
-    const attachment = { name: 'marked.png', mime: 'image/png', size: 10, buffer: new ArrayBuffer(10) }
-    const note = { id: 'n', owner: 'a', source: 'film.html', comments: ['移到左侧', '标题'], attachment }
+  it('submits only the owned screenshot, preserves edits and respects limits', async () => {
+    const attachment = { name: 'other.png', mime: 'image/png', size: 10, buffer: new ArrayBuffer(10) }
+    const note: Note = {
+      id: 'n', owner: 'a', capture: { tabId: 'test', revision: 4, width: 600, height: 480 }, source: 'film.html', scope: 'regions', original: 'never sent',
+      preview: 'data:image/png;base64,AQID',
+      boxes: ['移到左侧', '标题'].map((comment, i) => ({
+        id: String(i), comment, a: { x: 0, y: 0 }, b: { x: 1, y: 1 },
+      })),
+    }
     useBrowserNotes.setState({ notes: [note, { ...note, owner: 'b', id: 'other' }] })
     render(<NoteChips owner="a" />)
     fireEvent.change(screen.getByDisplayValue('标题'), { target: { value: '标题放大' } })
-    chat.setState({ attachments: Array.from({ length: 20 }, () => attachment) })
-    expect(addNotesToMessage('a', 20)).toBe(false)
-    expect(addNotesToMessage('b', 20)).toBe(false)
-    chat.setState({ attachments: [] })
+    const send = vi.fn(async ({ confirm }) => confirm())
+    await expect(submitNotes('a', Array(20).fill(attachment), 20, send)).rejects.toThrow('上限')
+    expect(send).not.toHaveBeenCalled()
     expect(useBrowserNotes.getState().notes).toHaveLength(2)
-    expect(addNotesToMessage('a', 20)).toBe(true)
-    expect(chat.getState().attachments).toHaveLength(1)
-    expect(chat.getState().input).toContain('2. 标题放大')
+    await act(() => submitNotes('a', [attachment], 20, send))
+    expect(send.mock.calls[0][0]).toMatchObject({
+      text: expect.stringContaining('附图 2 · film.html · 仅选区\n1. 移到左侧\n2. 标题放大'),
+      images: [{ size: 3, mime: 'image/png' }],
+    })
     expect(useBrowserNotes.getState().notes.map(n => n.owner)).toEqual(['b'])
   })
 })

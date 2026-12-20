@@ -61,6 +61,7 @@ import {
 import { contextUsedPercent } from './contextWindowDefaults'
 import { DEFAULT_IMAGE_CHANNEL_ID, isSelectableImageChannel } from './imageChannels'
 import { useFileExplorerStore } from '../file-explorer/store'
+import type { BrowserSubmission } from '../browser/drafts'
 import {
   captureImageInsertCursor,
   rehydrateCodexArtifacts,
@@ -841,7 +842,7 @@ interface AgentChatState extends ModelRoutingSlice {
   clearGoal: () => Promise<void>
   /** Kick off real native history compaction (thread/compact/start). */
   compact: () => Promise<void>
-  send: () => Promise<void>
+  send: (batch?: BrowserSubmission) => Promise<void>
   /**
    * Replay a failed send: drops the failed bubble + snapshot, seeds the
    * composer from the snapshot, and re-runs the full `send()` pipeline
@@ -855,7 +856,7 @@ interface AgentChatState extends ModelRoutingSlice {
    * No-op unless a turn is running on the active thread. The steered output
    * arrives on the same turn's existing event stream.
    */
-  steer: () => Promise<void>
+  steer: (batch?: BrowserSubmission) => Promise<void>
   /**
    * Enter edit mode for a previous user message. Backs up any in-flight
    * draft, then seeds the global `input` with the message's text so the
@@ -2915,10 +2916,10 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       set({ error: error instanceof Error ? error.message : String(error) })
     }
   },
-  send: async () => {
+  send: async (batch) => {
     const state = get()
-    const content = state.input.trim()
-    const attachments = state.attachments
+    const content = [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
+    const attachments = batch ? [...state.attachments, ...batch.images] : state.attachments
     const references = state.pendingReferences
     // One-shot canvas-open hook: rides this turn as a hidden prefix so Codex is
     // canvas-aware without mutating the visible user message. See notifyCanvasOpened.
@@ -3047,6 +3048,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         collaborationModeKind: state.collabModeKind,
         planReasoningEffort: selectEffectivePlanReasoningEffort(state),
       })
+      batch?.confirm()
       const wasNewThread = state.threadId == null
       // sendMessage 要等主进程「受理」回合(全局串行的准入队列、新对话的 thread/start、
       // 附件落盘)才返回,期间用户完全可以点去别的对话。乐观气泡还在当前视图里 =
@@ -3214,6 +3216,25 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
                 },
               }
             : {}
+        if (batch) {
+          // The editable, thread-owned batch is the only retry surface. Don't
+          // create a second failed-message snapshot with the same PNGs.
+          const withoutOptimistic = (m: Message) => m.id !== userMsg.id
+          const base = { ...requeuedNotices, runningByThread }
+          if (onSenderView) return {
+            ...base, isRunning: false, error: errorMessage,
+            messages: current.messages.filter(withoutOptimistic),
+            input: current.input || state.input,
+            attachments: [...state.attachments, ...current.attachments],
+            pendingReferences: [...state.pendingReferences, ...current.pendingReferences],
+            pendingCanvasContext: current.pendingCanvasContext ?? canvasContext,
+          }
+          const slice = state.threadId && current.threadSlices[state.threadId]
+          if (!slice || !state.threadId) return base
+          return { ...base, threadSlices: { ...current.threadSlices, [state.threadId]: {
+            ...slice, isRunning: false, error: errorMessage, messages: slice.messages.filter(withoutOptimistic),
+          } } }
+        }
         const snapshot = {
           content,
           attachments,
@@ -3254,6 +3275,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
           runningByThread,
         }
       })
+      if (batch) releaseMessageBlobs([userMsg], get())
       if (!onSenderView && !state.threadId) {
         // 离开的是一个还没拿到 id 的新对话:屏上没有它的气泡,也不该把错误挂到
         // 用户正在看的另一个对话上 —— 用一条全局提示告知。
@@ -3299,10 +3321,10 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       pendingReferences: draft.pendingReferences,
     })
   },
-  steer: async () => {
+  steer: async (batch) => {
     const state = get()
-    const content = state.input.trim()
-    const attachments = state.attachments
+    const content = [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
+    const attachments = batch ? [...state.attachments, ...batch.images] : state.attachments
     const references = state.pendingReferences
     // Mirror send(): never inject input while a model-selection transaction
     // may be restarting the backend Channel.
@@ -3310,7 +3332,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     // Steering only makes sense mid-turn on an existing thread. If nothing is
     // running, defer to a normal send so a stray call never silently drops input.
     if (!state.isRunning || !state.threadId) {
-      await get().send()
+      await get().send(batch)
       return
     }
     if (!content && attachments.length === 0 && references.length === 0) return
@@ -3381,6 +3403,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
         collaborationModeKind: state.collabModeKind,
         planReasoningEffort: selectEffectivePlanReasoningEffort(state),
       })
+      batch?.confirm()
       if (result.userMessageItems && result.userMessageItems.length > 0) {
         const canonicalItems = result.userMessageItems
         const replaced = get().messages.find((m) => m.id === userMsg.id)
@@ -3401,11 +3424,20 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     } catch (error) {
       // Steer rejected (turn already ended, or no active turn): drop the
       // optimistic bubble and restore the draft so the user can resend it.
+      if (batch && get().threadId !== threadId) {
+        const slice = get().threadSlices[threadId]
+        if (slice) set(current => ({ threadSlices: { ...current.threadSlices, [threadId]: {
+          ...slice, error: '标注发送失败，可返回草稿重试。',
+          messages: slice.messages.filter(m => m.id !== userMsg.id),
+        } } }))
+        releaseMessageBlobs([userMsg], get())
+        return
+      }
       const dropped = get().messages.filter((m) => m.id === userMsg.id)
       set((current) => ({
-        input: content,
-        attachments,
-        pendingReferences: references,
+        input: batch ? current.input || state.input : content,
+        attachments: batch ? [...state.attachments, ...current.attachments] : attachments,
+        pendingReferences: batch ? [...references, ...current.pendingReferences] : references,
         error: error instanceof Error ? error.message : String(error),
         messages: current.messages.filter((m) => m.id !== userMsg.id),
       }))

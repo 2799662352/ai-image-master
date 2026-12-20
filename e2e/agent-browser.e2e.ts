@@ -7,7 +7,9 @@ import { join } from 'node:path'
 test('Agent browser shares the rendered page with annotation, preserves tabs and releases guests', async ({ page, electronApp }) => {
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end('<title>Preview fixture</title><h1>Live preview</h1><input value="sample">')
+    res.end(`<title>Preview fixture</title><style>body{margin:0;background:#ff00ff}
+      div{position:absolute;left:5%;width:80%;height:17%;top:2%;background:#00ff00}
+      div+div{top:31%;background:#ff0000}</style><div>Live preview</div><div>Second</div>`)
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -33,6 +35,7 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await page.getByRole('button', { name: '手机宽度' }).click()
     await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '返回分屏' }).click()
+    await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '标注', exact: true }).click()
     const area = page.getByTestId('region-surface')
     await expect(area).toBeVisible()
@@ -52,22 +55,78 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     }
     await page.getByLabel('标注 1', { exact: true }).fill('片名左移')
     await page.getByLabel('标注 2', { exact: true }).fill('换成右对齐')
+    const preview = page.getByRole('img', { name: '发送预览' })
+    async function pixels() {
+      await expect(preview).toBeVisible()
+      return preview.evaluate(async (img: HTMLImageElement) => {
+        await img.decode()
+        const c = document.createElement('canvas')
+        c.width = img.naturalWidth
+        c.height = img.naturalHeight
+        const ctx = c.getContext('2d')!
+        ctx.drawImage(img, 0, 0)
+        const data = ctx.getImageData(0, 0, c.width, c.height).data
+        const colors = { green: 0, red: 0, magenta: 0 }
+        for (let i = 0; i < data.length; i += 4) {
+          const [r,g,b] = [data[i], data[i+1], data[i+2]]
+          if (r > 220 && b > 220 && g < 40) colors.magenta++
+          if (r > 220 && g < 40 && b < 40) colors.red++
+          if (g > 220 && r < 40 && b < 40) colors.green++
+        }
+        return colors
+      })
+    }
+    expect((await pixels()).magenta).toBe(0)
+    expect((await pixels()).green).toBeGreaterThan(0)
+    expect((await pixels()).red).toBeGreaterThan(0)
+    await page.getByRole('button', { name: '整张可见画面' }).click()
+    await expect.poll(async () => (await pixels()).magenta).toBeGreaterThan(0)
+    await page.getByRole('button', { name: '仅发送选区' }).click()
+    await page.getByLabel('删除标注 1', { exact: true }).click()
+    expect((await pixels()).green).toBe(0)
+    await page.getByText('撤销删除').click()
+    await page.getByLabel('上移标注 2', { exact: true }).click()
+    await expect(page.getByLabel('标注 1', { exact: true })).toHaveValue('换成右对齐')
+    await page.getByLabel('下移标注 1', { exact: true }).click()
+    await expect.poll(async () => (await pixels()).green).toBeGreaterThan(0)
+    expect((await pixels()).magenta).toBe(0)
+    const expected = await preview.getAttribute('src')
     await page.getByText('加入草稿 2').click()
     await expect(page.getByText(/2 条网页标注/)).toBeVisible()
     await expect.poll(async () => (await live())?.visible).toBe(true)
     // Capture the composer payload locally. No auth, model, or external services.
     await page.evaluate(() => {
       const w = window as any
+      w.attempts = 0
       w.electronAPI.agent.sendMessage = async (args: any) => {
+        if (!w.attempts++) throw new Error('模拟发送失败')
+        const bytes = new Uint8Array(args.attachments[0].buffer)
+        let raw = ''
+        for (const byte of bytes) raw += String.fromCharCode(byte)
+        w.png = 'data:image/png;base64,' + btoa(raw)
         w.lastAnnotation = [args.content, args.attachments.length, args.attachments[0].mime]
         return { threadId: 'browser-fixture' }
       }
     })
-    await page.locator('.agent-composer button[type=submit]').last().click()
+    const submit = page.locator('.agent-composer button[type=submit]').last()
+    await submit.click()
+    await expect(page.getByText('模拟发送失败')).toBeVisible()
+    await page.getByText(/2 条网页标注/).click()
+    await expect(page.getByRole('img', { name: '即将发送的标注图' })).toHaveAttribute('src', expected!)
+    await page.getByText('调整选区与顺序').click()
+    await expect(page.getByRole('dialog', { name: '调整网页标注' })).toBeVisible()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await expect(page.getByLabel('标注 2', { exact: true })).toHaveValue('换成右对齐')
+    await page.getByText('保存修改 2').click()
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await page.getByLabel('修改意见 1').fill('缩小片名')
+    await submit.click()
     await expect.poll(() => page.evaluate(() => (window as any).lastAnnotation)).toEqual([
       expect.stringContaining('2. 换成右对齐'), 1, 'image/png',
     ])
     await expect.poll(async () => (await live())?.visible).toBe(true)
+    expect(await page.evaluate(() => (window as any).png)).toBe(expected)
+    await expect(page.getByText(/2 条网页标注/)).toHaveCount(0)
     await page.getByRole('button', { name: '新建浏览器标签' }).click()
     await expect.poll(async () => (await live())?.visible).toBe(false)
     await page.getByText('Preview fixture', { exact: true }).click()
@@ -139,6 +198,7 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await page.mouse.move(localBox.x + localBox.width * 0.58, localBox.y + localBox.height * 0.55)
     await page.mouse.up()
     await page.getByLabel('标注 1', { exact: true }).fill('片名往左一点，保留海平线。')
+    await expect(preview).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('annotation.png') })
     await page.getByText('加入草稿 1').click()
     await page.getByRole('button', { name: 'Close 潮汐之间' }).click()

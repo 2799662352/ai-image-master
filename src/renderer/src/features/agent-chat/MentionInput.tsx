@@ -7,7 +7,8 @@ import { CollabModeControl } from './CollabModeControl'
 import { ModelPicker } from './ModelPicker'
 import { ImageChannelPicker } from './ImageChannelPicker'
 import { useToolbarCompact } from './toolbarCompact'
-import { NoteChips, addNotesToMessage, useBrowserNotes } from '../browser/annotations'
+import { NoteChips } from '../browser/annotations'
+import { submitNotes, useBrowserNotes } from '../browser/drafts'
 import { ReferenceChip } from './references/ReferenceChip'
 import { makeFileReference } from './references/referenceUtils'
 import { useAgentChatStore, type PluginMentionCandidate } from './store'
@@ -1644,7 +1645,8 @@ export function MentionInput() {
 
   const noteOwner = threadId ?? 'new-chat'
   const hasNotes = useBrowserNotes(s => !isEditing && s.notes.some(n => n.owner === noteOwner))
-  const submitDisabled = modelSelectionPending || (isRunning && !isEditing && !threadId)
+  const sendingNotes = useBrowserNotes(s => !isEditing && s.notes.some(n => n.owner === noteOwner && n.pending))
+  const submitDisabled = modelSelectionPending || sendingNotes || (isRunning && !isEditing && !threadId)
     || (!hasNotes && !input.trim() && attachments.length === 0 && pendingReferences.length === 0)
 
   function stopReply(): void {
@@ -1666,7 +1668,12 @@ export function MentionInput() {
     if (dictating && (handled || !useVoiceStore.getState().settings.continuousListening)) {
       getVoiceSession().stopListening()
     }
-    if (!handled && (!hasNotes || addNotesToMessage(noteOwner, MAX_ATTACHMENTS))) void submitAction()
+    if (handled) return
+    if (!hasNotes) { void submitAction(); return }
+    const active = useAgentChatStore.getState()
+    if ((active.threadId ?? 'new-chat') !== noteOwner || active.editingMessageId) return
+    void submitNotes(noteOwner, active.attachments, MAX_ATTACHMENTS, active.isRunning ? active.steer : active.send)
+      .catch(e => setError(e instanceof Error ? e.message : '无法发送标注。'))
   }
 
   return (
