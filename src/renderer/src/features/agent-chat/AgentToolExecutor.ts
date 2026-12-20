@@ -4,6 +4,7 @@ import type { HistoryDataService } from '../history'
 import type { ImageViewer } from '../image-viewer'
 import { isTabName, useTabStore } from '../../stores/useTabStore'
 import { useFileExplorerStore } from '../file-explorer/store'
+import { present } from '../browser/pages'
 import { useAgentChatStore } from './store'
 import {
   DEFAULT_IMAGE_CHANNEL_ID,
@@ -349,6 +350,9 @@ export class AgentToolExecutor {
         return this.queryHistory(params as QueryHistoryToolParams)
       case 'open_image_viewer':
         return this.openImageViewer(params as OpenImageViewerToolParams)
+      case 'present':
+      case 'browser_open':
+        return present(toolName, params, threadId)
       case 'navigate_page':
         return this.navigatePage(params as NavigatePageToolParams)
       case 'ask_user':

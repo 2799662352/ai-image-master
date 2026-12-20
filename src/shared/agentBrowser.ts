@@ -1,0 +1,58 @@
+/** Renderer and main exchange only plain records. A page is never given this bridge. */
+export type PreviewTarget = { kind: 'web'; url: string } | { kind: 'html'; path: string; mtime?: number }
+export type PageKey = { id: string; owner: string }
+export type PageBounds = { x: number; y: number; width: number; height: number }
+export type PageCommand = PageKey & (
+  | { action: 'show'; target: PreviewTarget; bounds: PageBounds }
+  | { action: 'navigate'; url: string }
+  | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
+  | { action: 'capture' | 'thumbnail'; revision: number }
+)
+export interface PageStatus extends PageKey {
+  title: string
+  url: string
+  loading: boolean
+  back: boolean
+  forward: boolean
+  revision: number
+  error?: string
+  mtime?: number
+}
+export interface BrowserBridge {
+  request(command: PageCommand): Promise<string | void>
+  subscribe(listener: (status: PageStatus) => void): () => void
+}
+export type Delivery = { path: string; description?: string; mtime: number; size: number }
+export type Presentation = { files: Delivery[]; url?: string; opened: boolean }
+
+export const isHtml = (path: string) => /\.html?$/i.test(path)
+export function webAddress(value: string): string | null {
+  const raw = value.trim()
+  if (!raw || raw.length > 8192 || /[\u0000-\u001f\\]/.test(raw)) return null
+  const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/?#]|$)/i.test(raw)
+  if (!local && /^[a-z][a-z\d+.-]*:/i.test(raw) && !/^https?:\/\//i.test(raw)
+    && !/^[\w.-]+\.\w+:\d+(?:[/?#]|$)/.test(raw)) return null
+  try {
+    const u = new URL(/^https?:\/\//i.test(raw) ? raw : (local ? 'http://' : 'https://') + raw)
+    if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password) return null
+    return u.href
+  } catch { return null }
+}
+
+export function presentationFromResult(raw: unknown): Presentation | undefined {
+  if (!raw || typeof raw !== 'object') return
+  const result = raw as Record<string, unknown>
+  let data = result.structuredContent ?? result.structured_content
+  if (!data && Array.isArray(result.content) && typeof result.content[0]?.text === 'string') {
+    try { data = JSON.parse(result.content[0].text) } catch { return }
+  }
+  if (!data || typeof data !== 'object') return
+  const { files, url, opened } = data as Presentation
+  if (typeof opened !== 'boolean') return
+  if (typeof url === 'string' && webAddress(url) === url) return { files: [], url, opened }
+  if (!Array.isArray(files) || !files.length || files.length > 8) return
+  if (!files.every(f => f && typeof f.path === 'string' && f.path.length > 0 && f.path.length <= 4096
+    && (f.description == null || typeof f.description === 'string')
+    && Number.isFinite(f.mtime) && Number.isFinite(f.size))) return
+  return { files, opened }
+}

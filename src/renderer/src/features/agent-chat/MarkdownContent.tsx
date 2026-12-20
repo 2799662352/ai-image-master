@@ -3,6 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
 import { useFileExplorerStore } from '../file-explorer/store'
+import { browserApi, openBrowser, prefersExternal, revealFile } from '../browser/pages'
 import { useAgentChatStore } from './store'
 import { isImageHref } from '../file-explorer/revealInExplorer'
 import { parseFileCitation, type FileCitation } from '../../../../shared/fileCitation'
@@ -75,13 +76,19 @@ function classifyChatHref(href: string | undefined, workspaceRoot: string | null
  *    reveal + open it in the left FILES panel, jumping to the cited line.
  *  - Remote IMAGE url (R2/COS https) → open the in-chat lightbox, mirroring how
  *    chat image thumbnails behave ("点击后在聊天栏展示").
- *  - Anything else (real external links) → default browser behaviour.
+ *  - Web links open in the browser panel unless modified or opted out.
  */
 function handleChatLinkClick(e: React.MouseEvent<HTMLAnchorElement>, target: ChatHrefKind): void {
+  if (target.kind === 'external' && /^https?:\/\//i.test(target.href) && browserApi()
+    && !prefersExternal() && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault()
+    openBrowser({ kind: 'web', url: target.href }, true)
+    return
+  }
   if (target.kind === 'file') {
     e.preventDefault()
     const { path, line, col } = target.citation
-    void useFileExplorerStore.getState().revealPath(path, line ? { line, col } : undefined)
+    void revealFile(path, line ? { line, col } : undefined)
     return
   }
 
@@ -269,7 +276,7 @@ function PathCandidate({
       title={line ? `${path}:${line}` : path}
       onClick={(e) => {
         e.preventDefault()
-        void useFileExplorerStore.getState().revealPath(path, line ? { line, col } : undefined)
+        void revealFile(path, line ? { line, col } : undefined)
       }}
       className="cursor-pointer select-text text-cyan-300 underline-offset-2 hover:underline"
     >

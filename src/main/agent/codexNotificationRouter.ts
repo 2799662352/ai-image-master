@@ -8,6 +8,7 @@ import type {
 import type { ThreadGoal } from '../../types/codexGoals'
 import { MIN_SNAPSHOT_PREFIX_LEN } from '../../types/agent-timeline'
 import type { DelegatedAgent, DelegationSnapshot } from '../../types/agent-timeline'
+import { presentationFromResult } from '../../shared/agentBrowser'
 import { countDiffLines, parseChange } from '../../shared/diffUtils'
 
 /**
@@ -1410,6 +1411,9 @@ export class CodexNotificationRouter {
             const { label, detail } = summarizeActivity(item)
             const error = typeof item.error === 'string' ? item.error : item.error?.message
             const explicitError = typeof error === 'string' && error.length > 0 ? error : undefined
+            const presentation = !explicitError && (statusFromItem(item) ?? 'success') === 'success'
+              && (label === 'mcp:catimation/present' || label === 'mcp:catimation/browser_open')
+              ? presentationFromResult(item.result) : undefined
             const delegation = parseDelegation(item)
             return {
               type: 'item_completed',
@@ -1424,6 +1428,7 @@ export class CodexNotificationRouter {
                   ? 'running'
                   : statusFromItem(item) ?? (explicitError ? 'error' : 'success'),
                 ...(explicitError ? { error: explicitError } : {}),
+                ...(presentation ? { presentation } : {}),
                 ...(delegation ? { delegation } : {}),
               },
             }

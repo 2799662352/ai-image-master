@@ -1,0 +1,146 @@
+import { test, expect } from './fixtures/electron'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { writeFile, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+test('Agent browser shares the rendered page with annotation, preserves tabs and releases guests', async ({ page, electronApp }) => {
+  const server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.end('<title>Preview fixture</title><h1>Live preview</h1><input value="sample">')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing loopback port')
+    const url = 'http://127.0.0.1:' + address.port + '/'
+    const skip = page.locator('#cat-startup-root .dsu-skip')
+    if (await skip.isVisible()) await skip.click()
+    else await page.keyboard.press('Escape')
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
+    await page.keyboard.press('Control+Shift+A')
+    await page.getByRole('button', { name: '浏览器', exact: true }).click()
+    const input = page.getByRole('textbox', { name: '网址' })
+    await input.fill(url)
+    await input.press('Enter')
+    const tabs = () => electronApp.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().flatMap(w => w.contentView.children.map((view: any) =>
+        ({ title: view.webContents?.getTitle(), width: view.getBounds().width, visible: view.getVisible() }))))
+    const live = async () => (await tabs()).find(t => t.title === 'Preview fixture')
+    await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
+    await page.getByRole('button', { name: '全宽展示' }).click()
+    await page.getByRole('button', { name: '手机宽度' }).click()
+    await expect.poll(async () => (await live())?.width).toBe(390)
+    await page.getByRole('button', { name: '返回分屏' }).click()
+    await page.getByRole('button', { name: '标注', exact: true }).click()
+    const area = page.getByTestId('region-surface')
+    await expect(area).toBeVisible()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
+
+    for (const [index, offset] of [0.05, 0.33].entries()) {
+      const bounds = await area.boundingBox()
+      if (!bounds) throw new Error('Missing screenshot bounds')
+      const y = bounds.y + bounds.height * offset
+      await page.mouse.move(bounds.x + bounds.width * 0.1, y)
+      await page.mouse.down()
+      await page.mouse.move(bounds.x + bounds.width * 0.7, y + bounds.height * 0.12, { steps: 5 })
+      await page.mouse.up()
+
+      await expect(page.getByLabel('标注 ' + (index + 1), { exact: true })).toBeVisible()
+    }
+    await page.getByLabel('标注 1', { exact: true }).fill('片名左移')
+    await page.getByLabel('标注 2', { exact: true }).fill('换成右对齐')
+    await page.getByText('加入草稿 2').click()
+    await expect(page.getByText(/2 条网页标注/)).toBeVisible()
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    // Capture the composer payload locally. No auth, model, or external services.
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendMessage = async (args: any) => {
+        w.lastAnnotation = [args.content, args.attachments.length, args.attachments[0].mime]
+        return { threadId: 'browser-fixture' }
+      }
+    })
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect.poll(() => page.evaluate(() => (window as any).lastAnnotation)).toEqual([
+      expect.stringContaining('2. 换成右对齐'), 1, 'image/png',
+    ])
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await page.getByRole('button', { name: '新建浏览器标签' }).click()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await page.getByText('Preview fixture', { exact: true }).click()
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await page.getByRole('button', { name: 'Close Preview fixture' }).click()
+    await expect.poll(live).toBeUndefined()
+
+    // Exercise the real isolated local scheme with a relative script and no model calls.
+    const dir = await electronApp.evaluate(({ app }) => app.getPath('userData'))
+    const folder = join(dir, 'agent', 'uploads', 'browser-test')
+    await mkdir(folder, { recursive: true })
+    const path = join(folder, '提案.html')
+    await writeFile(path, `<!doctype html><meta charset="utf-8"><title>Local</title>
+      <style>body{margin:6%;font:16px system-ui;background:#f7f7f4;color:#26251e}
+      header,footer{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+      article{margin:24px auto;position:relative;aspect-ratio:1.8;background:linear-gradient(#dde9ef,#eedbc2 54%,#718fa2 55%,#1b4556);overflow:hidden}
+      h1{position:absolute;left:8%;bottom:5%;color:white;font:38px serif;letter-spacing:9px}
+      i{position:absolute;top:22%;right:20%;width:14%;border-radius:50%;aspect-ratio:1;background:#fffae3}
+      svg{width:100%;height:100%}</style>
+      <header>浮光影像 <span>分镜提案　 /　 30 s</span></header>
+      <article><i></i><svg viewBox="0 0 360 200" preserveAspectRatio="none">
+      <path d="M0 55 L110 109 242 119 360 85 V200 H0Z" fill="#50828e"/>
+      <path d="M0 91 Q100 116 225 129 L360 99 V200 H0Z" fill="#27596a"/>
+      <path d="M0 114 L126 150 275 138 360 119 V200 H0Z" fill="#183f51"/>
+      </svg><h1>潮汐之间</h1></article><footer>01　海平线 <span>00 – 06 s</span></footer>
+      <script src="./app.js"></script>`)
+    await writeFile(join(folder, 'app.js'), 'document.title = "潮汐之间"')
+    // Real tool executor and native view, with a deterministic completion event
+    // in place of an upstream Codex server.
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.previewReply = reply }
+    })
+    await electronApp.evaluate(({ BrowserWindow }, file) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:tool-request', {
+        toolName: 'present', threadId: 'browser-fixture', id: 'show-local',
+        params: { files: [{ path: file, description: '潮汐之间 · 分镜提案' }], open: true },
+      })
+    }, path)
+    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.opened)).toBe(true)
+    const result = await page.evaluate(() => (window as any).previewReply.result)
+    await electronApp.evaluate(({ BrowserWindow }, presentation) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:event', {
+        type: 'item_completed', itemType: 'activity', itemId: 'show-local', threadId: 'browser-fixture',
+        final: { kind: 'mcpToolCall', label: 'mcp:catimation/present', status: 'success', presentation },
+      })
+    }, result)
+    await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间' && t.visible)).toBe(true)
+    await expect(page.getByText('潮汐之间 · 分镜提案')).toBeVisible()
+    await expect(page.getByText(/交付快照/)).toBeVisible({ timeout: 10000 })
+    await page.getByText(/交付快照/).click()
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:event', { type: 'turn_completed', threadId: 'browser-fixture' })
+    })
+    await page.getByRole('button', { name: '标注', exact: true }).click()
+    await expect(area).toBeVisible()
+    await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
+    const localBox = await area.boundingBox()
+    if (!localBox) throw new Error('Missing preview')
+    await page.mouse.move(localBox.x + localBox.width * 0.085, localBox.y + localBox.height * 0.37)
+    await page.mouse.down()
+    await page.mouse.move(localBox.x + localBox.width * 0.58, localBox.y + localBox.height * 0.55)
+    await page.mouse.up()
+    await page.getByLabel('标注 1', { exact: true }).fill('片名往左一点，保留海平线。')
+    await page.screenshot({ path: test.info().outputPath('annotation.png') })
+    await page.getByText('加入草稿 1').click()
+    await page.getByRole('button', { name: 'Close 潮汐之间' }).click()
+    await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间')).toBe(false)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})

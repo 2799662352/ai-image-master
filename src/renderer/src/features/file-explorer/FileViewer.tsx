@@ -5,6 +5,8 @@ import { Prec, type EditorState, type Extension } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { useFileExplorerStore } from './store'
+import { isHtml } from '../../../../shared/agentBrowser'
+import { openBrowser } from '../browser/pages'
 import { buildLangExtension } from './lang'
 import { serializeQuoteDrag } from './dragHelpers'
 import { SelectionFloatingBar } from './SelectionFloatingBar'
@@ -387,6 +389,15 @@ export function FileViewer({ tab }: { tab: FileTab }) {
         }
       }}
     >
+      {isHtml(tab.path) && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800 px-3 py-1 text-xs text-zinc-400">
+          <span>源码</span>
+          <button type="button" disabled={tab.dirty} onClick={() => openBrowser({ kind: 'html', path: tab.path, mtime: tab.diskMtime })}
+            className="min-h-8 rounded px-2 text-cyan-200 hover:bg-zinc-800 disabled:text-zinc-500">
+            {tab.dirty ? '保存后预览' : '预览 HTML'}
+          </button>
+        </div>
+      )}
       {isMarkdown && (
         <div className="flex shrink-0 items-center justify-end gap-1 border-b border-cyan-500/10 bg-black/30 px-2 py-1">
           <div className="flex overflow-hidden rounded border border-cyan-500/20" role="group" aria-label="Markdown 视图">

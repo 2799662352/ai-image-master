@@ -148,6 +148,8 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
   it.each([
     ['director_capture', { mode: 'view' }],
     ['canvas_snapshot', {}],
+    ['present', { files: [{ path: '/work/提案.html' }], open: true }],
+    ['browser_open', { url: 'http://localhost:4173' }],
   ])('%s — a tool that never forwarded its caller — reaches the renderer with the caller\'s chat', async (tool, args) => {
     const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }))
     const session = await openSession(h)

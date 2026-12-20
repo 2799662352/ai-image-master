@@ -94,7 +94,7 @@ async function isInsideAllowedRoot(realTarget: string): Promise<boolean> {
   })
 }
 
-async function assertContained(p: string): Promise<void> {
+export async function assertContained(p: string): Promise<void> {
   if (hasTraversalSegment(p)) {
     throw new Error('fs path outside allowed roots')
   }

@@ -5,6 +5,7 @@ import { EvidenceStack } from './evidence/EvidenceStack'
 import { WorkTrail } from './evidence/WorkTrail'
 import { groupTimelineItemsForChat } from './evidence/evidenceModel'
 import { TimelineItemRenderer } from './TimelineItemRenderer'
+import { DeliveryCards } from '../browser/DeliveryCards'
 import { FileChangeSummary } from './FileChangeSummary'
 import { formatRelativeTime } from './relativeTime'
 import { useAgentChatStore } from './store'
@@ -273,6 +274,7 @@ function MessageBubbleImpl({ message }: { message: Message }) {
           <span className="italic text-zinc-500">Empty message</span>
         )}
         {/* 每次编辑的历史保留在工作记录里，最终文件清单按路径合并。 */}
+        <DeliveryCards message={message} />
         <FileChangeSummary message={message} />
       </div>
     </article>

@@ -1,9 +1,30 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { ToolRouter } from '../ToolRouter'
-import { WRITE_IDEMPOTENT } from './annotations'
+import { WRITE_ADDITIVE, WRITE_ADDITIVE_REMOTE, WRITE_IDEMPOTENT } from './annotations'
 
 export function registerUiTools(server: McpServer, router: ToolRouter): void {
+  async function deliver(tool: 'browser_open' | 'present', params: Record<string, unknown>) {
+    const result = await router.call(tool, params) as Record<string, unknown>
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
+  }
+  server.registerTool('present', {
+    description: 'Present finished files to the requesting conversation as clickable result cards. Pass existing absolute workspace paths. For interactive HTML prefer a self-contained document with local assets. Set open:true when asked to show the first HTML beside chat. Records current file references, not copies. opened means a tab was requested, not that the page loaded.',
+    annotations: WRITE_ADDITIVE,
+    inputSchema: z.object({
+      files: z.array(z.object({
+        path: z.string().trim().min(1).max(4096),
+        description: z.string().trim().max(200).optional(),
+      })).min(1).max(8),
+      open: z.boolean().default(false),
+    }),
+  }, params => deliver('present', params))
+  server.registerTool('browser_open', {
+    description: 'Show an HTTP(S) web page or a running localhost preview beside CATIMATION chat when the user asks to view it. For local HTML files use present. No browser reads or automation. opened only reports foreground tab creation. Background chats get a link card.',
+    annotations: WRITE_ADDITIVE_REMOTE,
+    inputSchema: z.object({ url: z.string().url().regex(/^https?:\/\//i).max(8192) }),
+  }, params => deliver('browser_open', params))
+
   server.registerTool('open_image_viewer', {
     description: 'Open CATIMATION image viewer with one or more image URLs.',
     annotations: WRITE_IDEMPOTENT,

@@ -1072,6 +1072,22 @@ describe('CodexNotificationRouter', () => {
   // any item.type the router doesn't have a bespoke renderer for now goes
   // through the generic activity card instead of being silently dropped.
   describe('generic activity fallback (mcpToolCall, webSearch, contextCompaction, etc.)', () => {
+    it('keeps complete presentation results outside the truncated argument summary', () => {
+      const router = new CodexNotificationRouter()
+      const info = { files: [{ path: '/workspace/提案.html', size: 123, mtime: 42 }], opened: false }
+      function route(server: string, status: string, result: unknown) {
+        const event = router.route('item/completed', {
+          threadId: 'a', turnId: 'b', item: { type: 'mcpToolCall', id: 'c', server, tool: 'present', status, result },
+        })
+        return event?.type === 'item_completed' ? event.final.presentation : undefined
+      }
+      expect(route('catimation', 'completed', { structuredContent: info })).toEqual(info)
+      expect(route('catimation', 'completed', { content: [{ type: 'text', text: JSON.stringify(info) }] })).toEqual(info)
+      expect(route('other', 'completed', { structuredContent: info })).toBeUndefined()
+      expect(route('catimation', 'failed', { structuredContent: info })).toBeUndefined()
+      expect(route('catimation', 'completed', { content: [{ text: 'oops' }] })).toBeUndefined()
+    })
+
     it('preserves the app-server MCP tool name and structured error for the chat trail', () => {
       const router = new CodexNotificationRouter()
       const event = router.route('item/completed', {
