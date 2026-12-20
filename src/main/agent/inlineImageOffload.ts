@@ -1,26 +1,20 @@
 /**
- * Codex `/v1/responses` 出网内联图片无损转存器（Cloudflare R2 内容寻址最佳实践）。
- *
- * 背景：
- * - `codex.exe` 内部不允许直接传入远程 HTTP(S) 图片 URL（openai/codex#29417），
- *   每轮请求都会把本轮及历史所有图片编码成 `data:image/...;base64,...` 发往兼容代理。
- * - 多图或多轮对话下，base64 膨胀 ~33% 会把单个请求撑爆上游 413 Payload Too Large。
- *
- * 做法：
- * - 在本机 Responses 兼容代理转发上游之前，对支持远程 URL 的模型将大体积内联图片
- *   无损上传到 Cloudflare R2（`assets.catimation.com`），不压缩、不改像素、不丢清晰度；
- * - 对象键固定为原始内容 SHA-256（无日期），先 `HEAD` 预检再 `PUT` + `If-None-Match: *`
- *   原子单次写入，配合 30 天两级进程内存缓存与在途去重，同一张图跨天/跨设备零重复上传；
- * - 已知仅收 base64 或纯文本的模型（如 `deepseek-v4.1-flash-abliterated-fast`、
- *   `qwen4-35b-a3b-uncensored`、`GLM-5.3-Uncensored`）直接跳过、原样透传；
- * - 全链路 fail-open：任何网络/超时/Worker 错误仅留原 base64 并告警，绝不打断对话。
- *
- * 零 Electron 依赖，可在纯 Node 单元测试与主进程安全复用。
+ * Codex Responses 图片转存。每次请求读取当前存储线路，按桶隔离缓存与在途上传。
+ * 国内 COS 使用 image-history/cn/，国外 R2 仍走 HEAD 去重和条件 PUT。
+ * 不压缩原图。上传失败时保留内嵌图片，绝不向另一个桶重传。
  */
 
 import crypto from 'node:crypto'
-import { supportsRemoteImageUrl } from '../../shared/modelSettings'
 import {
+  COS_CN_BUCKET,
+  COS_CN_REGION,
+  rewriteCosCnIsolatedKey,
+  type AssetStorageRegion,
+} from '../../shared/assetStorageRegion'
+import { supportsRemoteImageUrl } from '../../shared/modelSettings'
+import { getAssetStorageRegion } from '../services/assetStorageRegion'
+import {
+  buildContentAddressedR2Key,
   uploadContentAddressedBufferToR2Assets,
   type ContentAddressedR2UploadResult,
 } from '../services/r2/assetsUploadClient'
@@ -32,7 +26,7 @@ const DEFAULT_MAX_BYTES = 90 * 1024 * 1024 // 低于 Worker 95 MB 单次 PUT 上
 const DEFAULT_MAX_CONCURRENCY = 4
 const DEFAULT_TIMEOUT_MS = 25_000
 const DEFAULT_CACHE_MAX_ENTRIES = 4096
-const DEFAULT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 天（R2 对象本身永久保存，内存缓存过期后仍走 HEAD 秒级去重）
+const DEFAULT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 天，按存储线路隔离
 
 const ALLOWED_IMAGE_MIMES: ReadonlySet<string> = new Set([
   'image/png',
@@ -174,11 +168,27 @@ class BoundedTtlCache {
 }
 
 export type InlineImageUploader = (opts: {
+  region: AssetStorageRegion
   body: Buffer
   contentType: string
   sha256Hex: string
   signal?: AbortSignal
 }) => Promise<ContentAddressedR2UploadResult>
+
+// Only the desktop COS route needs the Electron credential module.
+const uploadOriginal: InlineImageUploader = async ({ region, ...opts }) => {
+  if (region === 'r2-global') return uploadContentAddressedBufferToR2Assets(opts)
+  const { uploadBufferToCos } = await import('../services/tencent/cosClient')
+  const key = rewriteCosCnIsolatedKey(COS_CN_BUCKET, buildContentAddressedR2Key(opts.sha256Hex, opts.contentType))
+  const url = await uploadBufferToCos({
+    bucket: COS_CN_BUCKET,
+    region: COS_CN_REGION,
+    key,
+    body: opts.body,
+    contentType: opts.contentType,
+  }, opts.signal)
+  return { key, url, deduplicated: false }
+}
 
 export interface InlineImageOffloadResult {
   offloaded: number
@@ -214,6 +224,22 @@ function isOffloadDisabledByEnv(): boolean {
   )
 }
 
+// A shared STS lookup or another request's in-flight upload may outlive this
+// turn. Stop waiting on our own signal without cancelling someone else's work.
+async function waitForUpload<T>(upload: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  let abort: () => void
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+  try {
+    return await Promise.race([upload, cancelled])
+  } finally {
+    signal.removeEventListener('abort', abort!)
+  }
+}
+
 function createBudgetSignal(outerSignal: AbortSignal | undefined, timeoutMs: number): {
   signal: AbortSignal
   cleanup: () => void
@@ -241,12 +267,12 @@ function createBudgetSignal(outerSignal: AbortSignal | undefined, timeoutMs: num
 }
 
 /**
- * 创建进程级可复用的 R2 无损内联图片转存器（共享 30 天两级缓存与在途并发去重）。
+ * 进程共享，存储线路在每次请求开始时确定。
  */
-export function createR2InlineImageOffloader(
+export function createInlineImageOffloader(
   options: InlineImageOffloaderOptions = {},
 ): InlineImageOffloader {
-  const uploader: InlineImageUploader = options.uploader ?? ((opts) => uploadContentAddressedBufferToR2Assets(opts))
+  const uploader = options.uploader ?? uploadOriginal
   const minBytes = options.minBytes ?? DEFAULT_MIN_BYTES
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES
   const maxConcurrency = Math.max(1, options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY)
@@ -285,9 +311,13 @@ export function createR2InlineImageOffloader(
     }
     if (slots.length === 0) return empty
 
+    const region = getAssetStorageRegion()
+    const cacheKey = (digest: string): string => `${region}:${digest}`
+    const encodedCacheKey = (slot: ImageSlot): string =>
+      cacheKey(crypto.createHash('sha256').update(slot.rawUrl).digest('hex'))
+
     interface PendingUpload {
       digest: string
-      encodedKey: string
       mimeType: string
       buffer: Buffer
       slots: ImageSlot[]
@@ -305,7 +335,7 @@ export function createR2InlineImageOffloader(
         continue
       }
 
-      const encodedKey = crypto.createHash('sha256').update(slot.rawUrl).digest('hex')
+      const encodedKey = encodedCacheKey(slot)
       const cachedEncodedUrl = encodedCache.get(encodedKey)
       if (cachedEncodedUrl) {
         slot.applyUrl(cachedEncodedUrl)
@@ -321,7 +351,7 @@ export function createR2InlineImageOffloader(
       }
 
       const digest = crypto.createHash('sha256').update(buffer).digest('hex')
-      const cachedContentUrl = contentCache.get(digest)
+      const cachedContentUrl = contentCache.get(cacheKey(digest))
       if (cachedContentUrl) {
         encodedCache.set(encodedKey, cachedContentUrl)
         slot.applyUrl(cachedContentUrl)
@@ -337,7 +367,6 @@ export function createR2InlineImageOffloader(
       } else {
         pendingByDigest.set(digest, {
           digest,
-          encodedKey,
           mimeType: slot.parsed.mimeType,
           buffer,
           slots: [slot],
@@ -358,31 +387,32 @@ export function createR2InlineImageOffloader(
               continue
             }
             try {
-              let promise = inFlightByDigest.get(item.digest)
+              const key = cacheKey(item.digest)
+              let promise = inFlightByDigest.get(key)
               let coalesced = false
               if (promise) {
                 coalesced = true
               } else {
                 promise = uploader({
+                  region,
                   body: item.buffer,
                   contentType: item.mimeType,
                   sha256Hex: item.digest,
                   signal: budget.signal,
                 })
-                inFlightByDigest.set(item.digest, promise)
+                inFlightByDigest.set(key, promise)
                 const cleanupInFlight = (): void => {
-                  if (inFlightByDigest.get(item.digest) === promise) {
-                    inFlightByDigest.delete(item.digest)
+                  if (inFlightByDigest.get(key) === promise) {
+                    inFlightByDigest.delete(key)
                   }
                 }
                 promise.then(cleanupInFlight, cleanupInFlight)
               }
 
-              const result = await promise
-              contentCache.set(item.digest, result.url)
+              const result = await waitForUpload(promise, budget.signal)
+              contentCache.set(key, result.url)
               for (const slot of item.slots) {
-                const slotEncodedKey = crypto.createHash('sha256').update(slot.rawUrl).digest('hex')
-                encodedCache.set(slotEncodedKey, result.url)
+                encodedCache.set(encodedCacheKey(slot), result.url)
                 slot.applyUrl(result.url)
                 offloaded += 1
                 freedBytes += Math.max(0, slot.rawUrl.length - result.url.length)
@@ -395,7 +425,7 @@ export function createR2InlineImageOffloader(
             } catch (err) {
               failed += item.slots.length
               console.warn(
-                `[bridge] R2 无损内联图片转存失败，保留原 base64 (${item.mimeType}, ${item.buffer.byteLength}B):`,
+                `[bridge] ${region} 无损内联图片转存失败，保留原 base64 (${item.mimeType}, ${item.buffer.byteLength}B):`,
                 err instanceof Error ? err.message : String(err),
               )
             }
@@ -422,7 +452,7 @@ export function createR2InlineImageOffloader(
       } else {
         const freedKb = Math.round(freedBytes / 1024)
         console.info(
-          `[bridge] R2 原图无损转存 (${model}): 转存 ${offloaded} 张（去重 ${deduplicated}，失败回退 ${failed}，缩减请求体 ${freedKb} KB）`,
+          `[bridge] ${region} 原图无损转存 (${model}): 转存 ${offloaded} 张（去重 ${deduplicated}，失败回退 ${failed}，缩减请求体 ${freedKb} KB）`,
         )
       }
     }

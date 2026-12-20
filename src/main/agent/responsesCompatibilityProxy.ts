@@ -72,7 +72,7 @@ export const PROXY_HEADERS_TIMEOUT_MS = 125_000
  *   远程 MCP),**每条请求读一次**,所以设置面板里改了下一条消息就生效。只有 Responses 桥接它,
  *   且只改 xAI 族的请求,见 `xaiServerTools.ts`。缺省 / 返回 `null` = 逐字节的旧行为。
  * - `offloadInlineImages`:出网前把支持远程 URL 模型的大体积内联 base64 图片无损转存到
- *   Cloudflare R2（内容寻址去重、fail-open 失败保留原 base64）。只有 Responses 桥接它。
+ *   所选存储桶（内容寻址去重、fail-open 失败保留原 base64）。只有 Responses 桥接它。
  */
 export interface CompatibilityProxyOptions {
   platformHeaders?: (target: URL) => Record<string, string> | null
@@ -876,9 +876,9 @@ export async function startResponsesCompatibilityProxy(
     basePath: upstreamBase.pathname.replace(/\/+$/, ''),
     resolveTarget: (requestUrl) => upstreamUrl(upstreamBase, requestUrl),
     fetch: createResponsesFallbackFetch(fetch, xaiServerTools, rejection),
-    // 走 R2 URL 转存的模型（千问 / DeepSeek 火山与官方 / Gemini / Grok 等）出网时只发短 URL，
+    // 走图片 URL 转存的模型（千问 / DeepSeek 火山与官方 / Gemini / Grok 等）出网时只发短 URL，
     // 不受 64 MB 原图 base64 请求体上限约束：放开 MB 限制，只按 20 张高水位 / 整批 8 张 / 压缩 3 张控制。
-    // 仅收内联 base64 的模型（如 OriginTensor）或禁用/未挂 R2 转存时，仍严格执行 50 MiB 防 413 上限。
+    // 仅收内联 base64 的模型（如 OriginTensor）或禁用/未挂图片转存时，仍严格执行 50 MiB 防 413 上限。
     staleToolImageOptions: (body) => {
       if (!offloadInlineImages || isInlineImageOffloadDisabledByEnv()) return undefined
       const model = typeof body.model === 'string' ? body.model : ''
@@ -909,7 +909,7 @@ export async function startResponsesCompatibilityProxy(
           return Buffer.byteLength(retry) <= STALE_TOOL_IMAGE_MAX_BYTES ? retry : undefined
         }
       } catch (error) {
-        console.warn('[bridge] R2 内联图片转存异常，保留原 base64 转发:', error)
+        console.warn('[bridge] 内联图片转存异常，保留原 base64 转发:', error)
       }
     },
     ...(options.platformHeaders ? { platformHeaders: options.platformHeaders } : {}),
