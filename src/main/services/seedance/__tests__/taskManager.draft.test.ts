@@ -337,3 +337,41 @@ describe('网关的样片错误翻成中文', () => {
     expect(translateVideoTaskError('400 invalid_draft_task: draft task is not a Seedance video task')).toContain('不是')
   })
 })
+
+describe('taskManager × 可灵 4.5 Preview 样片 / 成片', () => {
+  it('两个钱包均可出 480p 样片与 1080p 成片；拒绝 4K 成片且不碰上游', async () => {
+    const k45 = makeGateway()
+    const mgr = new SeedanceTaskManager({
+      ...fakeOwnKeyDeps(makeClient()),
+      persistVideo: vi.fn(async () => ({ localPath: 'D:/k45.mp4' })),
+      broadcast: () => {},
+      kling45Transport: k45,
+    })
+
+    const draftState = await mgr.submit({
+      input: { prompt: '雨夜霓虹', model: 'kling45', ratio: '4:3', duration: 3, draft: true },
+      content: TEXT,
+      billing: 'own-key',
+    })
+    expect(draftState).toMatchObject({ draft: true, resolution: '480p', ratio: '4:3', duration: 3 })
+    expect(k45.createTask.mock.calls[0][0].resolution).toBe('480p')
+
+    const finalState = await mgr.submit({
+      input: { prompt: '由样片生成成片', model: 'kling45', fromDraftTaskId: 'task_gw' },
+      content: TEXT,
+      billing: 'platform',
+    })
+    expect(finalState).toMatchObject({ fromDraftTaskId: 'task_gw', resolution: '1080p' })
+    expect(k45.createTask.mock.calls[1][0].input.fromDraftTaskId).toBe('task_gw')
+
+    k45.createTask.mockClear()
+    await expect(
+      mgr.submit({
+        input: { prompt: '由样片生成成片', model: 'kling45', fromDraftTaskId: 'task_gw', finalResolution: '4k' },
+        content: TEXT,
+        billing: 'platform',
+      }),
+    ).rejects.toThrow('1080p')
+    expect(k45.createTask).not.toHaveBeenCalled()
+  })
+})

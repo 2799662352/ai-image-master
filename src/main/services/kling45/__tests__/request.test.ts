@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { SeedanceContentItem } from '../../seedance/types'
 import { KLING_45_UPSTREAM_MODEL_ID } from '../model'
 import {
+  KLING45_DRAFT_FINAL_PATH,
   KLING45_IMAGE_PATH,
   KLING45_TEXT_PATH,
   Kling45RequestError,
   buildKling45CreateBody,
+  buildKling45DraftFinalBody,
   normalizeKling45Poll,
 } from '../request'
 
@@ -79,7 +81,38 @@ describe('buildKling45CreateBody', () => {
     expect(() => build({ content: [text(), frame('first_frame', 'asset://abc')] })).toThrow(/人像库/)
     expect(() => build({ content: [text(), frame('last_frame', 'https://a/b.png')] })).toThrow(/尾帧必须配首帧/)
     expect(() => build({ content: [{ type: 'text', text: '  ' }], promptFallback: '' })).toThrow(/提示词/)
-    expect(() => build({ ratio: '4:3' })).toThrow(/画幅/)
+    expect(() => build({ ratio: 'adaptive' })).toThrow(/画幅/)
+  })
+
+  it('文生开放 4:3 与 3:4 画幅', () => {
+    for (const ratio of ['4:3', '3:4'] as const) {
+      const built = build({ ratio, resolution: '480p', duration: 3 })
+      expect(built.path).toBe(KLING45_TEXT_PATH)
+      expect(built.body).toEqual({
+        model: KLING_45_UPSTREAM_MODEL_ID,
+        prompt: '一只橘猫',
+        settings: { resolution: '480p', aspect_ratio: ratio, duration: 3 },
+      })
+    }
+  })
+})
+
+describe('buildKling45DraftFinalBody', () => {
+  it('样片转正片：打 /kling-tokenhub/draft-to-video，只带 model / draft_id / 1080p', () => {
+    const built = buildKling45DraftFinalBody({ draftTaskId: ' task_draft_1 ', resolution: '1080p' })
+    expect(built.path).toBe(KLING45_DRAFT_FINAL_PATH)
+    expect(built.body).toEqual({
+      model: KLING_45_UPSTREAM_MODEL_ID,
+      draft_id: 'task_draft_1',
+      settings: { resolution: '1080p' },
+    })
+  })
+
+  it('缺省分辨率为 1080p；空任务号或 4k/720p 在本地拒绝', () => {
+    expect(buildKling45DraftFinalBody({ draftTaskId: 'task_d2' }).body.settings.resolution).toBe('1080p')
+    expect(() => buildKling45DraftFinalBody({ draftTaskId: '   ' })).toThrow(/样片任务号/)
+    expect(() => buildKling45DraftFinalBody({ draftTaskId: 'task_d2', resolution: '4k' })).toThrow(/1080p/)
+    expect(() => buildKling45DraftFinalBody({ draftTaskId: 'task_d2', resolution: '720p' })).toThrow(/1080p/)
   })
 })
 

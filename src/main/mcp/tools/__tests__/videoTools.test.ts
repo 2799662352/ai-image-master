@@ -158,8 +158,57 @@ describe('registerVideoTools / schemas', () => {
     expect(schema.safeParse({ taskId: 't', model: 'cn-seedance-2.0-mini' }).success).toBe(false)
     expect(schema.safeParse({ taskId: 't', model: '2.5-flash' }).success).toBe(false)
     expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-5' }).success).toBe(true)
+    expect(schema.safeParse({ taskId: 't', model: 'kling45' }).success).toBe(true)
+    expect(schema.safeParse({ taskId: 't', model: 'kling4' }).success).toBe(false)
     expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-0' }).success).toBe(false)
     expect(schema.safeParse({ taskId: 't', model: 'dreamina-seedance-2-5-flash' }).success).toBe(false)
+  })
+
+  it('kling45 支持 generate_video draft:true 与 finalize_video_draft（且回执提示 14 天与 model:"kling45"）', async () => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+    const call = vi.mocked(router.call)
+    call.mockImplementation(async (name: string) =>
+      name === 'generate_video'
+        ? { taskId: 'task_k45_draft', status: 'queued' }
+        : {
+            found: true,
+            task: {
+              taskId: 'task_k45_draft',
+              status: 'succeeded',
+              model: 'kling45',
+              draft: true,
+              resolution: '480p',
+              ratio: '4:3',
+              duration: 3,
+              prompt: '雨夜',
+              localPath: 'D:/k45.mp4',
+            },
+          },
+    )
+    const draftRes = await tools.find((t) => t.name === 'generate_video')!.handler(
+      { prompt: '雨夜', model: 'kling45', ratio: '4:3', duration: 3, draft: true },
+      undefined,
+    )
+    const draftText = JSON.stringify(draftRes)
+    expect(draftText).toContain('valid 14 days')
+    expect(draftText).toContain('pass model \\"kling45\\" to finalize_video_draft')
+
+    call.mockClear()
+    call.mockImplementation(async (name: string) =>
+      name === 'generate_video'
+        ? { taskId: 'task_k45_final', status: 'queued' }
+        : { found: true, task: { taskId: 'task_k45_final', status: 'failed', error: 'x' } },
+    )
+    await tools.find((t) => t.name === 'finalize_video_draft')!.handler(
+      { taskId: 'task_k45_draft', model: 'kling45' },
+      undefined,
+    )
+    expect(call).toHaveBeenCalledWith(
+      'generate_video',
+      { prompt: '由样片生成成片', model: 'kling45', fromDraftTaskId: 'task_k45_draft' },
+      undefined,
+    )
   })
 
   describe('4K 只能由用户本人二次确认,AI 的调用一律挡下', () => {

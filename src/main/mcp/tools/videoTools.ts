@@ -41,6 +41,7 @@ import {
   ALL_VIDEO_RATIOS,
   ALL_VIDEO_RESOLUTIONS,
   capabilitiesFor,
+  draftTtlDaysFor,
   isBaiduContentVideoModel,
   isBaiduVideoModel,
 } from '../../../types/seedance'
@@ -259,10 +260,12 @@ export const DRAFT_NEXT_STEP =
  * 要带上它的模型名,不然会按默认的 "2.5"(火山)去找而 `task_origin_not_exist`。
  */
 function draftNextStep(task: SeedanceTaskState): string {
+  const ttlDays = draftTtlDaysFor(task.model)
+  const base = ttlDays === 7 ? DRAFT_NEXT_STEP : DRAFT_NEXT_STEP.replace('valid 7 days', `valid ${ttlDays} days`)
   if (task.model !== '2.5' && supportsSeedanceDraft(task.model)) {
-    return `${DRAFT_NEXT_STEP} Also pass model "${task.model}" to finalize_video_draft and use the same billing pool that made this draft.`
+    return `${base} Also pass model "${task.model}" to finalize_video_draft and use the same billing pool that made this draft.`
   }
-  return DRAFT_NEXT_STEP
+  return base
 }
 
 function doneContent(task: SeedanceTaskState): { content: ToolContent } {
@@ -401,7 +404,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         '"happywan-prime": faster, identical capabilities (¥0.45/0.9/1.8 per second). ' +
         '"kling4" = 可灵 4.0: 3–30s fixed, 720p/1080p/2k, 16:9/9:16/1:1/21:9/adaptive, text / firstFrame / firstFrame+lastFrame ONLY. No reference images, videos, audio, seed, web search or asset://. ' +
         'Local files and https URLs relayed to public URLs; platform balance ¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k. "kling4-omni": same plus 10 images + 5 videos (≤30s combined); video input adds to billed seconds. ' +
-        '"kling45" = 可灵 4.5 Preview (TokenHub): only when requested, text or frames, 3–45s fixed, ONLY 480p/1080p (¥0.40/1.50 per second), 16:9/9:16/1:1/21:9 (image-to-video ignores ratio); no references, multiShot, draft, web search or asset://. Avoid large Kling batches (~5 concurrent tasks). ' +
+        '"kling45" = 可灵 4.5 Preview (TokenHub): only when requested, text or frames, 3–45s fixed, ONLY 480p/1080p (¥0.40/1.50 per second), 16:9/9:16/1:1/21:9/4:3/3:4 (image-to-video ignores ratio); supports draft (480p->1080p, 14d, either wallet); no references, multiShot, web search or asset://. Avoid large Kling batches (~5 concurrent tasks). ' +
         `${BAIDU_VIDEO_DIRECTIVE} ` +
         '"seed-audio-1.5" is workbench-only; skill seed-audio-1-5-pe only rewrites text. ' +
         '"depth" = 深度捕捉: converts ONE source video to grayscale depth (near bright, far dark) for motion/structure reference. Pass exactly one referenceVideos item (local ≤100 MB or https; compress with ffmpeg-win first if needed); ' +
@@ -411,7 +414,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         'Default 720p (bd-minimax-* 768p, bd-magi-2 1080p; explicitly choose 480p or 1080p for kling45). 2k only for kling4, kling4-omni or bd-minimax-h3. Do NOT pass "4k": this tool refuses it. The USER must confirm twice in the video workbench UI.',
       ),
       ratio: zEnumOf(ALL_VIDEO_RATIOS).optional().describe(
-        'Default 16:9 (bd-wan3.0-video* / bd-happywan* default adaptive). 21:9 not for wan3 or bd-kling-3.0-turbo. 4:3/3:4 supported by bd-kling-4.0* but not kling4/kling4-omni/kling45. taskMode forces adaptive.',
+        'Default 16:9 (bd-wan3.0-video* / bd-happywan* default adaptive). 21:9 not for wan3 or bd-kling-3.0-turbo. 4:3/3:4 supported by kling45 and bd-kling-4.0* but not kling4/kling4-omni. taskMode forces adaptive.',
       ),
       // 朴素整数区间而非 union:后者转成 JSON Schema 是 anyOf，客户端校验器对它支持参差，
       // 实测有客户端拿它校验 -1 直接判失败，按模型收窄交给 validateSeedanceRequest。
@@ -460,11 +463,11 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         '"dreamina-seedance-2-5" ONLY: output container "mp4" (default) or "mov" (post-production; some players cannot open it). Ignored by other models and by draft.',
       ),
       draft: z.boolean().optional().describe(
-        'Seedance "2.5" / "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" / "bd-seedance-2.5" (either wallet). true = render a 480p 样片 (draft preview, billed as normal '
+        'Seedance "2.5" / "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" / "bd-seedance-2.5" / "kling45" (either wallet). true = render a 480p 样片 (draft preview, billed as normal '
         + '480p) to check composition/motion first. Resolution is forced to 480p. If the user likes it, call '
-        + 'finalize_video_draft with the SAME model, taskId and wallet to get the 1080p final (within 7 days) — do NOT regenerate from '
+        + 'finalize_video_draft with the SAME model, taskId and wallet to get the 1080p final (7d; kling45 14d) — do NOT regenerate from '
         + 'scratch. Use it when the user wants to preview cheaply, or for expensive long takes. '
-        + '(The user can instead upgrade a draft to 4K by clicking "生成 4K 成片" in the workbench and confirming twice; you cannot.)',
+        + '(Seedance 2.5 users can instead upgrade a draft to 4K via "生成 4K 成片" in the workbench and confirming twice; kling45 is 1080p only.)',
       ),
       multiShot: zMultiShot(),
     }),
@@ -543,17 +546,17 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
 
   server.registerTool('finalize_video_draft', {
     description:
-      'Turn a finished Seedance 2.5 样片 (a 480p draft made with generate_video draft:true) into the 1080p FINAL ' +
+      'Turn a finished 样片 (a 480p draft made with generate_video draft:true) into the 1080p FINAL ' +
       'video. Pass ONLY the draft\'s taskId and original model: upstream reuses the draft\'s prompt, references, duration, ratio, ' +
       'seed and audio setting — they cannot be changed or resent (to change anything, make a new draft). ' +
-      'Works within 7 days of the draft, on platform balance only ("dreamina-seedance-2-5" and "bd-seedance-2.5" work on either wallet), and must run under the same billing pool ' +
-      'that made the draft. Always 1080p: a 4K final needs the USER to click "生成 4K 成片" in the workbench and ' +
+      'Valid 7 days (14 days for kling45); platform balance only for 2.5 / cn-seedance-2.5 ("dreamina-seedance-2-5", "bd-seedance-2.5" and "kling45" work on either wallet), same billing pool ' +
+      'that made the draft. Always 1080p: a 4K final (Seedance 2.5 only; kling45 is 1080p only) needs the USER to click "生成 4K 成片" in the workbench and ' +
       'confirm twice — there is no parameter for it and you cannot confirm on their behalf. Blocks and reports like generate_video.',
     annotations: WRITE_ADDITIVE_REMOTE,
     inputSchema: z.object({
       taskId: z.string().trim().min(1).describe('taskId of the SUCCEEDED draft — the task_… id generate_video returned.'),
       model: zEnumOf(draftModels).optional().describe(
-        'Same model as the draft. Default "2.5"; use "cn-seedance-2.5" for Roneyun-cn, "dreamina-seedance-2-5" for apihk, "bd-seedance-2.5" for 百度智能云.',
+        'Same model as the draft. Default "2.5"; use "cn-seedance-2.5", "dreamina-seedance-2-5", "bd-seedance-2.5", or "kling45".',
       ),
     }),
   }, async (params, ctx?: unknown) => {

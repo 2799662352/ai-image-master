@@ -6,10 +6,12 @@
  *     { model, prompt, settings: { resolution, aspect_ratio, duration } }
  *   POST /kling-tokenhub/image-to-video
  *     { model, contents: [prompt, first_frame, last_frame?], settings: { resolution, duration } }
+ *   POST /kling-tokenhub/draft-to-video
+ *     { model, draft_id, settings: { resolution: "1080p" } }
  *   GET  /kling-tokenhub/tasks/:task_id
  *
  * 图生不传 aspect_ratio，画幅跟着输入图。没有 720p / 2K / 4K，没有参考视频、
- * 全能参考、分镜、样片、联网搜索、音频开关。
+ * 全能参考、分镜、联网搜索、音频开关。480p 样片 14 天内可一键转 1080p 正片。
  */
 
 import type { SeedanceContentItem } from '../seedance/types'
@@ -17,9 +19,10 @@ import { KLING_45_UPSTREAM_MODEL_ID } from './model'
 
 export const KLING45_TEXT_PATH = '/kling-tokenhub/text-to-video'
 export const KLING45_IMAGE_PATH = '/kling-tokenhub/image-to-video'
+export const KLING45_DRAFT_FINAL_PATH = '/kling-tokenhub/draft-to-video'
 export const KLING45_QUERY_PATH = '/kling-tokenhub/tasks'
 
-const RATIOS = ['16:9', '9:16', '1:1', '21:9'] as const
+const RATIOS = ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'] as const
 const MIN_DURATION = 3
 const MAX_DURATION = 45
 
@@ -53,11 +56,44 @@ export interface Kling45ImageBody {
   }
 }
 
-export type Kling45CreateBody = Kling45TextBody | Kling45ImageBody
+export interface Kling45DraftFinalBody {
+  model: typeof KLING_45_UPSTREAM_MODEL_ID
+  draft_id: string
+  settings: {
+    resolution: '1080p'
+  }
+}
+
+export type Kling45CreateBody = Kling45TextBody | Kling45ImageBody | Kling45DraftFinalBody
 
 export interface Kling45Submission {
-  path: typeof KLING45_TEXT_PATH | typeof KLING45_IMAGE_PATH
+  path: typeof KLING45_TEXT_PATH | typeof KLING45_IMAGE_PATH | typeof KLING45_DRAFT_FINAL_PATH
   body: Kling45CreateBody
+}
+
+export interface Kling45DraftFinalSubmission {
+  path: typeof KLING45_DRAFT_FINAL_PATH
+  body: Kling45DraftFinalBody
+}
+
+export function buildKling45DraftFinalBody(input: {
+  draftTaskId: string
+  resolution?: string
+}): Kling45DraftFinalSubmission {
+  const draftId = input.draftTaskId.trim()
+  if (!draftId) throw new Kling45RequestError('样片任务号不能为空')
+  const resolution = (input.resolution ?? '1080p').trim().toLowerCase()
+  if (resolution !== '1080p') {
+    throw new Kling45RequestError('可灵 4.5 样片转成片只支持 1080p')
+  }
+  return {
+    path: KLING45_DRAFT_FINAL_PATH,
+    body: {
+      model: KLING_45_UPSTREAM_MODEL_ID,
+      draft_id: draftId,
+      settings: { resolution: '1080p' },
+    },
+  }
 }
 
 export interface Kling45RequestInput {
@@ -124,7 +160,7 @@ export function buildKling45CreateBody(input: Kling45RequestInput): Kling45Submi
   if (!first) {
     const ratio = input.ratio.trim() || '16:9'
     if (!(RATIOS as readonly string[]).includes(ratio)) {
-      throw new Kling45RequestError('可灵 4.5 文生视频画幅只支持 16:9、9:16、1:1、21:9')
+      throw new Kling45RequestError('可灵 4.5 文生视频画幅只支持 16:9、9:16、1:1、21:9、4:3、3:4')
     }
     return {
       path: KLING45_TEXT_PATH,

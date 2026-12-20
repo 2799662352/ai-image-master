@@ -304,17 +304,20 @@ describe('可灵 4.0 能力', () => {
     }
   })
 
-  it('可灵 4.5 是文生 / 首尾帧,3–45 秒,只有 480p 和 1080p', () => {
+  it('可灵 4.5 是文生 / 首尾帧,3–45 秒,480p 样片→1080p 正片(14 天,两钱包),画幅含 4:3/3:4', () => {
     const caps = capabilitiesFor('kling45')
     expect(caps.channel).toBe('kling')
     expect(caps.duration).toEqual({ min: 3, max: 45 })
     expect(caps.resolutions).toEqual(['480p', '1080p'])
-    expect(caps.ratios).toEqual(['16:9', '9:16', '1:1', '21:9'])
+    expect(caps.ratios).toEqual(['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'])
     expect(caps.ratios).not.toContain('adaptive')
     expect(caps.modes).toEqual(['text2video', 'first_frame', 'first_last_frame'])
     expect([caps.maxImages, caps.maxVideos, caps.maxAudios]).toEqual([2, 0, 0])
     expect(caps.multiShot).toBe(false)
-    expect(caps.draft).toBe(false)
+    expect(caps.draft).toBe(true)
+    expect(caps.draftBillings).toEqual(['platform', 'own-key'])
+    expect(draftFinalResolutionsFor('kling45')).toEqual(['1080p'])
+    expect(caps.draftTtlDays).toBe(14)
     expect(caps.webSearch).toBe(false)
     expect(caps.smartDuration).toBe(false)
     expect(validateSeedanceRequest('kling45', { duration: 3, resolution: '480p' })).toEqual([])
@@ -497,13 +500,14 @@ describe('Roneyun-cn 渠道(cn-seedance-*)', () => {
    * 样片是 2.5 独有的:2.0-mini 带 draft 上游回 400「draft is not supported」(2026-11-18 实测),
    * 界面开着样片开关,用户点下去换来的是一个失败;反过来 cn-2.5 关掉样片就是把已修好的链路藏起来。
    */
-  it('样片只有火山、Roneyun-cn、apihk、百度的 2.5 支持，不含 Flash', () => {
+  it('样片只有火山、Roneyun-cn、apihk、百度的 2.5 以及可灵 4.5 Preview 支持，不含 Flash', () => {
     const withDraft = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter((alias) =>
       supportsSeedanceDraft(alias),
     )
-    // apihk 的 2.5 也有(文档:「仅适用于 Seedance 2.5」);它的 Flash / 2.0 三档没有证据,不开。
-    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5', 'bd-seedance-2.5'])
+    // apihk / 百度 / Roneyun / 火山 2.5 与可灵 4.5 Preview 开放样片；Flash / 2.0 三档与可灵 4.0 不开。
+    expect(withDraft).toEqual(['2.5', 'cn-seedance-2.5', 'dreamina-seedance-2-5', 'kling45', 'bd-seedance-2.5'])
     expect(supportsSeedanceDraft('cn-seedance-2.0-mini')).toBe(false)
+    expect(supportsSeedanceDraft('kling4')).toBe(false)
     expect(supportsSeedanceDraft(undefined)).toBe(false)
   })
 

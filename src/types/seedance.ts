@@ -212,10 +212,12 @@ export interface SeedanceModelCapabilities {
   draftBillings?: readonly VideoBillingSource[]
   /**
    * 样片出成片可选的分辨率;缺省 = `SEEDANCE_DRAFT_FINAL_RESOLUTIONS`(1080p / 4k,火山 / cn / apihk 统一口径;
-   * apihk 上游 `draft_task` 传 720p 会报 400 InvalidParameter,同样应出 1080p / 4k)。
+   * apihk 上游 `draft_task` 传 720p 会报 400 InvalidParameter,同样应出 1080p / 4k);可灵 4.5 仅 1080p。
    * 读取一律走 `draftFinalResolutionsFor`。
    */
   draftFinalResolutions?: readonly SeedanceDraftFinalResolution[]
+  /** 样片转正片的有效期（天）。缺省 7 天（Seedance 2.5）；可灵 4.5 Preview 为 14 天。读取一律走 `draftTtlDaysFor`。 */
+  draftTtlDays?: number
   /**
    * 是否收 `omni_reference_task_type`(auto / reference / edit / extend,仅 Seedance 2.5)。
    * 只有 apihk 的 2.5 一行声明过 —— 别的渠道没有证据收这个字段,多发一个未知字段只会换来一次 400。
@@ -391,8 +393,8 @@ const KLING_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9', 'adaptiv
 /** 可灵 4.0 只有文生 / 首帧 / 首尾帧 —— 没有参考图、参考视频（网关会回「需要 Omni」）。 */
 const KLING_MODES: readonly VideoWorkbenchMode[] = ['text2video', 'first_frame', 'first_last_frame'] as const
 
-/** 可灵 4.5 文生画幅。没有 adaptive：图生不传画幅，文生只收这四档。 */
-const KLING45_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9'] as const
+/** 可灵 4.5 文生画幅（TokenHub 官方 6 档）。没有 adaptive：图生不传画幅。 */
+const KLING45_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'] as const
 
 /**
  * Omni 在 4.0 之上多一个「全能参考」:参考图 + 参考视频。**没有**单独的「参考图」模式
@@ -1070,14 +1072,19 @@ const BASE_VIDEO_CAPABILITIES: Record<
    * `/kling-tokenhub/*`（渠道类型 66）。不是腾讯云 VOD 的可灵 4.0。
    *
    * 文生 / 首帧 / 首尾帧。分辨率只有 480p / 1080p。时长 3–45 秒整数。
-   * 文生画幅 16:9 / 9:16 / 1:1 / 21:9；图生不传画幅。
-   * 没有参考图、参考视频、音频、分镜、样片、联网搜索。按秒计费：480p ¥0.40，1080p ¥1.50。
+   * 文生画幅 16:9 / 9:16 / 1:1 / 21:9 / 4:3 / 3:4；图生不传画幅。
+   * 样片模式：480p 样片生成后 14 天内可一键转 1080p 正片（`/kling-tokenhub/draft-to-video`，不支持 4K），
+   * 两个钱包均开放（成片须与样片同一个钱包）。没有参考图、参考视频、音频、分镜、联网搜索。
+   * 按秒计费：480p ¥0.40，1080p ¥1.50。
    */
   kling45: {
     provider: 'miau',
     channel: 'kling',
     assetRefs: 'none',
-    draft: false,
+    draft: true,
+    draftBillings: ['platform', 'own-key'],
+    draftFinalResolutions: ['1080p'],
+    draftTtlDays: 14,
     ratios: KLING45_RATIOS,
     seedMax: 0,
     defaultRatio: '16:9',
@@ -1431,9 +1438,22 @@ export function coerceDraftFinalResolutionLoose(raw: unknown): SeedanceDraftFina
     : SEEDANCE_DRAFT_FINAL_RESOLUTION
 }
 
-/** 样片还能不能生成成片:从样片创建起 7 天内。缺创建时间时按可用处理(让网关来判)。 */
-export function seedanceDraftExpired(createdAt: number | undefined, now = Date.now()): boolean {
-  return typeof createdAt === 'number' && now - createdAt > SEEDANCE_DRAFT_TTL_MS
+/** 这个模型的样片有效期（天）：Seedance 2.5 为 7 天，可灵 4.5 Preview 为 14 天。 */
+export function draftTtlDaysFor(alias: VideoModelAlias | undefined): number {
+  return (alias !== undefined ? SEEDANCE_MODEL_CAPABILITIES[alias]?.draftTtlDays : undefined) ?? 7
+}
+
+export function draftTtlMsFor(alias: VideoModelAlias | undefined): number {
+  return draftTtlDaysFor(alias) * 24 * 60 * 60 * 1000
+}
+
+/** 样片还能不能生成成片:从样片创建起在有效期内（Seedance 7 天 / 可灵 4.5 14 天）。缺创建时间时按可用处理(让网关来判)。 */
+export function seedanceDraftExpired(
+  createdAt: number | undefined,
+  now = Date.now(),
+  alias?: VideoModelAlias,
+): boolean {
+  return typeof createdAt === 'number' && now - createdAt > draftTtlMsFor(alias)
 }
 
 export function validateSeedanceRequest(

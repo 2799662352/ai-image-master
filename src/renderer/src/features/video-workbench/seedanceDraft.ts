@@ -10,6 +10,7 @@ import {
   SEEDANCE_DRAFT_RESOLUTION,
   coerceDraftFinalResolution,
   draftFinalResolutionsFor,
+  draftTtlDaysFor,
   seedanceDraftBillingAllowed,
   seedanceDraftExpired,
   supportsSeedanceDraft,
@@ -103,8 +104,9 @@ export function draftFinalAvailability(
   now: number = Date.now(),
 ): DraftFinalAvailability {
   if (!card.draftRun || card.status !== 'succeeded' || !card.taskId) return { show: false }
-  if (seedanceDraftExpired(card.startedAt, now)) {
-    return { show: true, enabled: false, reason: '样片已超过 7 天有效期,请重新生成样片' }
+  if (seedanceDraftExpired(card.startedAt, now, card.model)) {
+    const ttlDays = draftTtlDaysFor(card.model)
+    return { show: true, enabled: false, reason: `样片已超过 ${ttlDays} 天有效期,请重新生成样片` }
   }
   const walletAllowed = card.model ? seedanceDraftBillingAllowed(card.model, billing) : billing === 'platform'
   if (!walletAllowed) {

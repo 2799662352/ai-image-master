@@ -147,3 +147,35 @@ describe('apihk 2.5 的成片档位', () => {
     expect(volcano.show && !volcano.enabled && volcano.reason).toContain('平台余额')
   })
 })
+
+describe('可灵 4.5 Preview（kling45）样片模式：14 天有效期、两钱包开放、成片仅 1080P', () => {
+  const now = 1_800_000_000_000
+  const draft = {
+    draftRun: true,
+    status: 'succeeded' as const,
+    taskId: 'task_k45',
+    startedAt: now - 1000,
+    model: 'kling45' as const,
+  }
+
+  it('两个钱包都开样片，分辨率锁定 480p', () => {
+    expect(effectiveDraft({ draft: true, model: 'kling45' })).toBe(true)
+    expect(submitResolution({ draft: true, model: 'kling45', resolution: '1080p' })).toBe('480p')
+    expect(draftToggleAvailability('kling45', 'platform')).toEqual({ available: true })
+    expect(draftToggleAvailability('kling45', 'own-key')).toEqual({ available: true })
+  })
+
+  it('10 天内仍可转成片，超过 14 天置灰并提示 14 天', () => {
+    const day10 = { ...draft, startedAt: now - 10 * 24 * 60 * 60 * 1000 }
+    expect(draftFinalAvailability(day10, 'platform', now)).toEqual({ show: true, enabled: true })
+    const day15 = { ...draft, startedAt: now - 14 * 24 * 60 * 60 * 1000 - 1 }
+    const expired = draftFinalAvailability(day15, 'platform', now)
+    expect(expired.show && !expired.enabled && expired.reason).toContain('14 天')
+  })
+
+  it('成片必须与样片同一个计费池', () => {
+    expect(draftFinalAvailability({ ...draft, billing: 'own-key' }, 'own-key', now)).toEqual({ show: true, enabled: true })
+    const wrong = draftFinalAvailability({ ...draft, billing: 'own-key' }, 'platform', now)
+    expect(wrong.show && !wrong.enabled && wrong.reason).toContain('同一个计费池')
+  })
+})
