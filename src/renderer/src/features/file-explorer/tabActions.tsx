@@ -99,7 +99,7 @@ export function contextActions(tab: FileTab, tabs: FileTab[], close: (targets: F
       label: '查看源码', icon: <FileCode2 size={16} />, run: () => fx.revealPath(location),
     })
     if (tab.path && isHtml(tab.path)) items.push({
-      label: '在浏览器中预览', icon: <Globe size={16} />, disabled: tab.dirty,
+      label: '在内置浏览器中打开', icon: <Globe size={16} />, disabled: tab.dirty,
       run: () => openBrowser({ kind: 'html', path: tab.path, mtime: tab.diskMtime }),
     })
     if (!web && window.electronAPI?.shell?.showItemInFolder) items.push({

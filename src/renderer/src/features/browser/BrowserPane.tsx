@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CodeXml, ExternalLink, Globe, Monitor, RotateCw, ScanLine, Smartphone } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor, RotateCw, ScanLine, Smartphone } from 'lucide-react'
 import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
+import { anchorAt, WorkspaceMenu, type MenuAnchor } from '../file-explorer/WorkspaceMenu'
 import { browserApi, nameOf, patchTab, prefersExternal, setExternal } from './pages'
 import { displayStatus, markDisplay, useReceipts } from './receipts'
 import { AnnotationEditor } from './annotations'
@@ -61,6 +62,16 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const [status, setStatus] = useState<PageStatus>()
   const [address, setAddress] = useState(initial)
   const [external, setPreference] = useState(prefersExternal)
+  const [more, setMore] = useState<MenuAnchor>()
+  const toolbar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!more || !toolbar.current) return
+    const observer = new ResizeObserver(() => {
+      if (!more.trigger.getClientRects().length) setMore(undefined)
+    })
+    observer.observe(toolbar.current)
+    return () => observer.disconnect()
+  }, [more])
   const [error, setError] = useState('')
   const [capturing, setCapturing] = useState(false)
   const [shot, setShot] = useState<{ image: string; source: string; capture: CaptureInfo }>()
@@ -105,7 +116,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       // overlay transitions, cap fallback hit-testing instead of polling at 60Hz.
       const { x, y, width, height } = node.getBoundingClientRect()
       const covered = document.hidden || width < 4 || height < 4 ||
-        Array.from(document.querySelectorAll('[role="dialog"]:not([aria-hidden="true"],[hidden]),dialog[open]')).some(dialog => {
+        Array.from(document.querySelectorAll('[role="dialog"]:not([aria-hidden="true"],[hidden]),dialog[open],[data-workspace-menu]')).some(dialog => {
           const r = dialog.getBoundingClientRect()
           return r.width > 0 && r.height > 0 && r.left < x + width && r.right > x
             && r.top < y + height && r.bottom > y && getComputedStyle(dialog).visibility !== 'hidden'
@@ -217,12 +228,25 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     } catch (err) { failed(err) }
     finally { setCapturing(false) }
   }
+  const togglePhone = () => patchTab(id, t => ({ ...t, browser: { ...t.browser!, phone: !phone } }))
+  const openOutside = () => {
+    const shell = window.electronAPI?.shell
+    void shell?.openExternal(last.current).then(result => {
+      if (result?.success === false) setError('无法使用系统浏览器打开。')
+    }).catch(failed)
+  }
+  const secondary = target.kind === 'html'
+    ? { label: '查看源码', run: () => void useFileExplorerStore.getState().revealPath(target.path).catch(failed), icon: <CodeXml size={16} /> }
+    : { label: '在系统浏览器中打开', run: openOutside, disabled: !last.current, icon: <ExternalLink size={15} /> }
+  const device = { label: phone ? '桌面宽度' : '手机宽度', run: togglePhone,
+    icon: phone ? <Monitor size={16} /> : <Smartphone size={16} /> }
+
   if (shot) return <AnnotationEditor {...shot} owner={conversation} finish={() => {
     setShot(undefined)
     if (full) toggleFull()
   }} />
   return <section className="flex h-full min-h-0 flex-col bg-zinc-900 text-zinc-200" aria-label="浏览器面板">
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-950 px-2 text-[13px] @max-[460px]:gap-0 @max-[460px]:px-1">
+    <div ref={toolbar} data-testid="browser-toolbar" className="flex min-h-11 shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-950 px-2 text-[13px] @max-[460px]:gap-0 @max-[460px]:px-1 @max-[280px]:flex-wrap">
       {target.kind === 'web' && <>
         <Control label="后退" disabled={!status?.back} onClick={() => command('back')}><ArrowLeft size={16} /></Control>
         <Control label="前进" disabled={!status?.forward} onClick={() => command('forward')}><ArrowRight size={16} /></Control>
@@ -230,7 +254,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       <Control label="刷新页面" disabled={blank} onClick={() => command('reload')}>
         <RotateCw size={15} className={status?.loading ? 'motion-safe:animate-spin' : ''} />
       </Control>
-      {target.kind === 'web' ? <form className="flex min-w-0 flex-1 items-center rounded-lg border border-transparent pl-2 hover:bg-zinc-900 focus-within:border-zinc-600 focus-within:bg-zinc-900"
+      {target.kind === 'web' ? <form className="flex min-w-0 flex-1 items-center rounded-lg border border-transparent pl-2 @max-[280px]:order-first @max-[280px]:basis-full hover:bg-zinc-900 focus-within:border-zinc-600 focus-within:bg-zinc-900"
         onSubmit={e => { e.preventDefault(); go() }}>
         <Globe size={14} className="shrink-0 text-zinc-400" />
         <input ref={input} aria-label="网址" autoFocus={blank} spellCheck={false} autoComplete="off" value={address}
@@ -238,20 +262,22 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
           onKeyDown={e => { if (e.key === 'Escape') setAddress(last.current) }}
           className="h-8 min-w-0 flex-1 bg-transparent px-2 outline-none" placeholder="输入网址或 localhost" />
         <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[460px]:sr-only">前往</button>
-      </form> : <span className="min-w-0 flex-1 truncate" title={target.path}>本地预览 · {nameOf(target.path)}</span>}
-      {target.kind === 'html'
-        ? <Control label="查看源码" onClick={() => void useFileExplorerStore.getState().revealPath(target.path).catch(failed)}><CodeXml size={16} /></Control>
-        : <Control label="在系统浏览器中打开" disabled={!last.current} onClick={() => {
-          const shell = (window as any).electronAPI?.shell
-          void shell?.openExternal(last.current).then((result: { success?: boolean }) => {
-            if (result?.success === false) setError('无法使用系统浏览器打开。')
-          }).catch(failed)
-        }}><ExternalLink size={15} /></Control>}
-      <Control label={phone ? '桌面宽度' : '手机宽度'} onClick={() => patchTab(id, t => ({ ...t, browser: { ...t.browser!, phone: !phone } }))}>
-        {phone ? <Monitor size={16} /> : <Smartphone size={16} />}
-      </Control>
+      </form> : <span className="min-w-0 flex-1 truncate @max-[280px]:order-first @max-[280px]:basis-full" title={target.path}>本地预览 · {nameOf(target.path)}</span>}
+      <div className="flex shrink-0 items-center gap-1 @max-[410px]:hidden">
+        <Control label={secondary.label} onClick={secondary.run} disabled={secondary.disabled}>{secondary.icon}</Control>
+        <Control label={device.label} onClick={device.run}>{device.icon}</Control>
+      </div>
+      <button type="button" title="更多浏览器操作" aria-label="更多浏览器操作" aria-expanded={!!more}
+        onClick={e => setMore(more ? undefined : anchorAt(e.currentTarget))}
+        className="hidden size-8 shrink-0 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800 @max-[410px]:inline-flex">
+        <Ellipsis size={16} />
+      </button>
+      {more && <WorkspaceMenu label="浏览器操作" anchor={more} close={() => setMore(undefined)} rows={() => [secondary, device]} />}
       <button type="button" disabled={capturing || !status?.ready || status.loading || !!status.error} onClick={() => void capture()}
-        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />{capturing ? '准备中…' : '标注'}</button>
+        aria-label="标注" title="标注"
+        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />
+        <span className="@max-[340px]:sr-only">{capturing ? '准备中…' : '标注'}</span>
+      </button>
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
       {error || status?.error || '请在 CATIMATION 桌面端预览。'}

@@ -37,6 +37,36 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
     const root = page.getByRole('region', { name: 'File Explorer' })
     const panel = page.getByTestId('agent-chat-panel')
+    const tree = root.locator('[data-workspace-tree]')
+    const center = root.getByTestId('fx-viewer-column')
+    await expect(tree).toBeVisible()
+    const geometry = () => root.evaluate(el => {
+      const rect = (q: string) => document.querySelector(q)!.getBoundingClientRect()
+      const tree = rect('[data-workspace-tree]')
+      const viewer = rect('[data-testid="fx-viewer-column"]')
+      const toolbar = rect('[data-testid="viewer-tab-bar"]')
+      const chat = rect('[data-testid="agent-chat-panel"]')
+      const threads = rect('[data-testid="thread-sidebar"]')
+      return { tree: tree.width, viewer: viewer.width, chat: chat.width, threads: threads.width,
+        aligned: toolbar.left === viewer.left && tree.right <= viewer.left && viewer.right <= chat.left &&
+          chat.right <= threads.left && el.scrollWidth === el.clientWidth }
+    })
+    const initial = await geometry()
+    expect(initial.aligned).toBe(true)
+    const size = await electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const size = win.getContentSize()
+      win.setContentSize(size[0] - 120, size[1])
+      return size
+    })
+    await expect.poll(geometry).toEqual({ ...initial, viewer: initial.viewer - 120 })
+    await expect.poll(async () => (await live())?.width).toBe(initial.viewer - 120)
+    await electronApp.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        .setContentSize(size[0], size[1])
+    }, size)
+    await expect.poll(geometry).toEqual(initial)
+    await expect(center).toBeVisible()
     const bounds = async () => {
       const preview = await root.boundingBox()
       const chat = await panel.boundingBox()
@@ -52,9 +82,11 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await root.getByRole('button', { name: '交换布局' }).click()
     await expect.poll(bounds).toBe(false)
     await page.getByRole('button', { name: '全宽展示' }).click()
+    await expect(tree).toBeHidden()
     await page.getByRole('button', { name: '手机宽度' }).click()
     await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '返回分屏' }).click()
+    await expect(tree).toBeVisible()
     await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '标注', exact: true }).click()
     const area = page.getByTestId('region-surface')
@@ -181,6 +213,22 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     const dir = await electronApp.evaluate(({ app }) => app.getPath('userData'))
     const folder = join(dir, 'agent', 'uploads', 'browser-test')
     await mkdir(folder, { recursive: true })
+    const notes = join(folder, '分镜稿.md')
+    await writeFile(notes, '# 镜头草稿')
+    await root.getByRole('button', { name: '快速打开' }).click()
+    const search = root.getByRole('combobox', { name: '快速打开' })
+    await search.fill(notes)
+    await search.press('Enter')
+    const fileTab = root.getByRole('tab', { name: '分镜稿.md' })
+    await expect(fileTab).toHaveAttribute('aria-selected', 'true')
+    await center.getByRole('button', { name: '预览', exact: true }).click()
+    await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
+    await root.getByRole('tab', { name: '浏览器', exact: true }).click()
+    await expect(center.getByRole('textbox', { name: '网址' })).toBeVisible()
+    await expect(tree).toBeVisible()
+    await fileTab.click()
+    await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
+    await expect(root.getByRole('tablist')).toHaveCount(1)
     const path = join(folder, '提案.html')
     await writeFile(path, `<!doctype html><meta charset="utf-8"><title>Local</title>
       <style>body{margin:6%;font:16px system-ui;background:#f7f7f4;color:#26251e}
@@ -197,6 +245,29 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       </svg><h1 data-shot-field="title">潮汐之间</h1></article><footer>03　海平线 <span>00 – 06 s</span></footer>
       <script src="./app.js"></script>`)
     await writeFile(join(folder, 'app.js'), 'document.title = "潮汐之间"')
+    // Exercise the workspace action against a real local HTML file. Only
+    // the folder chooser is stubbed. The folder already belongs to this fixture.
+    await page.evaluate(folder => {
+      const w = window as any
+      w.electronAPI.fs.pickFolder = async () => folder
+      w.electronAPI.agent.setAllowedRoots = async () => [folder]
+    }, folder)
+    await tree.getByRole('button', { name: 'Open folder…' }).click()
+    const htmlFile = tree.getByRole('treeitem', { name: '提案.html' })
+    await htmlFile.click({ button: 'right' })
+    const openInside = root.getByRole('menuitem', { name: '在内置浏览器中打开' })
+    await openInside.click()
+    const nativeLocal = async () => (await tabs()).filter(t => t.title === '潮汐之间')
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(true)
+    await htmlFile.click({ button: 'right', position: { x: 140, y: 10 } })
+    await expect(openInside).toBeVisible()
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(false)
+    await openInside.click()
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(true)
+    expect(await nativeLocal()).toHaveLength(1)
+    await expect(root.getByRole('tab', { name: '分镜稿.md' })).toBeVisible()
+    await expect(root.getByRole('tab', { name: '潮汐之间' })).toHaveAttribute('aria-selected', 'true')
+
     // Real tool executor and native view, with a deterministic completion event
     // in place of an upstream Codex server.
     await page.evaluate(() => {

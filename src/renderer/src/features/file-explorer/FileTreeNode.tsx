@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { FileNode, FileSource } from './types'
-import { isDirExpanded, useFileExplorerStore } from './store'
+import { isDirExpanded, statWorkspaceFile, useFileExplorerStore } from './store'
 import { ChevronRightIcon } from './icons'
+import { isHtml } from '../../../../shared/agentBrowser'
+import { openBrowser, pageOwner } from '../browser/pages'
 import { VscodeIcon } from './vscodeIcons'
 import { serializeFileDrag, parseFileDrop, resolveExternalPaths } from './dragHelpers'
 import { FileContextMenu, type FileMenuAction, type MenuItemDescriptor } from './FileContextMenu'
@@ -17,11 +19,20 @@ type ShellBridge = {
 
 function buildMenu(opts: {
   isDir: boolean
+  html: boolean
+  dirty: boolean
+  annotating: boolean
   hasClipboard: boolean
   selectionCount: number
   selectionAllFiles: boolean
 }): MenuItemDescriptor[] {
   const items: MenuItemDescriptor[] = []
+  if (opts.html && opts.selectionCount === 1) {
+    items.push({
+      id: 'openInBrowser', label: '在内置浏览器中打开', separatorAfter: true,
+      disabled: opts.dirty || opts.annotating, shortcut: opts.dirty ? '请先保存' : opts.annotating ? '请先完成标注' : undefined,
+    })
+  }
   if (opts.isDir) {
     items.push(
       { id: 'newFile', label: '新建文件' },
@@ -171,6 +182,7 @@ export const FileTreeNode = memo(function FileTreeNode({
       await toggleDirExpanded(node.path, node.source)
       return
     }
+    if (document.querySelector('[data-browser-editor="active"]')) return
     await openTab(node.path, node.source)
   }
 
@@ -297,6 +309,28 @@ export const FileTreeNode = memo(function FileTreeNode({
   }
 
   const handleAction = async (action: FileMenuAction) => {
+    if (action === 'openInBrowser') {
+      if (node.kind !== 'file' || !isHtml(node.path)) return
+      const owner = pageOwner()
+      const selected = useFileExplorerStore.getState().activeTabId
+      const canOpen = () => {
+        const fx = useFileExplorerStore.getState()
+        return owner === pageOwner() && selected === fx.activeTabId && fx.fxOpen && !fx.fxCollapsed &&
+          !fx.tabs.some(t => t.path === node.path && t.dirty) &&
+          !document.querySelector('[data-browser-editor="active"]')
+      }
+      if (!canOpen()) return
+      const stat = await statWorkspaceFile(node.path).catch(() => null)
+      if (!canOpen()) return
+      if (!stat?.ok) {
+        useFileExplorerStore.setState(s => ({
+          openError: { path: node.path, reason: stat?.reason ?? '', token: (s.openError?.token ?? 0) + 1 },
+        }))
+        return
+      }
+      openBrowser({ kind: 'html', path: node.path, mtime: stat.mtime })
+      return
+    }
     if (action === 'reveal') {
       const shellApi = (window as Window & { electronAPI?: { shell?: ShellBridge } }).electronAPI?.shell
       void shellApi?.showItemInFolder?.(node.path)
@@ -389,6 +423,9 @@ export const FileTreeNode = memo(function FileTreeNode({
     const s = useFileExplorerStore.getState()
     return {
       isDir,
+      html: !isDir && isHtml(node.path),
+      dirty: s.tabs.some(t => t.path === node.path && t.dirty),
+      annotating: !!document.querySelector('[data-browser-editor="active"]'),
       hasClipboard: !!s.clipboard,
       selectionCount: s.selectedPaths.length,
       selectionAllFiles: areAllSelectedFiles(s.selectedPaths),

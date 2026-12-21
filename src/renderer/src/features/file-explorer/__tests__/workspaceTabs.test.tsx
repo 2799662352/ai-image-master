@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { EditorState } from '@codemirror/state'
 import { FileTabStrip } from '../FileTabStrip'
+import { FileTreeNode } from '../FileTreeNode'
 import { useFileExplorerStore as files, __resetSubscriptionsForTesting } from '../store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
 import { openBrowser, observePages } from '../../browser/pages'
@@ -101,10 +102,10 @@ describe('workspace tabs', () => {
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
     expect(files.getState().tabs.at(-1)?.browser?.target).toEqual({ kind: 'web', url: '' })
-    fireEvent.contextMenu(screen.getByRole('tab', { name: '新标签页' }))
+    fireEvent.contextMenu(screen.getByRole('tab', { name: '浏览器' }))
     expect(screen.queryByText('添加到对话')).toBeNull()
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: '新标签页' }))
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: '浏览器' }))
   })
 
   it('stages a file once without changing draft text or sending, and leaves dirty files alone', async () => {
@@ -182,5 +183,62 @@ describe('workspace tabs', () => {
     expect(screen.getByRole('menuitem', { name: '关闭右侧标签' }).hasAttribute('disabled')).toBe(true)
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(document.activeElement).toBe(last)
+  })
+
+  it('opens a known file even while the attachment list is still loading', async () => {
+    const refreshAttachmentsTree = vi.fn(() => new Promise<void>(() => {}))
+    files.setState({ refreshAttachmentsTree, attachmentsTree: [] })
+    await files.getState().revealPath('/uploads/preview.md')
+    expect(refreshAttachmentsTree).toHaveBeenCalled()
+    const fx = files.getState()
+    expect(fx.tabs.find(t => t.id === fx.activeTabId)?.path).toBe('/uploads/preview.md')
+  })
+})
+
+describe('Workspace HTML context menu', () => {
+  const label = '在内置浏览器中打开'
+  const html = { name: '提案.HTML', path: '/work/提案.HTML', source: 'workspace' as const, kind: 'file' as const }
+
+  it('opens HTML in the shared viewer and reuses that preview even if web links use the system browser', async () => {
+    render(<><FileTreeNode node={html} depth={1} /><FileTabStrip owner="here" /></>)
+    const row = screen.getByRole('treeitem')
+    fireEvent.contextMenu(row)
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe(label)
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(files.getState().tabs).toHaveLength(4))
+    const id = files.getState().activeTabId
+    expect(files.getState().tabs.at(-1)?.browser?.target).toEqual({ kind: 'html', path: html.path, mtime: 12 })
+    fireEvent.click(row)
+    await waitFor(() => expect(files.getState().tabs).toHaveLength(5))
+    expect(files.getState().tabs.at(-1)?.kind).toBe('text')
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(files.getState().activeTabId).toBe(id))
+    expect(files.getState().tabs).toHaveLength(5)
+  })
+
+  it('does not offer browser preview for folders, ordinary files or multiple selections', () => {
+    const { rerender } = render(<FileTreeNode node={{ ...html, kind: 'dir' }} depth={1} />)
+    fireEvent.contextMenu(screen.getByRole('treeitem'))
+    expect(screen.queryByText(label)).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    rerender(<FileTreeNode node={{ ...html, name: 'notes.txt', path: '/work/notes.txt' }} depth={1} />)
+    fireEvent.contextMenu(screen.getByRole('treeitem'))
+    expect(screen.queryByText(label)).toBeNull()
+    cleanup()
+    files.setState({ selectedPaths: [html.path, '/work/notes.txt'] })
+    render(<FileTreeNode node={html} depth={1} />)
+    fireEvent.contextMenu(screen.getByRole('treeitem'))
+    expect(screen.queryByText(label)).toBeNull()
+  })
+
+  it('keeps unsaved HTML source intact and explains why the disk preview is disabled', () => {
+    files.setState({ tabs: [file('提案.htm', true)] })
+    render(<FileTreeNode node={{ ...html, name: '提案.htm', path: '/work/提案.htm' }} depth={1} />)
+    fireEvent.contextMenu(screen.getByRole('treeitem'))
+    const action = screen.getByRole('menuitem', { name: /在内置浏览器中打开/ })
+    expect(action.hasAttribute('disabled')).toBe(true)
+    expect(action.textContent).toContain('请先保存')
+    expect(fs.stat).not.toHaveBeenCalled()
   })
 })

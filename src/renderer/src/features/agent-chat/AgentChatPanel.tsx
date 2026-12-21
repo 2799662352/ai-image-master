@@ -321,7 +321,13 @@ export function AgentChatPanel() {
   }, [])
   // Reserve room for the preview without rewriting the user's saved widths.
   const singlePane = fxOpen && screenWidth < 720
-  const compactRail = screenWidth < (fxOpen ? 720 : 360) + sidebarWidth
+  // Only the viewer flexes while all requested widths fit. A genuinely
+  // narrow window may need the thread list as a drawer, never a tab change.
+  const savedTreeWidth = useFileExplorerStore(state => state.fxTreeWidth)
+  const minCenter = 180
+  const treeAndViewer = savedTreeWidth + 6 + minCenter
+  const workMin = fxOpen && !singlePane ? Math.min(treeAndViewer, screenWidth - 360) : 0
+  const compactRail = singlePane || screenWidth < (fxOpen ? 360 + 200 + 6 + minCenter : 360) + sidebarWidth
   const [railOverlay, setRailOverlay] = useState(false)
   useEffect(() => { setRailOverlay(false) }, [compactRail, fxOpen, threadId, isOpen])
   const showRail = sidebarOpen && !compactRail
@@ -352,7 +358,7 @@ export function AgentChatPanel() {
   }, [isOpen, toggleFx, toggleSidebar, compactRail, sidebarOpen, fxOpen, collapsed])
 
   const offset = showRail ? sidebarWidth : 0
-  const chatWidth = singlePane ? screenWidth : Math.min(panelWidth, screenWidth - offset - (fxOpen ? 360 : 0))
+  const chatWidth = singlePane ? screenWidth : Math.min(panelWidth, Math.max(360, screenWidth - offset - workMin))
   const flip = fxOpen && mirrored && !singlePane
   const workOffset = singlePane ? 0 : chatWidth + offset
   const canonicalModel = resolveModelSelection(selectedModelId).model

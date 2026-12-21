@@ -53,7 +53,7 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
   const id = 'browser-' + crypto.randomUUID()
   const nativeOwner = fx.tabs.find(t => t.browser?.owner === owner)?.browser?.nativeOwner ?? crypto.randomUUID()
   const name = target.kind === 'html' ? nameOf(target.path) : target.url && webAddress(target.url)
-    ? new URL(webAddress(target.url)!).hostname : '新标签页'
+    ? new URL(webAddress(target.url)!).hostname : '浏览器'
   const requestId = beginDisplay(id, nativeOwner)
   const tab: FileTab = {
     kind: 'browser', id, name, path: '', source: 'workspace', diskContent: '', diskMtime: 0,

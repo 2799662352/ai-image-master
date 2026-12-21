@@ -84,7 +84,7 @@ describe('ViewerHost canvas keep-alive', () => {
 
   it('renders the empty state when there are no tabs at all', () => {
     render(<ViewerHost />)
-    expect(screen.getByText('Open a file to begin')).toBeTruthy()
+    expect(screen.getByText('文件预览')).toBeTruthy()
     expect(screen.queryByTestId('canvas-section')).toBeNull()
   })
 })

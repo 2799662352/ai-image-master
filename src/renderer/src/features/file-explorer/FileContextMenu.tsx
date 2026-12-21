@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { Globe } from 'lucide-react'
 
 export type FileMenuAction =
   | 'open'
+  | 'openInBrowser'
   | 'newFile'
   | 'newFolder'
   | 'reveal'
@@ -35,6 +37,15 @@ export interface FileContextMenuProps {
 export function FileContextMenu({ x, y, items, onSelect, onClose }: FileContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
 
+  useLayoutEffect(() => {
+    const menu = ref.current!
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + 'px'
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + 'px'
+    const sync = () => window.dispatchEvent(new Event('workspace:overlay'))
+    sync()
+    return () => { window.requestAnimationFrame(sync) }
+  }, [x, y, items.length])
+
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
@@ -42,24 +53,24 @@ export function FileContextMenu({ x, y, items, onSelect, onClose }: FileContextM
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
+    window.addEventListener('resize', onClose)
     document.addEventListener('mousedown', onDocMouseDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('resize', onClose)
       document.removeEventListener('mousedown', onDocMouseDown)
       document.removeEventListener('keydown', onKey)
     }
   }, [onClose])
 
-  const left = Math.min(x, (typeof window !== 'undefined' ? window.innerWidth : x) - 240)
-  const top = Math.min(y, (typeof window !== 'undefined' ? window.innerHeight : y) - items.length * 28 - 16)
-
   return (
     <div
       ref={ref}
       role="menu"
+      data-workspace-menu=""
       aria-label="File actions"
-      style={{ position: 'fixed', left, top, zIndex: 50000 }}
-      className="min-w-[230px] rounded-md border border-cyan-500/30 bg-zinc-950/95 py-1 text-[12px] text-cyan-100 shadow-xl backdrop-blur"
+      style={{ position: 'fixed', left: x, top: y, zIndex: 50000 }}
+      className="max-h-[calc(100dvh-16px)] w-60 max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1 text-[13px] text-zinc-100"
     >
       {items.map((it) => (
         <div key={it.id}>
@@ -73,20 +84,23 @@ export function FileContextMenu({ x, y, items, onSelect, onClose }: FileContextM
               onClose()
             }}
             className={
-              'flex w-full cursor-pointer items-center justify-between gap-6 px-3 py-1 text-left transition-colors ' +
+              'flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-1 text-left focus-visible:outline-zinc-300 ' +
               (it.disabled
-                ? 'cursor-not-allowed text-zinc-600'
+                ? 'cursor-not-allowed text-zinc-500'
                 : it.danger
                   ? 'text-red-300 hover:bg-red-500/15 hover:text-red-200'
-                  : 'hover:bg-cyan-400/10')
+                  : 'hover:bg-zinc-700/80')
             }
           >
-            <span>{it.label}</span>
+            <span className="flex items-center gap-2">
+              {it.id === 'openInBrowser' && <Globe size={15} aria-hidden />}
+              {it.label}
+            </span>
             {it.shortcut && (
-              <span className="text-[10px] tracking-wider text-zinc-500">{it.shortcut}</span>
+              <span className="text-xs text-zinc-400">{it.shortcut}</span>
             )}
           </button>
-          {it.separatorAfter && <div className="my-1 h-px bg-cyan-500/15" />}
+          {it.separatorAfter && <div className="mx-2 my-1 h-px bg-zinc-700" />}
         </div>
       ))}
     </div>

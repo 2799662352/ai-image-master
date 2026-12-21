@@ -658,6 +658,10 @@ function fxPanelVisibleState(): { fxOpen: true; fxCollapsed: false; fxViewerColl
   return { fxOpen: true, fxCollapsed: false, fxViewerCollapsed: false }
 }
 
+export function statWorkspaceFile(path: string) {
+  return getApi().fs.stat(path)
+}
+
 export async function loadFileTab(p: string, source: FileSource): Promise<FileTab | null> {
   const api = getApi()
   const stat = await api.fs.stat(p)
@@ -1340,24 +1344,20 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
         }
       }
     } else {
-      if (get().attachmentsTree.length === 0) {
-        try {
-          await get().refreshAttachmentsTree()
-        } catch {
-          // Best-effort.
-        }
-      }
+      // Opening a known path only needs fs.stat/readText. Do not block
+      // the viewer on the conversation database or its attachment index.
+      if (!get().attachmentsTree.length) void get().refreshAttachmentsTree().catch(() => {})
       get().setDirExpanded('__attachments__', true)
     }
 
     get().selectNode(absPath, 'replace')
 
-    // Also open it in the right-pane viewer so the file is actually shown
-    // (image preview / code), not just highlighted in the tree.
     try {
-      get().openTab(absPath, source)
-    } catch {
-      // Best-effort: a non-openable path shouldn't abort the reveal.
+      await get().openTab(absPath, source)
+    } catch (error) {
+      set(s => ({
+        openError: { path: absPath, reason: String(error), token: (s.openError?.token ?? 0) + 1 },
+      }))
     }
 
     // Ask the mounted FileTreeNodes to open ancestors + scroll the match into

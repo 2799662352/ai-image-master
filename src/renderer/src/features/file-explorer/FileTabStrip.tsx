@@ -170,7 +170,7 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
               refs.current.get(tabs[index].id)?.focus()
             }}>
             {tabIcon(t)}
-            <span className={isActive ? 'max-w-40 truncate' : 'max-w-28 truncate'}>{t.name}</span>
+            <span className={isActive ? 'max-w-40 truncate @max-[360px]:max-w-24 @max-[250px]:max-w-14' : 'max-w-28 truncate'}>{t.name}</span>
             {t.dirty && <span data-testid={'tab-' + t.id + '-dirty'} className="size-1.5 rounded-full bg-current" />}
           </button>
           {t.dirty && <button type="button" aria-label={'Save ' + t.name} title="保存"
@@ -187,10 +187,11 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
     </div>
     <div className="flex shrink-0 items-center border-l border-zinc-800 pl-1">
       {message && !hidden && <div role="status" className="flex shrink-0 items-center text-[13px] text-zinc-200">
-        <button type="button" title={message} onClick={() => setMessage('')} className={'max-w-28 truncate px-1 ' + (showUndo ? '@max-[580px]:sr-only' : '')}>{message}</button>
+        <button type="button" title={message} onClick={() => setMessage('')}
+          className={'max-w-28 truncate px-1 @max-[300px]:max-w-14 ' + (showUndo ? '@max-[580px]:sr-only' : '')}>{message}</button>
         {showUndo && undo && <button type="button" disabled={restoring} title={message + ' · 撤销'}
           className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 hover:bg-zinc-800" onClick={() => void restore()}>
-          <Undo2 size={14} />撤销
+          <Undo2 size={14} /><span className="@max-[300px]:sr-only">撤销</span>
         </button>}
       </div>}
       <button type="button" className={workspaceTool} aria-label="全部标签" title="查看所有标签" disabled={!tabs.length}
