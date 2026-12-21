@@ -1,6 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 
+// Some pages leave their dialogs mounted when hidden. They must not
+// intercept tab shortcuts in the foreground workspace.
+export function workspaceDialogVisible() {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],dialog[open]'))
+    .some(el => !el.closest('[hidden],[aria-hidden="true"]') &&
+      (el.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(el).display !== 'none'))
+}
+
 export type MenuAction = {
   label: string
   run: () => void

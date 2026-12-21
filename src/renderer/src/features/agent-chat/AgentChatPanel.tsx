@@ -26,6 +26,7 @@ import { useAgentChatStore } from './store'
 import { useAgentWorkspaceStore } from '../agent-workspace/useAgentWorkspaceStore'
 import { observePages, openBrowser } from '../browser/pages'
 import { FileExplorerPanel } from '../file-explorer/FileExplorerPanel'
+import { workspaceDialogVisible } from '../file-explorer/WorkspaceMenu'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { FileTreeIcon } from '../file-explorer/icons'
 import { useTabStore } from '../../stores/useTabStore'
@@ -49,8 +50,9 @@ export function AgentChatPanel() {
   useEffect(() => {
     if (!isOpen) return
     const newPage = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector('[data-browser-editor="active"],[role="dialog"]')) return
+      if (e.defaultPrevented || e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't' && !e.altKey && !e.shiftKey) {
+        if (document.querySelector('[data-browser-editor="active"]') || workspaceDialogVisible()) return
         e.preventDefault()
         openBrowser(undefined, true)
       }

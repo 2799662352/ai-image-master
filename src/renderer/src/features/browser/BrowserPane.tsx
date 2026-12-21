@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor,
 import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
-import { anchorAt, WorkspaceMenu, type MenuAnchor } from '../file-explorer/WorkspaceMenu'
+import { anchorAt, WorkspaceMenu, workspaceDialogVisible, type MenuAnchor } from '../file-explorer/WorkspaceMenu'
 import { browserApi, nameOf, patchTab, prefersExternal, setExternal } from './pages'
 import { displayStatus, markDisplay, useReceipts } from './receipts'
 import { AnnotationEditor } from './annotations'
@@ -172,8 +172,11 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || shot || document.querySelector('[role="dialog"]')) return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); input.current?.select() }
+      if (e.defaultPrevented || e.isComposing || shot) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l' && !workspaceDialogVisible()) {
+        e.preventDefault()
+        input.current?.select()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

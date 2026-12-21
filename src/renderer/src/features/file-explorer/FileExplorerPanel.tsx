@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { useFileExplorerStore } from './store'
 import { FileTree } from './FileTree'
+import { workspaceDialogVisible } from './WorkspaceMenu'
 import {
   FileTreeIcon,
   CloseIcon,
@@ -187,7 +188,7 @@ export function FileExplorerPanel({ rightOffset, owner, mirrored, swap, singlePa
     if (!full) return
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing &&
-        !document.querySelector('[role="dialog"],[data-browser-editor="active"]')) setFull(false)
+        !workspaceDialogVisible() && !document.querySelector('[data-browser-editor="active"]')) setFull(false)
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)

@@ -4,7 +4,7 @@ import { useAgentChatStore as chat } from '../agent-chat/store'
 import { removeTabs, useFileExplorerStore as files } from './store'
 import { contextActions, quickOpen, tabIcon, tabList } from './tabActions'
 import { restoreGroup, snapshotGroup, tabLocation, type ClosedGroup } from './tabHistory'
-import { WorkspaceMenu, anchorAt, type MenuAnchor, type MenuAction } from './WorkspaceMenu'
+import { WorkspaceMenu, workspaceDialogVisible, anchorAt, type MenuAnchor, type MenuAction } from './WorkspaceMenu'
 import type { FileTab } from './types'
 
 type Popup = { kind: 'open' | 'tabs' | 'actions'; anchor: MenuAnchor; id?: string }
@@ -49,7 +49,8 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
   }, [hidden, dismiss])
   useEffect(() => {
     if (!active || hidden) return
-    const el = refs.current.get(active)
+    // Scroll the complete pill, including the save and close controls.
+    const el = refs.current.get(active)?.parentElement
     el?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' })
     if (!el || !list.current || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => el.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }))
@@ -62,7 +63,8 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
     const scroll = (e: WheelEvent) => {
       if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth) return
       e.preventDefault()
-      strip.scrollLeft += e.deltaY
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? strip.clientWidth : 1
+      strip.scrollLeft += e.deltaY * unit
     }
     strip.addEventListener('wheel', scroll, { passive: false })
     return () => strip.removeEventListener('wheel', scroll)
@@ -135,7 +137,7 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
     if (hidden) return
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || popup || pending) return
-      if (!(e.ctrlKey || e.metaKey) || document.querySelector('[role="dialog"],dialog[open]')) return
+      if (!(e.ctrlKey || e.metaKey) || workspaceDialogVisible()) return
       const target = e.target as HTMLElement
       if (target?.closest?.('input,textarea,[contenteditable=true]') && !target.closest('[aria-label="浏览器面板"]')) return
       const key = e.key.toLowerCase()
@@ -147,7 +149,7 @@ export function FileTabStrip({ owner, full, extra = [], toggleFull, showFiles = 
     return () => window.removeEventListener('keydown', keydown)
   })
   return <>
-    <div ref={list} role="tablist" aria-label="工作区标签" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+    <div ref={list} role="tablist" aria-label="工作区标签" className="workspace-tab-scroll flex h-10 min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain">
       {!tabs.length && <span className="truncate pl-2 text-[13px] text-zinc-400">工作区</span>}
       {tabs.map((t, i) => {
         const isActive = t.id === active
