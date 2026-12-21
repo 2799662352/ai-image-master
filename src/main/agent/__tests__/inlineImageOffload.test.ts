@@ -396,6 +396,10 @@ describe('inlineImageOffload (lossless region-aware offload)', () => {
       type: 'invalid_request_error', param: 'url', code: 'invalid_value',
       message: 'Unable to download content from the provided URL before the timeout. Check that the URL is publicly accessible and responds promptly, or upload the file and provide a file_id instead.',
     }
+    const forbiddenDownload = {
+      ...timeout,
+      message: 'Error while downloading file. Upstream status code: 403.',
+    }
     const body = {
       model: 'gpt-6.3-astra',
       stream: true,
@@ -447,8 +451,12 @@ describe('inlineImageOffload (lossless region-aware offload)', () => {
       }
     }
 
-    it('restores user and tool images exactly once while preserving tier, headers and streaming', async () => {
-      const { requests, response, text, auth, uploader } = await exercise()
+    it.each([
+      { reason: 'URL timeout', status: 400, error: timeout },
+      { reason: 'file host 403', status: 400, error: forbiddenDownload },
+      { reason: 'file host 403', status: 422, error: forbiddenDownload },
+    ])('restores images once for $reason in HTTP $status, preserving tier, headers and streaming', async ({ status, error }) => {
+      const { requests, response, text, auth, uploader } = await exercise(body, error, status)
       expect(requests).toHaveLength(2)
       expect(uploader).toHaveBeenCalledTimes(1)
       expect(JSON.stringify(requests[0]).split(remoteUrl)).toHaveLength(3)
@@ -476,6 +484,9 @@ describe('inlineImageOffload (lossless region-aware offload)', () => {
       [400, { ...timeout, message: 'Invalid value for URL.' }],
       [400, { ...timeout, param: 'file_id' }],
       [400, { ...timeout, code: 'invalid_api_key' }],
+      [400, { ...forbiddenDownload, param: 'file_id' }],
+      [400, { ...forbiddenDownload, message: 'Upstream status code: 403.' }],
+      [403, forbiddenDownload],
       [403, timeout],
       [429, timeout],
       [502, timeout],
@@ -498,10 +509,10 @@ describe('inlineImageOffload (lossless region-aware offload)', () => {
       expect(JSON.parse(text)).toEqual({ error: timeout })
     })
 
-    it('does not fetch or retry external URLs supplied by the caller', async () => {
+    it.each([timeout, forbiddenDownload])('does not retry caller URLs for $message', async (error) => {
       const { requests, uploader, response } = await exercise({
         ...body, input: [{ role: 'user', content: [{ type: 'input_image', image_url: remoteUrl }] }],
-      })
+      }, error)
       expect(requests).toHaveLength(1)
       expect(uploader).not.toHaveBeenCalled()
       expect(response.status).toBe(400)
