@@ -76,7 +76,7 @@ function classifyChatHref(href: string | undefined, workspaceRoot: string | null
  *    reveal + open it in the left FILES panel, jumping to the cited line.
  *  - Remote IMAGE url (R2/COS https) → open the in-chat lightbox, mirroring how
  *    chat image thumbnails behave ("点击后在聊天栏展示").
- *  - Web links open in the browser panel unless modified or opted out.
+ *  - Web links use the system browser unless the user opted into the panel.
  */
 function handleChatLinkClick(e: React.MouseEvent<HTMLAnchorElement>, target: ChatHrefKind): void {
   if (target.kind === 'external' && /^https?:\/\//i.test(target.href) && browserApi()

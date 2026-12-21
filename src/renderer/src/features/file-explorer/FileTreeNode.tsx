@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { FileNode, FileSource } from './types'
 import { isDirExpanded, useFileExplorerStore } from './store'
 import { ChevronRightIcon } from './icons'
+import { previewWorkspaceFile } from '../browser/pages'
 import { VscodeIcon } from './vscodeIcons'
 import { serializeFileDrag, parseFileDrop, resolveExternalPaths } from './dragHelpers'
 import { FileContextMenu, type FileMenuAction, type MenuItemDescriptor } from './FileContextMenu'
@@ -17,11 +18,19 @@ type ShellBridge = {
 
 function buildMenu(opts: {
   isDir: boolean
+  dirty: boolean
+  annotating: boolean
   hasClipboard: boolean
   selectionCount: number
   selectionAllFiles: boolean
 }): MenuItemDescriptor[] {
   const items: MenuItemDescriptor[] = []
+  if (!opts.isDir && opts.selectionCount === 1) {
+    items.push({
+      id: 'openInBrowser', label: '在内置浏览器中打开', separatorAfter: true,
+      disabled: opts.dirty || opts.annotating, shortcut: opts.dirty ? '请先保存' : opts.annotating ? '请先完成标注' : undefined,
+    })
+  }
   if (opts.isDir) {
     items.push(
       { id: 'newFile', label: '新建文件' },
@@ -171,6 +180,7 @@ export const FileTreeNode = memo(function FileTreeNode({
       await toggleDirExpanded(node.path, node.source)
       return
     }
+    if (document.querySelector('[data-browser-editor="active"]')) return
     await openTab(node.path, node.source)
   }
 
@@ -297,6 +307,10 @@ export const FileTreeNode = memo(function FileTreeNode({
   }
 
   const handleAction = async (action: FileMenuAction) => {
+    if (action === 'openInBrowser') {
+      if (node.kind === 'file') await previewWorkspaceFile(node.path)
+      return
+    }
     if (action === 'reveal') {
       const shellApi = (window as Window & { electronAPI?: { shell?: ShellBridge } }).electronAPI?.shell
       void shellApi?.showItemInFolder?.(node.path)
@@ -389,6 +403,8 @@ export const FileTreeNode = memo(function FileTreeNode({
     const s = useFileExplorerStore.getState()
     return {
       isDir,
+      dirty: s.tabs.some(t => t.path === node.path && t.dirty),
+      annotating: !!document.querySelector('[data-browser-editor="active"]'),
       hasClipboard: !!s.clipboard,
       selectionCount: s.selectedPaths.length,
       selectionAllFiles: areAllSelectedFiles(s.selectedPaths),

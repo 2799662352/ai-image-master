@@ -58,10 +58,8 @@ export function filterThreadsByQuery(
 }
 
 /**
- * Right-edge thread sidebar. Pinned to `right: 0` so it sits flush against the
- * screen edge — the chat panel offsets its own `right` by `sidebarWidth` to
- * make room. When `sidebarOpen` is false the component returns null and the
- * panel slides over to `right: 0` for a true full collapse (no rail residue).
+ * Dock against the outer edge of the conversation stack. In compact layouts
+ * the sidebar floats above the chat and leaves both saved widths untouched.
  *
  * Owned by AgentChatPanel: it is only mounted while the panel itself is open,
  * so closing the panel takes the sidebar with it.
@@ -72,7 +70,7 @@ export function filterThreadsByQuery(
  * (running / done), a title and a subline (running or relative time); hover
  * reveals pin + ⋯.
  */
-export function ThreadSidebar(): JSX.Element | null {
+export function ThreadSidebar({ left = false, overlay = false, dismissOverlay }: { left?: boolean; overlay?: boolean; dismissOverlay?: () => void } = {}): JSX.Element | null {
   const sidebarOpen = useAgentChatStore((s) => s.sidebarOpen)
   const sidebarWidth = useAgentChatStore((s) => s.sidebarWidth)
   const setSidebarWidth = useAgentChatStore((s) => s.setSidebarWidth)
@@ -105,9 +103,7 @@ export function ThreadSidebar(): JSX.Element | null {
     useAgentChatStore.setState({ isOpen: false })
   }, [])
 
-  // Drag the left edge to resize. The store action clamps to [200, 360] and
-  // persists to localStorage for us — we just need to translate cursor X into
-  // a width relative to the right edge.
+  // Drag the inner edge. The store clamps and persists the width.
   const onResizePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault()
@@ -117,7 +113,7 @@ export function ThreadSidebar(): JSX.Element | null {
       document.body.style.cursor = 'ew-resize'
 
       function onMove(ev: PointerEvent): void {
-        const next = window.innerWidth - ev.clientX
+        const next = left ? ev.clientX : window.innerWidth - ev.clientX
         setSidebarWidth(next)
       }
       function onUp(): void {
@@ -129,24 +125,31 @@ export function ThreadSidebar(): JSX.Element | null {
       document.addEventListener('pointermove', onMove)
       document.addEventListener('pointerup', onUp)
     },
-    [setSidebarWidth],
+    [setSidebarWidth, left],
   )
 
+  useEffect(() => {
+    if (!dismissOverlay) return
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) dismissOverlay() }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [dismissOverlay])
   if (!sidebarOpen) return null
 
   return (
     <aside
       data-testid="thread-sidebar"
       aria-label="Conversation threads"
-      className="fixed top-0 right-0 z-[40000] flex h-screen flex-col border-l border-zinc-800/80 bg-zinc-950/95 text-zinc-200 backdrop-blur"
-      style={{ width: sidebarWidth }}
+      className="fixed top-0 z-[40000] flex h-screen flex-col border-l border-zinc-800/80 bg-zinc-950/95 text-zinc-200 backdrop-blur"
+      style={{ width: sidebarWidth, maxWidth: '100vw', ...(left ? { left: 0 } : { right: 0 }), zIndex: overlay ? 40010 : undefined }}
     >
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize sidebar"
         onPointerDown={onResizePointerDown}
-        className="absolute left-0 top-0 z-10 h-full w-1 cursor-ew-resize hover:bg-cyan-400/40 active:bg-cyan-400/60"
+        style={left ? { right: 0 } : { left: 0 }}
+        className="absolute top-0 z-10 h-full w-1 cursor-ew-resize hover:bg-cyan-400/40 active:bg-cyan-400/60"
         data-testid="thread-sidebar-resize"
       />
 
@@ -183,7 +186,7 @@ export function ThreadSidebar(): JSX.Element | null {
             type="button"
             aria-label="Collapse sidebar"
             title="收起线程侧栏"
-            onClick={() => toggleSidebar()}
+            onClick={dismissOverlay ?? toggleSidebar}
             className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-zinc-700/60 bg-zinc-900/60 text-zinc-400 transition-colors hover:border-cyan-300/50 hover:text-cyan-100"
           >
             <PanelCollapseRightIcon className="h-4 w-4" />

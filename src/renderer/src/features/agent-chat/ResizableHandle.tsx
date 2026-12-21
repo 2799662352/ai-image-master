@@ -5,11 +5,12 @@ const MAX_WIDTH = 720
 
 interface ResizableHandleProps {
   panelRight: number
+  panelLeft?: number
   onResize: (width: number) => void
   onResizeEnd: () => void
 }
 
-export function ResizableHandle({ panelRight, onResize, onResizeEnd }: ResizableHandleProps) {
+export function ResizableHandle({ panelRight, panelLeft, onResize, onResizeEnd }: ResizableHandleProps) {
   const dragging = useRef(false)
 
   const onPointerDown = useCallback(
@@ -21,7 +22,7 @@ export function ResizableHandle({ panelRight, onResize, onResizeEnd }: Resizable
 
       const onMove = (ev: PointerEvent) => {
         if (!dragging.current) return
-        const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, panelRight - ev.clientX))
+        const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, panelLeft == null ? panelRight - ev.clientX : ev.clientX - panelLeft))
         onResize(width)
       }
 
@@ -37,13 +38,14 @@ export function ResizableHandle({ panelRight, onResize, onResizeEnd }: Resizable
       document.addEventListener('pointermove', onMove)
       document.addEventListener('pointerup', onUp)
     },
-    [panelRight, onResize, onResizeEnd],
+    [panelRight, panelLeft, onResize, onResizeEnd],
   )
 
   return (
     <div
       onPointerDown={onPointerDown}
-      className="absolute left-0 top-0 z-10 h-full w-1 cursor-ew-resize hover:bg-cyan-400/40 active:bg-cyan-400/60"
+      style={panelLeft == null ? { left: 0 } : { right: 0 }}
+      className="absolute top-0 z-10 h-full w-1 cursor-ew-resize hover:bg-cyan-400/40 active:bg-cyan-400/60"
     />
   )
 }

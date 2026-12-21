@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
-import { webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { proposalMap } from './shotTargets'
 import { localPreview } from './localPreview'
+import { filePreview } from './filePreview'
 import { guardPreviewPartition } from '../file-explorer/protocolHandler'
+
+function openLocal(target: Exclude<PreviewTarget, { kind: 'web' }>, expected?: number) {
+  return target.kind === 'html' ? localPreview(target.path, expected) : filePreview(target.path, expected)
+}
 
 type Page = {
   id: string
@@ -10,17 +16,23 @@ type Page = {
   view: WebContentsView
   target: PreviewTarget
   revision: number
+  requestId: string
+  ready: boolean
+  latestUrl: string
+  shotRefs?: PageStatus['shotRefs']
+  navigation: number
+  starting?: boolean
   local?: Awaited<ReturnType<typeof localPreview>>
   error?: string
 }
 
-function partition(local: boolean) {
+function partition(local: boolean, pdf = false) {
   const ses = session.fromPartition('preview-' + randomUUID(), { cache: false })
   ses.setPermissionRequestHandler((_wc, _permission, respond) => respond(false))
   ses.setPermissionCheckHandler(() => false)
   ses.setDevicePermissionHandler(() => false)
   ses.on('will-download', event => event.preventDefault())
-  if (local) guardPreviewPartition(ses)
+  if (local) guardPreviewPartition(ses, pdf)
   return ses
 }
 
@@ -51,10 +63,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (host.isDestroyed() || wc.isDestroyed() || pages.get(page.id) !== page) return
     const { id, owner, error } = page
     const status: PageStatus = {
-      id, owner, error, revision: page.revision,
+      id, owner, error, revision: page.revision, requestId: page.requestId,
+      ready: page.ready && !page.error && !wc.isCrashed(),
+      visible: visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized(),
       title: wc.getTitle().slice(0, 256), url: page.local ? '' : wc.getURL(),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
-      loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime,
+      loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime, shotRefs: page.shotRefs,
     }
     host.send('agent-browser:status', status)
   }
@@ -64,6 +78,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     visible = undefined
     page.view.setVisible(false)
     page.view.webContents.setAudioMuted(true)
+    emit(page)
   }
 
   function close(page: Page) {
@@ -80,13 +95,18 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function create(cmd: Extract<PageCommand, { action: 'show' }>, local?: Page['local']) {
     const { id, target, owner } = cmd
-    const ses = local ? partition(true) : sessions.get(owner) ?? partition(false)
+    const pdf = target.kind === 'file' && /\.pdf$/i.test(target.path)
+    const ses = local ? partition(true, pdf) : sessions.get(owner) ?? partition(false)
     if (!local) sessions.set(owner, ses)
     const view = new WebContentsView({ webPreferences: {
       session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
+      ...(pdf ? { plugins: true } : {}),
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
     } })
-    const page: Page = { id, owner, target, view, local, revision: ++revision }
+    const page: Page = {
+      id, owner, target, view, local, revision: 0, requestId: cmd.requestId,
+      ready: false, latestUrl: '', navigation: 0,
+    }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
     const wc = view.webContents
     const allowed = (url: string) => local
@@ -99,20 +119,49 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       emit(page)
       return { action: 'deny' }
     })
-    wc.on('did-start-navigation', (_event, _url, _inPlace, main) => {
-      if (!main) return
-      page.error = undefined
-      page.revision = ++revision
+    wc.on('did-start-navigation', details => {
+      if (!details.isMainFrame) return
+      if (!details.isSameDocument) {
+        page.error = undefined
+        page.ready = false
+        page.shotRefs = undefined
+        page.latestUrl = details.url
+      }
+      if (!page.starting) page.revision = ++revision
+      page.starting = false
       emit(page)
     })
-    wc.on('did-navigate', () => emit(page))
-    wc.on('did-navigate-in-page', () => emit(page))
+    wc.on('did-navigate', (_event, url, code) => {
+      page.latestUrl = url
+      if (code >= 400) page.error = '页面返回 HTTP ' + code
+      emit(page)
+    })
+    wc.on('did-navigate-in-page', (_event, url, main) => {
+      if (main) page.latestUrl = url
+      emit(page)
+    })
+    wc.on('did-finish-load', () => {
+      page.ready = !!wc.getURL() && wc.getURL() !== 'about:blank' && !page.error
+      emit(page)
+      if (page.ready && page.target.kind === 'html') {
+        const revision = page.revision
+        void proposalMap(wc).then(map => {
+          if (page.revision !== revision || !page.ready || !map || map.clipped) return
+          page.shotRefs = map.refs
+          emit(page)
+        })
+      }
+    })
     wc.on('page-title-updated', () => emit(page))
     wc.on('did-stop-loading', () => emit(page))
-    wc.on('did-fail-load', (_event, code, reason, _url, main) => {
-      if (main && code !== -3) { page.error = '无法加载页面 · ' + reason; emit(page) }
+    wc.on('did-fail-load', (_event, code, reason, url, main) => {
+      if (!main || code === -3 || (url && url !== page.latestUrl)) return
+      page.ready = false
+      page.error = code === -102 ? '连接被拒绝，请确认服务已启动。' : '无法加载页面 · ' + reason
+      emit(page)
     })
     wc.on('render-process-gone', () => {
+      page.ready = false
       page.error = '页面意外关闭，请刷新。'
       emit(page)
     })
@@ -124,10 +173,19 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function navigate(page: Page, url: string) {
     const wc = page.view.webContents
+    const navigation = ++page.navigation
+    // loadURL may emit the show receipt before did-start-navigation. Reserve
+    // one revision here, including on a reused view, and consume it exactly once.
+    page.revision = ++revision
+    page.starting = true
+    page.shotRefs = undefined
     page.error = undefined
+    page.ready = false
+    page.latestUrl = url
     void wc.loadURL(url).catch(error => {
-      if (error.code === 'ERR_ABORTED' || wc.isDestroyed()) return
-      page.error = '无法加载页面，请检查网址或本地服务。'
+      if (error.code === 'ERR_ABORTED' || wc.isDestroyed() || page.navigation !== navigation || page.latestUrl !== url) return
+      page.starting = false
+      page.error ??= '无法加载页面，请检查网址或本地服务。'
       emit(page)
     })
   }
@@ -148,24 +206,51 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       return
     }
     if (cmd.action === 'show') {
+      if (typeof cmd.requestId !== 'string' || !cmd.requestId) throw new Error('缺少展示请求标识')
       const token = ++serial
       requested = cmd.id
       if (visible && visible !== page) hide(visible)
       const rect = contentBounds(cmd.bounds, host.getZoomFactor(), win.getContentSize())
+      let destination: string | undefined
       if (!page) {
-        if (pages.size >= 12) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
+        if (pages.size >= MAX_LIVE_PAGES) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
         const dest = cmd.target
-        const local = dest.kind === 'html' ? await localPreview(dest.path, dest.mtime) : undefined
+        const local = dest.kind !== 'web' ? await openLocal(dest, dest.mtime) : undefined
         if (token !== serial || win.isDestroyed()) return
         const url = dest.kind === 'web' ? webAddress(dest.url) : local?.url
         if (!url) throw new Error('请输入有效的网页地址')
         page = create(cmd, local)
-        navigate(page, url)
+        destination = url
       }
+      const update = cmd.target.kind !== 'web' && page.target.kind === cmd.target.kind
+        && cmd.target.path === page.target.path && cmd.target.mtime !== undefined
+        && cmd.target.mtime !== page.local?.mtime && cmd.target.mtime !== page.target.mtime
+      if (update && cmd.target.kind !== 'web') {
+        const previous = page
+        const wc = page.view.webContents
+        const scroll = await wc.executeJavaScriptInIsolatedWorld(1042, [{
+          code: '({x: window.scrollX, y: window.scrollY})',
+        }]).catch(() => null)
+        const updated = await openLocal(cmd.target, cmd.target.mtime)
+        if (token !== serial || win.isDestroyed() || pages.get(cmd.id) !== previous) return
+        page.local = updated
+        page.target = cmd.target
+        destination = updated.url
+        if (scroll && Number.isFinite(scroll.x) && Number.isFinite(scroll.y)) {
+          wc.once('did-finish-load', () => {
+            if (previous.local !== updated || previous.error || wc.isDestroyed()) return
+            void wc.executeJavaScriptInIsolatedWorld(1042, [{
+              code: 'window.scrollTo(' + Number(scroll.x) + ',' + Number(scroll.y) + ')',
+            }]).catch(() => {})
+          })
+        }
+      }
+      page.requestId = cmd.requestId
       visible = page
       page.view.setBounds(rect)
       page.view.setVisible(true)
       page.view.webContents.setAudioMuted(false)
+      if (destination) navigate(page, destination)
       emit(page)
       return
     }
@@ -181,26 +266,48 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       case 'back': if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break
       case 'forward': if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break
       case 'reload': {
-        if (page.target.kind === 'html') {
-          const updated = await localPreview(page.target.path)
+        if (page.target.kind !== 'web') {
+          const updated = await openLocal(page.target)
           if (visible !== page) return
           page.local = updated
           navigate(page, updated.url)
-        } else wc.reload()
+        } else if (page.error && page.latestUrl) navigate(page, page.latestUrl)
+        else wc.reload()
         break
+      }
+      case 'locate': {
+        if (!page.local || !page.ready || page.requestId !== cmd.requestId || page.revision !== cmd.revision ||
+          !page.shotRefs?.some(t => t.shot === cmd.ref?.shot && t.field === cmd.ref.field && t.version === cmd.ref.version)) {
+          throw new Error('目标已变化，请重新选择')
+        }
+        const match = await proposalMap(wc, cmd.ref)
+        if (!match?.refs.length || visible !== page || page.requestId !== cmd.requestId || page.revision !== cmd.revision) {
+          throw new Error('无法定位，请重新标注')
+        }
+        return
       }
       case 'thumbnail':
       case 'capture': {
         if (cmd.action === 'thumbnail' && !page.local) throw new Error('仅支持本地 HTML 快照')
-        if (page.revision !== cmd.revision || wc.isLoadingMainFrame()) throw new Error('页面正在变化，请稍后重试')
+        const current = () => visible === page && !wc.isDestroyed() && page.ready && !page.error
+          && page.revision === cmd.revision && page.requestId === cmd.requestId && !wc.isLoadingMainFrame()
+        if (!current()) throw new Error('页面正在变化，请稍后重试')
+        const before = cmd.action === 'capture' && page.target.kind === 'html' ? await proposalMap(wc) : undefined
+        if (!current()) throw new Error('页面已变化，请重新框选')
         const image = await wc.capturePage()
-        if (visible !== page || page.revision !== cmd.revision || image.isEmpty()) throw new Error('页面已变化，请重新框选')
+        const after = before ? await proposalMap(wc) : undefined
+        if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
         if (cmd.action === 'thumbnail') {
           const size = image.getSize()
           const width = Math.min(640, size.width, Math.max(1, Math.floor(size.width * 520 / size.height)))
           return 'data:image/jpeg;base64,' + image.resize({ width }).toJPEG(78).toString('base64')
         }
-        return image.toDataURL()
+        const targets = before && JSON.stringify(before) === JSON.stringify(after) ? before : undefined
+        if (targets && !targets.clipped) {
+          page.shotRefs = targets.refs
+          emit(page)
+        }
+        return { image: image.toDataURL(), targets }
       }
     }
   })
@@ -209,6 +316,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     requested = undefined
     for (const p of pages.values()) close(p)
   }
+  const updateVisibility = () => { if (visible) emit(visible) }
+  win.on('show', updateVisibility)
+  win.on('hide', updateVisibility)
+  win.on('minimize', updateVisibility)
+  win.on('restore', updateVisibility)
   host.on('did-start-navigation', (_e, _url, inPlace, main) => { if (main && !inPlace) reset() })
   host.on('render-process-gone', reset)
   win.on('closed', () => {

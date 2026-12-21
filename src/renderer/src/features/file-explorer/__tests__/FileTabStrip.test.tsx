@@ -53,10 +53,10 @@ describe('FileTabStrip', () => {
 
     fireEvent.click(screen.getByLabelText('Close x.ts'))
 
-    expect(screen.getByRole('dialog', { name: 'Save changes to x.ts?' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '保存对 x.ts 的修改？' })).toBeTruthy()
     expect(closeTab).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByText('Cancel'))
+    fireEvent.click(screen.getByText('取消'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -70,11 +70,11 @@ describe('FileTabStrip', () => {
     render(<FileTabStrip />)
 
     fireEvent.click(screen.getByLabelText('Close x.ts'))
-    fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('保存'))
     await waitFor(() => expect(closeTab).toHaveBeenCalledWith('t1', { saveDirty: true }))
 
     fireEvent.click(screen.getByLabelText('Close x.ts'))
-    fireEvent.click(within(screen.getByRole('dialog')).getByText("Don't Save"))
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('不保存'))
     await waitFor(() => expect(closeTab).toHaveBeenCalledWith('t1', { saveDirty: false }))
   })
 

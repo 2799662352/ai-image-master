@@ -92,6 +92,27 @@
   }
 }
 
+/* Native horizontal scrolling keeps wheel, touchpad and thumb drag in sync.
+   Only the tab list scrolls. The 8px gutter fits below the 32px tabs. */
+.workspace-tab-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.workspace-tab-scroll::-webkit-scrollbar-track {
+  background: var(--color-zinc-900);
+  border-radius: 8px;
+}
+.workspace-tab-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-zinc-500);
+  border-radius: 8px;
+  min-width: 32px;
+}
+.workspace-tab-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--color-zinc-400);
+}
+.workspace-tab-scroll::-webkit-scrollbar-thumb:active {
+  background: var(--color-zinc-300);
+}
+
 /* Codex chat scroll container — keep the scrollbar always visible so the
    user has a stable affordance to drag, instead of auto-hide which makes
    the bar feel like it's appearing/disappearing during streaming. Styled

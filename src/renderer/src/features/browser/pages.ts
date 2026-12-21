@@ -1,9 +1,10 @@
 import { isHtml, webAddress, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
-import { useFileExplorerStore } from '../file-explorer/store'
+import { statWorkspaceFile, useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
-import { useBrowserNotes } from './annotations'
+import { useBrowserNotes } from './drafts'
 import { purgeSnapshots } from './snapshots'
+import { beginDisplay, forgetDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
 
 export const browserApi = () => (window as Window & { electronAPI?: { agentBrowser?: BrowserBridge } }).electronAPI?.agentBrowser
 export const pageOwner = () => useAgentChatStore.getState().threadId ?? 'new-chat'
@@ -11,7 +12,7 @@ export const nameOf = (path: string) => path.split(/[\\/]/).pop() || path
 
 const pref = 'catimation:open-web-links'
 export function prefersExternal() {
-  try { return localStorage.getItem(pref) === 'external' } catch { return false }
+  try { return localStorage.getItem(pref) !== 'internal' } catch { return true }
 }
 export function setExternal(enabled: boolean) {
   try { localStorage.setItem(pref, enabled ? 'external' : 'internal') } catch { /* optional preference */ }
@@ -27,27 +28,64 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
   const old = !fresh && fx.tabs.find(tab => {
     const b = tab.browser
     if (!b || b.owner !== owner) return false
-    if (target.kind === 'html') return b.target.kind === 'html' && b.target.path === target.path && b.target.mtime === target.mtime
-    return b.target.kind === 'web' && (target.url === '' || b.target.url === target.url)
+    if (target.kind === 'web' && !target.url) return b.target.kind === 'web'
+    // Re-opening a local document keeps the browser tab and its width.
+    if (target.kind !== 'web' && b.target.kind === target.kind) {
+      return b.target.path === target.path
+    }
+    return matchesTarget(b.target, target, useReceipts.getState().pages[tab.id])
   })
   fx.setFxOpen(true)
   if (old) {
+    const state = useReceipts.getState().pages[old.id]?.state
+    const retry = state === 'failed' && (target.kind !== 'web' || !!target.url)
+    const updated = target.kind !== 'web' && old.browser?.target.kind === target.kind
+      && target.mtime !== undefined && (useReceipts.getState().pages[old.id]?.mtime ?? old.browser.target.mtime) !== target.mtime
+    if (retry || updated || state === 'hidden' || state === 'expired') {
+      if (retry) closeNative(old)
+      const requestId = beginDisplay(old.id, old.browser!.nativeOwner)
+      patchTab(old.id, t => ({ ...t, browser: { ...t.browser!, requestId, target: retry || updated ? target : t.browser!.target } }))
+    }
     fx.setActiveTab(old.id)
     fx.requestScrollActiveTabIntoView()
     return old.id
   }
   const id = 'browser-' + crypto.randomUUID()
   const nativeOwner = fx.tabs.find(t => t.browser?.owner === owner)?.browser?.nativeOwner ?? crypto.randomUUID()
-  const name = target.kind === 'html' ? nameOf(target.path) : target.url && webAddress(target.url)
-    ? new URL(webAddress(target.url)!).hostname : '新标签页'
+  const name = target.kind === 'web'
+    ? (target.url && webAddress(target.url) ? new URL(webAddress(target.url)!).hostname : '浏览器')
+    : nameOf(target.path) + (target.kind === 'file' ? ' · 预览' : '')
+  const requestId = beginDisplay(id, nativeOwner)
   const tab: FileTab = {
     kind: 'browser', id, name, path: '', source: 'workspace', diskContent: '', diskMtime: 0,
-    state: null, dirty: false, browser: { owner, nativeOwner, target },
+    state: null, dirty: false, browser: { owner, nativeOwner, requestId, target },
   }
   useFileExplorerStore.setState(s => ({
     tabs: [...s.tabs, tab], activeTabId: id, openError: null, scrollActiveTabToken: s.scrollActiveTabToken + 1,
   }))
   return id
+}
+
+// Workspace tree and tab menus share a single, explicit browser action.
+// Ordinary clicks keep using the original file viewer.
+export async function previewWorkspaceFile(path: string) {
+  const owner = pageOwner()
+  const { activeTabId } = useFileExplorerStore.getState()
+  const canOpen = () => {
+    const fx = useFileExplorerStore.getState()
+    return owner === pageOwner() && activeTabId === fx.activeTabId && fx.fxOpen && !fx.fxCollapsed &&
+      !fx.tabs.some(t => t.path === path && t.dirty) && !document.querySelector('[data-browser-editor="active"]')
+  }
+  if (!path || !canOpen()) return
+  const stat = await statWorkspaceFile(path).catch(() => null)
+  if (!canOpen()) return
+  if (!stat?.ok) {
+    useFileExplorerStore.setState(s => ({
+      openError: { path, reason: stat?.reason ?? '', token: (s.openError?.token ?? 0) + 1 },
+    }))
+    return
+  }
+  return openBrowser({ kind: isHtml(path) ? 'html' : 'file', path, mtime: stat.mtime })
 }
 
 export function revealFile(path: string, at?: { line: number; col?: number }) {
@@ -60,6 +98,7 @@ export function revealFile(path: string, at?: { line: number; col?: number }) {
 
 export function closeNative(tab: FileTab) {
   if (!tab.browser) return
+  forgetDisplay(tab.id)
   void browserApi()?.request({ id: tab.id, owner: tab.browser.nativeOwner, action: 'close' }).catch(() => {})
 }
 
@@ -125,14 +164,25 @@ export async function present(tool: string, params: Record<string, unknown>, own
   if (!owner || !browserApi()) throw new Error('无法确认浏览器或对话归属')
   const foreground = () => {
     const chat = useAgentChatStore.getState()
+    // A tool finishing while the user annotates must not unmount the editor.
     return chat.isOpen && chat.threadId === owner && params.open !== false
+      && !document.querySelector('[data-browser-editor="active"]')
+  }
+  async function report(target: PreviewTarget) {
+    if (!foreground()) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }
+    const id = openBrowser(target)
+    const active = () => {
+      const fx = useFileExplorerStore.getState()
+      return foreground() && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+    }
+    return { display: await waitForDisplay(id, target, active) }
   }
   if (tool === 'browser_open') {
     const url = webAddress(String(params.url ?? ''))
     if (!url) throw new Error('仅支持 HTTP(S) 网址')
     const opened = foreground()
-    if (opened) openBrowser({ kind: 'web', url }, true)
-    return { files: [], url, opened }
+    const target = { kind: 'web' as const, url }
+    return { files: [], url, opened, ...await report(target) }
   }
   const fs = (window as unknown as { electronAPI: FileBridge }).electronAPI.fs
   const list = params.files as Array<{ path: string; description?: string }>
@@ -144,7 +194,8 @@ export async function present(tool: string, params: Record<string, unknown>, own
     return { path: file.path, description: file.description, size: stat.size, mtime: stat.mtime }
   }))
   const preview = files.find(file => isHtml(file.path))
-  const opened = !!preview && foreground()
-  if (preview && opened) openBrowser({ kind: 'html', path: preview.path, mtime: preview.mtime })
-  return { files, opened }
+  const opened = !!preview && params.open === true && foreground()
+  const receipt = preview && params.open === true
+    ? await report({ kind: 'html', path: preview.path, mtime: preview.mtime }) : {}
+  return { files, opened, ...receipt }
 }

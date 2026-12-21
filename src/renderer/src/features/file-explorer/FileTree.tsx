@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useRef } from 'react'
+import { FolderPlus } from 'lucide-react'
 import { useFileExplorerStore } from './store'
 import { FileTreeNode } from './FileTreeNode'
 import { CloseIcon, FolderIcon, FileIcon } from './icons'
@@ -57,7 +58,9 @@ export function FileTree() {
     // bridge the panel froze on whatever was visible at mount and never
     // reflected new chat uploads — the bug being fixed here.
     ensureSubscriptions()
-    void refreshAttachmentsTree()
+    void refreshAttachmentsTree().catch(() => {
+      // A delayed attachment index must not prevent browsing workspace files.
+    })
   }, [ensureSubscriptions, refreshAttachmentsTree])
 
   useEffect(() => {
@@ -155,12 +158,12 @@ export function FileTree() {
       ref={treeScrollRef}
       role="tree"
       onScroll={onTreeScroll}
-      className="flex h-full flex-col gap-2 overflow-auto py-2 text-cyan-100/80"
+      className="@container flex h-full flex-col gap-2 overflow-auto py-2 text-cyan-100/80"
     >
       <div>
-        <div className="flex items-center justify-between px-2 text-xs uppercase tracking-wider text-cyan-300/50">
+        <div className="flex items-center justify-between px-2 text-xs uppercase tracking-wider text-zinc-400 @max-[240px]:px-1 @max-[240px]:tracking-normal">
           <span>Workspace</span>
-          <div className="flex items-center gap-1 normal-case tracking-normal">
+          <div className="flex items-center gap-1 normal-case tracking-normal @max-[240px]:gap-0">
             <button
               type="button"
               onClick={() => startAtRoot('file')}
@@ -207,9 +210,11 @@ export function FileTree() {
               <button
                 type="button"
                 onClick={() => void pickWorkspaceFolder()}
+                title="添加工作区文件夹"
                 className="rounded border border-cyan-500/20 px-1.5 py-0.5 text-cyan-200 hover:bg-cyan-500/10"
               >
-                Add folder…
+                <FolderPlus size={14} aria-hidden className="@[300px]:hidden" />
+                <span className="@max-[300px]:sr-only">Add folder…</span>
               </button>
             )}
           </div>

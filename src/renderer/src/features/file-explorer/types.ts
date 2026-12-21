@@ -31,7 +31,7 @@ export type FileTab = {
    * Synthetic reference tabs keep `path` empty so file watcher events cannot
    * accidentally match them as real filesystem tabs.
    */
-  browser?: { owner: string; nativeOwner: string; target: import('../../../../shared/agentBrowser').PreviewTarget; phone?: boolean }
+  browser?: { owner: string; nativeOwner: string; requestId: string; target: import('../../../../shared/agentBrowser').PreviewTarget; phone?: boolean }
   referenceKey?: string
   reference?: AgentReference
   aiChangeKey?: string

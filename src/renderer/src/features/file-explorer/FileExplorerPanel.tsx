@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { useFileExplorerStore } from './store'
 import { FileTree } from './FileTree'
+import { workspaceDialogVisible } from './WorkspaceMenu'
 import {
   FileTreeIcon,
   CloseIcon,
@@ -9,7 +10,9 @@ import {
   PanelRightCollapseIcon,
   PanelRightExpandIcon,
 } from './icons'
-import { FileTabStrip } from './FileTabStrip'
+import { ArrowLeftRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { useAgentChatStore } from '../agent-chat/store'
+import { FileTabStrip, workspaceTool } from './FileTabStrip'
 import { BrowserPane } from '../browser/BrowserPane'
 import { LatestPreviewBanner } from './LatestPreviewBanner'
 import { FileOpenErrorBanner } from './FileOpenErrorBanner'
@@ -66,7 +69,7 @@ export function ViewerHost({ owner, full = false, toggleFull = () => {} }: {
 } = {}) {
   const { tabs, activeTabId } = useFileExplorerStore()
   const canvasTab = tabs.find((t) => t.kind === 'canvas')
-  const activeTab = tabs.find((t) => t.id === activeTabId)
+  const activeTab = tabs.find(t => t.id === activeTabId && (!t.browser || t.browser.owner === owner))
   const canvasActive = activeTab?.kind === 'canvas'
   return (
     <div className="relative h-full">
@@ -79,8 +82,8 @@ export function ViewerHost({ owner, full = false, toggleFull = () => {} }: {
           <CanvasSection />
         </div>
       )}
-      {activeTab?.browser && activeTab.browser.owner === owner
-        ? <BrowserPane key={activeTab.id} tab={activeTab} full={full} toggleFull={toggleFull} />
+      {activeTab?.browser
+        ? <BrowserPane key={activeTab.browser.requestId} tab={activeTab} full={full} toggleFull={toggleFull} />
         : !canvasActive && <ActiveViewer tab={activeTab} />}
     </div>
   )
@@ -89,8 +92,9 @@ export function ViewerHost({ owner, full = false, toggleFull = () => {} }: {
 function ActiveViewer({ tab }: { tab: FileTab | undefined }) {
   if (!tab) {
     return (
-      <div className="flex h-full items-center justify-center text-xs text-cyan-300/30">
-        Open a file to begin
+      <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-[13px] text-zinc-400">
+        <span className="text-sm text-zinc-200">文件预览</span>
+        <span>在文件树中选择文件，或点上方「＋」打开浏览器。</span>
       </div>
     )
   }
@@ -135,12 +139,20 @@ function ActiveViewer({ tab }: { tab: FileTab | undefined }) {
   }
 }
 
-export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number; owner?: string }) {
-  const browserId = useFileExplorerStore(s => s.tabs.find(t => t.id === s.activeTabId && t.browser && t.browser.owner === owner)?.id)
-  const [expanded, setExpanded] = useState<string>()
-  const full = !!browserId && expanded === browserId
-  const toggleFull = () => setExpanded(full ? undefined : browserId)
-  useEffect(() => { setExpanded(undefined) }, [browserId])
+type PanelProps = {
+  rightOffset: number
+  owner?: string
+  mirrored?: boolean
+  swap?: () => void
+  singlePane?: boolean
+}
+
+export function FileExplorerPanel({ rightOffset, owner, mirrored, swap, singlePane }: PanelProps) {
+  const draftSequence = useAgentChatStore(s => owner === 'new-chat' ? s.collabModeNavigationSequence : 0)
+  const [full, setFull] = useState(false)
+  const [treeHidden, setTreeHidden] = useState(false)
+  const [width, setWidth] = useState(() => window.innerWidth)
+  const toggleFull = () => setFull(v => !v)
   const fxOpen = useFileExplorerStore((s) => s.fxOpen)
   const fxCollapsed = useFileExplorerStore((s) => s.fxCollapsed)
   const fxViewerCollapsed = useFileExplorerStore((s) => s.fxViewerCollapsed)
@@ -149,23 +161,63 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
   const fxTreeWidth = useFileExplorerStore((s) => s.fxTreeWidth)
   const setFxTreeWidth = useFileExplorerStore((s) => s.setFxTreeWidth)
   const setFxOpen = useFileExplorerStore((s) => s.setFxOpen)
-  const [dragging, setDragging] = useState(false)
-  const startX = useRef(0)
-  const startW = useRef(0)
+  const workspaceRoot = useFileExplorerStore(s => s.workspaceRoot)
+  const activeKind = useFileExplorerStore(s => s.tabs.find(t => t.id === s.activeTabId)?.kind)
+  const hasActive = !!activeKind
+  const viewerOnly = fxViewerCollapsed && !fxCollapsed
+  // The browser is a viewer tab, just like an image or text document. The
+  // tree belongs to the workspace and survives switching between all of them.
+  const cover = (singlePane || full) && !fxCollapsed && !viewerOnly
+  const available = (cover ? width : width - rightOffset) - 2
+  const maxTree = Math.min(360, available - 4 - 180)
+  const fitsTree = !singlePane && maxTree >= 200
+  const treeVisible = viewerOnly || (!full && !treeHidden && (fitsTree || (!hasActive && !singlePane)))
+  const treeWidth = viewerOnly || !fitsTree ? fxTreeWidth : Math.min(fxTreeWidth, maxTree)
+  const viewerWidth = available - (treeVisible ? treeWidth + 4 : 0)
+  const toChat = () => {
+    setFull(false)
+    if (singlePane && !useFileExplorerStore.getState().fxCollapsed) toggleFxCollapsed()
+  }
 
   useEffect(() => {
-    if (!dragging) return undefined
-    const onMove = (e: MouseEvent) => setFxTreeWidth(startW.current + (e.clientX - startX.current))
-    const onUp = () => setDragging(false)
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-    return () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
+    const resize = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  useEffect(() => {
+    if (!full) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing &&
+        !workspaceDialogVisible() && !document.querySelector('[data-browser-editor="active"]')) setFull(false)
     }
-  }, [dragging, setFxTreeWidth])
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [full])
+  useEffect(() => { setFull(false) }, [owner, fxOpen, fxCollapsed, fxViewerCollapsed])
 
-  const workspaceRoot = useFileExplorerStore((s) => s.workspaceRoot)
+  function showFiles() {
+    setFull(false)
+    setTreeHidden(false)
+    if (singlePane || (width - rightOffset < 386 && hasActive)) toggleFxViewerCollapsed()
+    else {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-workspace-tree]')?.focus())
+      if (!workspaceRoot) void useFileExplorerStore.getState().pickWorkspaceFolder().catch(() => {
+        window.alert('无法打开文件夹，请在文件树中重试。')
+      })
+    }
+  }
+
+  // Compact and full-width modes can hide the tree. Hydrate persisted roots so
+  // quick-open can search them even if the explorer has never been shown.
+  useEffect(() => {
+    if (!fxOpen || treeVisible || !workspaceRoot) return
+    const fx = useFileExplorerStore.getState()
+    if (!fx.workspaceTree.length) void fx.loadWorkspaceFolders()
+  }, [fxOpen, treeVisible, workspaceRoot])
+
+  const drag = useRef<{ x: number; width: number } | null>(null)
+  const resizeTree = (next: number) => setFxTreeWidth(Math.min(next, viewerOnly || !fitsTree ? 360 : maxTree))
+
   const importExternalByDnd = useFileExplorerStore((s) => s.importExternalByDnd)
 
   const onRootDragOver = (e: React.DragEvent): void => {
@@ -196,7 +248,9 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
 
   // VSCode 风格快捷键 — 全局监听，靠 selectedPaths 守卫避免跟其他区域冲突
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing) return
     const target = e.target as HTMLElement | null
+    if (target?.closest?.('button,[role="tablist"],[role="dialog"],[data-testid="fx-viewer-column"]')) return
     // 编辑态（输入框/textarea）让原生处理，不抢键
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
     const store = useFileExplorerStore.getState()
@@ -294,17 +348,33 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
 
   useEffect(() => {
     // 收起时同样不抢键 —— 面板视觉上不存在,快捷键应回到底下的经典界面。
-    if (!fxOpen || fxCollapsed || (browserId && !fxViewerCollapsed)) return undefined
+    if (!fxOpen || fxCollapsed || !treeVisible) return undefined
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [fxOpen, fxCollapsed, handleKeyDown, browserId, fxViewerCollapsed])
+  }, [fxOpen, fxCollapsed, handleKeyDown, treeVisible])
 
   if (!fxOpen) return null
 
   // 「只收查看器」:保留左侧文件树可见可交互,中间查看器列 invisible
   // (保尺寸,tldraw keep-alive 不塌)+ 容器整体不再涂底色/吃鼠标,
   // 让底下经典生图/生视频界面在中间区域完全可见可点。整栏收起优先。
-  const viewerOnly = fxViewerCollapsed && !fxCollapsed
+  const compact = !viewerOnly && viewerWidth < 540 && (hasActive || available < 540)
+  const tiny = compact && viewerWidth < 360
+  const treeAction = () => {
+    setTreeHidden(false)
+    toggleFxViewerCollapsed()
+  }
+  const closePanel = () => {
+    if (document.querySelector('[data-browser-editor="active"]')) toggleFxCollapsed()
+    else setFxOpen(false)
+  }
+  const treeLabel = viewerOnly ? '展开文件预览和浏览器' : '只显示文件树'
+  const extra = compact ? [
+    ...(tiny && swap && !singlePane && !full ? [{ label: '交换布局', icon: <ArrowLeftRight size={16} />, run: swap }] : []),
+    ...(tiny ? [{ label: '收起工作区', icon: <ChevronLeftIcon />, run: toggleFxCollapsed }] : []),
+    ...(!treeVisible ? [{ label: treeLabel, icon: <PanelRightCollapseIcon />, run: treeAction }] : []),
+    { label: '关闭工作区', icon: <CloseIcon />, run: closePanel },
+  ] : []
 
   return (
     <>
@@ -324,64 +394,68 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
       // 完全可交互。transform 仅在收起时内联注入 —— 展开态不留 transform,
       // 避免给面板内 fixed 定位后代(tldraw 菜单等)造出 containing block。
       style={{
-        right: full && !fxCollapsed && !viewerOnly ? 0 : rightOffset,
-        zIndex: full && !fxCollapsed && !viewerOnly ? 40020 : undefined,
-        ...(fxCollapsed ? { transform: 'translateX(-100%)', visibility: 'hidden' as const } : {}),
+        left: mirrored && !cover ? rightOffset : 0,
+        right: !mirrored && !cover ? rightOffset : 0,
+        zIndex: cover ? 40020 : undefined,
+        ...(fxCollapsed ? { transform: mirrored ? 'translateX(100%)' : 'translateX(-100%)', visibility: 'hidden' as const } : {}),
       }}
-      className={`fixed bottom-0 left-0 top-0 z-[40000] flex flex-col outline-none ${
+      className={`fixed bottom-0 top-0 z-[40000] flex flex-col outline-none ${
         viewerOnly
           ? 'pointer-events-none bg-transparent'
-          : 'border-r border-cyan-400/25 bg-zinc-950 shadow-[24px_0_80px_rgba(34,211,238,0.16)] backdrop-blur'
+          : 'border-x border-zinc-800 bg-zinc-950'
       } ${fxCollapsed ? 'pointer-events-none' : ''}`}
     >
       <header
-        style={viewerOnly ? { width: fxTreeWidth } : undefined}
-        className={`flex h-9 items-center justify-between border-b border-cyan-500/15 px-3 ${
-          viewerOnly ? 'pointer-events-auto border-r border-cyan-400/25 bg-zinc-950 backdrop-blur' : ''
-        }`}
+        style={viewerOnly ? { width: treeWidth, maxWidth: '100%' } : undefined}
+        className={'relative z-20 flex h-11 shrink-0 items-center border-b border-zinc-800 bg-zinc-950 ' +
+          (viewerOnly ? 'pointer-events-auto border-r' : '')}
       >
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-cyan-200/70">
+        {treeVisible && <div data-testid="workspace-files-header" style={{ width: treeWidth, maxWidth: '100%' }}
+          className={'flex h-full shrink-0 items-center gap-1 border-r border-zinc-800 pl-3 text-[13px] text-zinc-300 ' +
+            (viewerOnly ? 'pr-20' : 'pr-1')}>
           <FileTreeIcon />
-          {browserId && !viewerOnly ? '浏览器' : 'Files'}
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-testid="fx-viewer-collapse-button"
-            onClick={() => toggleFxViewerCollapsed()}
-            className="rounded p-1 text-cyan-300/60 hover:bg-white/5 hover:text-cyan-200"
-            aria-label={viewerOnly ? 'Expand viewer' : 'Collapse viewer only'}
-            title={viewerOnly ? '展开中间查看器' : '只收中间查看器(保留文件树)'}
-          >
-            {viewerOnly ? <PanelRightExpandIcon /> : <PanelRightCollapseIcon />}
+          <span className="min-w-0 flex-1 truncate">{viewerOnly ? '文件' : '文件资源管理器'}</span>
+          <button type="button" data-testid="fx-viewer-collapse-button" className={viewerOnly ? 'flex h-8 shrink-0 items-center gap-1 rounded-md px-1 text-zinc-200 hover:bg-zinc-800' : workspaceTool}
+            onClick={treeAction} aria-label={viewerOnly ? 'Expand viewer' : 'Collapse viewer only'} title={treeLabel}>
+            {viewerOnly ? <><PanelRightExpandIcon />展开预览</> : <PanelRightCollapseIcon />}
           </button>
-          <button
-            type="button"
-            data-testid="fx-collapse-button"
-            onClick={() => toggleFxCollapsed()}
-            className="rounded p-1 text-cyan-300/60 hover:bg-white/5 hover:text-cyan-200"
-            aria-label="Collapse file explorer"
-            title="收起(画布保持在后台,点左缘把手恢复)"
-          >
-            <ChevronLeftIcon />
-          </button>
-          <button
-            type="button"
-            onClick={() => setFxOpen(false)}
-            className="rounded p-1 text-cyan-300/60 hover:bg-white/5 hover:text-cyan-200"
-            aria-label="Close file explorer"
-            title="Close (Ctrl/Cmd+Shift+I)"
-          >
+          {!viewerOnly && hasActive && <button type="button" className={workspaceTool}
+            aria-label="隐藏文件树" title="隐藏文件树" onClick={() => setTreeHidden(true)}>
+            <PanelLeftClose size={15} />
+          </button>}
+        </div>}
+        <div data-testid="viewer-tab-bar" className={'@container flex min-w-0 flex-1 items-center gap-1 px-1 ' +
+          (viewerOnly ? 'absolute right-1' : treeVisible ? 'ml-1' : '')}>
+          {!viewerOnly && !treeVisible && !full && fitsTree &&
+            <button type="button" className={workspaceTool} aria-label="显示文件树" title="显示文件树"
+              onClick={() => setTreeHidden(false)}><PanelLeftOpen size={15} /></button>}
+          {!viewerOnly && <FileTabStrip key={owner + ':' + draftSequence} owner={owner} full={full} extra={extra}
+            toggleFull={singlePane ? undefined : toggleFull} showFiles={showFiles} toChat={toChat} />}
+          {swap && !tiny && !viewerOnly && !singlePane && !full &&
+            <button type="button" className={workspaceTool} onClick={swap} aria-label="交换布局" title="交换对话与工作区位置">
+              <ArrowLeftRight size={15} />
+            </button>}
+          {!compact && !treeVisible && <button type="button" data-testid="fx-viewer-collapse-button"
+            onClick={treeAction} className={workspaceTool} aria-label="Collapse viewer only" title={treeLabel}>
+            <PanelRightCollapseIcon />
+          </button>}
+          {(!tiny || singlePane) && <button type="button" data-testid="fx-collapse-button" onClick={toggleFxCollapsed}
+            className={workspaceTool} aria-label={singlePane ? '返回对话' : 'Collapse file explorer'} title={singlePane ? '返回对话' : '收起工作区，画布保持运行'}>
+            {mirrored ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          </button>}
+          {!compact && <button type="button" onClick={closePanel}
+            className={workspaceTool} aria-label="Close file explorer" title="关闭工作区 · Ctrl/Cmd+Shift+I">
             <CloseIcon />
-          </button>
+          </button>}
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {(!browserId || viewerOnly) && <>
+        {treeVisible && <>
         <div
-          style={{ width: fxTreeWidth }}
-          className={`overflow-hidden border-r ${
+          data-workspace-tree="" tabIndex={-1}
+          style={{ width: treeWidth, maxWidth: '100%' }}
+          className={`shrink-0 overflow-hidden border-r ${
             viewerOnly
               ? 'pointer-events-auto border-cyan-400/25 bg-zinc-950 backdrop-blur'
               : 'border-cyan-500/10'
@@ -393,14 +467,26 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
         </div>
 
         <div
-          role="separator"
-          aria-orientation="vertical"
-          onMouseDown={(e) => {
-            startX.current = e.clientX
-            startW.current = fxTreeWidth
-            setDragging(true)
+          role="separator" aria-orientation="vertical" aria-label="调整文件树宽度" tabIndex={0}
+          aria-valuemin={200} aria-valuemax={viewerOnly || !fitsTree ? 360 : maxTree} aria-valuenow={treeWidth}
+          onPointerDown={e => {
+            if (e.button !== 0) return
+            e.preventDefault()
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = { x: e.clientX, width: treeWidth }
           }}
-          className={`w-1 cursor-col-resize hover:bg-cyan-400/30 ${viewerOnly ? 'pointer-events-auto' : ''}`}
+          onPointerMove={e => {
+            if (drag.current && e.currentTarget.hasPointerCapture(e.pointerId)) {
+              resizeTree(drag.current.width + e.clientX - drag.current.x)
+            }
+          }}
+          onLostPointerCapture={() => { drag.current = null }}
+          onKeyDown={e => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            e.preventDefault()
+            resizeTree(treeWidth + (e.key === 'ArrowLeft' ? -12 : 12))
+          }}
+          className={`w-1 shrink-0 touch-none cursor-col-resize hover:bg-zinc-600 focus-visible:bg-zinc-500 ${viewerOnly ? 'pointer-events-auto' : ''}`}
         />
 
         </>}
@@ -410,10 +496,9 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
           className={`flex min-w-0 flex-1 flex-col ${viewerOnly ? 'pointer-events-none invisible' : ''}`}
         >
           <FileOpenErrorBanner />
-          {!browserId && <LatestPreviewBanner />}
-          <FileTabStrip owner={owner} />
-          <div className="min-h-0 flex-1 overflow-auto bg-black/40">
-            <ViewerHost owner={owner} full={full} toggleFull={toggleFull} />
+          {activeKind && !['browser', 'canvas', 'text'].includes(activeKind) && <LatestPreviewBanner />}
+          <div className="@container min-h-0 flex-1 overflow-auto bg-black/40">
+            <ViewerHost owner={owner} full={!!cover} toggleFull={toChat} />
           </div>
         </div>
       </div>
@@ -431,9 +516,10 @@ export function FileExplorerPanel({ rightOffset, owner }: { rightOffset: number;
         onClick={() => toggleFxCollapsed()}
         aria-label="Expand file explorer"
         title="展开工作区面板"
-        className="fixed bottom-0 left-0 top-0 z-[40000] flex w-7 cursor-pointer flex-col items-center justify-center gap-3 border-r border-cyan-400/25 bg-zinc-950/95 text-cyan-300/60 shadow-[8px_0_24px_rgba(34,211,238,0.12)] backdrop-blur transition-colors hover:bg-cyan-400/10 hover:text-cyan-100"
+        style={mirrored ? { right: 0 } : { left: 0 }}
+        className="fixed bottom-0 top-0 z-[40000] flex w-7 cursor-pointer flex-col items-center justify-center gap-3 border-r border-cyan-400/25 bg-zinc-950/95 text-cyan-300/60 shadow-[8px_0_24px_rgba(34,211,238,0.12)] backdrop-blur transition-colors hover:bg-cyan-400/10 hover:text-cyan-100"
       >
-        <ChevronRightIcon />
+        {mirrored ? <ChevronLeftIcon /> : <ChevronRightIcon />}
         <span className="text-[10px] uppercase tracking-[0.25em] [writing-mode:vertical-rl]">Files</span>
       </button>
     ) : null}

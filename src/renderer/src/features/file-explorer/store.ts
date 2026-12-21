@@ -266,6 +266,14 @@ function ensureFsWatchSubscription(getState: () => State & Actions): void {
     const r = await api.fs.readText(event.path)
     const currentTab = getState().tabs.find((t) => t.id === tab.id)
     if (!currentTab) return
+    // A watch event can arrive after Save while the next edit is already in
+    // progress. Never replace that buffer with the echo of our own write.
+    if (currentTab.dirty) {
+      if (r.content !== currentTab.diskContent && r.content !== currentTab.state?.doc.toString()) {
+        useFileExplorerStore.setState({ conflict: { tabId: tab.id, diskContent: r.content, show: 'modal' } })
+      }
+      return
+    }
     useFileExplorerStore.setState((s) => ({
       tabs: s.tabs.map((t) =>
         t.id === currentTab.id ? { ...t, diskContent: r.content, diskMtime: r.mtime, dirty: false, state: null } : t,
@@ -650,6 +658,68 @@ function fxPanelVisibleState(): { fxOpen: true; fxCollapsed: false; fxViewerColl
   return { fxOpen: true, fxCollapsed: false, fxViewerCollapsed: false }
 }
 
+export function statWorkspaceFile(path: string) {
+  return getApi().fs.stat(path)
+}
+
+export async function loadFileTab(p: string, source: FileSource): Promise<FileTab | null> {
+  const api = getApi()
+  const stat = await api.fs.stat(p)
+  if (!stat.ok) {
+    useFileExplorerStore.setState(s => ({
+      openError: { path: p, reason: stat.reason ?? '', token: (s.openError?.token ?? 0) + 1 },
+    }))
+    return null
+  }
+  const kind = classify(p.split(/[\\/]/).pop() ?? p, stat.size, stat.mime)
+  let content = ''
+  if (kind === 'text') {
+    const r = await api.fs.readText(p)
+    content = r.content
+    await api.fs.watchStart(p)
+  }
+  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return {
+    id,
+    path: p,
+    name: p.split(/[\\/]/).pop() ?? p,
+    source,
+    kind,
+    state: null,
+    diskContent: content,
+    diskMtime: stat.mtime,
+    dirty: false,
+  }
+}
+
+export function stopTabWatch(tab: FileTab) {
+  if (tab.kind !== 'text') return
+  try {
+    void Promise.resolve(getApi().fs.watchStop(tab.path)).catch(() => {})
+  } catch {
+    // Browser-only previews have no filesystem bridge.
+  }
+}
+
+/** One mutation per gesture, so closing a group never mounts intermediate viewers. */
+export function removeTabs(ids: Set<string>, owner?: string, discardId?: string) {
+  const { tabs, activeTabId, conflict } = useFileExplorerStore.getState()
+  const visible = tabs.filter(t => !t.browser || t.browser.owner === owner)
+  const removed = visible.filter(t => ids.has(t.id) && (!t.dirty || t.id === discardId))
+  if (!removed.length) return removed
+  const gone = new Set(removed.map(t => t.id))
+  const index = visible.findIndex(t => t.id === activeTabId)
+  const neighbor = visible.slice(index + 1).find(t => !gone.has(t.id))
+    ?? visible.slice(0, index).reverse().find(t => !gone.has(t.id))
+  removed.forEach(stopTabWatch)
+  useFileExplorerStore.setState({
+    tabs: tabs.filter(t => !gone.has(t.id)),
+    activeTabId: activeTabId && gone.has(activeTabId) ? neighbor?.id ?? null : activeTabId,
+    conflict: conflict && gone.has(conflict.tabId) ? null : conflict,
+  })
+  return removed
+}
+
 let pendingDoc = ''
 
 export const useFileExplorerStore = create<State & Actions>((set, get) => ({
@@ -918,36 +988,12 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
       set((s) => ({ activeTabId: existing.id, scrollActiveTabToken: s.scrollActiveTabToken + 1 }))
       return
     }
-    const api = getApi()
-    const stat = await api.fs.stat(p)
-    if (!stat.ok) {
-      // 静默 return 过一版,代价是「面板开了、什么都没发生」。所有入口都受影响
-      // (聊天引用、附件 chip、文件树),不只是新加的裸路径链接。
-      set((s) => ({
-        openError: { path: p, reason: stat.reason ?? '', token: (s.openError?.token ?? 0) + 1 },
-      }))
-      return
-    }
-    const kind = classify(p.split(/[\\/]/).pop() ?? p, stat.size, stat.mime)
-    let content = ''
-    if (kind === 'text') {
-      const r = await api.fs.readText(p)
-      content = r.content
-      await api.fs.watchStart(p)
-    }
-    const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const tab: FileTab = {
-      id,
-      path: p,
-      name: p.split(/[\\/]/).pop() ?? p,
-      source,
-      kind,
-      state: null,
-      diskContent: content,
-      diskMtime: stat.mtime,
-      dirty: false,
-    }
-    set((s) => ({ tabs: [...s.tabs, tab], activeTabId: id, openError: null }))
+    const tab = await loadFileTab(p, source)
+    if (!tab) return
+    set(s => {
+      const existing = s.tabs.find(t => t.path === p)
+      return { tabs: existing ? s.tabs : [...s.tabs, tab], activeTabId: existing?.id ?? tab.id, openError: null }
+    })
     ensureWatchSubscription(get)
   },
 
@@ -1077,19 +1123,7 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
         return false
       }
     }
-    if (tab.kind === 'text') {
-      try {
-        void getApi().fs.watchStop(tab.path)
-      } catch {
-        // Renderer tests and browser-like previews may not have the Electron API.
-      }
-    }
-    set((s) => {
-      const tabs = s.tabs.filter((t) => t.id !== tabId)
-      const activeTabId = s.activeTabId === tabId ? (tabs[0]?.id ?? null) : s.activeTabId
-      return { tabs, activeTabId }
-    })
-    return true
+    return removeTabs(new Set([tabId]), tab.browser?.owner, options?.saveDirty === false ? tabId : undefined).length > 0
   },
 
   setActiveTab: (tabId) => set({ activeTabId: tabId }),
@@ -1116,7 +1150,7 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
     const r = await getApi().fs.writeText(tab.path, content)
     set((s) => ({
       tabs: s.tabs.map((t) =>
-        t.id === tabId ? { ...t, dirty: false, diskContent: content, diskMtime: r.mtime } : t,
+        t.id === tabId ? { ...t, dirty: (t.state?.doc.toString() ?? content) !== content, diskContent: content, diskMtime: r.mtime } : t,
       ),
     }))
   },
@@ -1310,24 +1344,20 @@ export const useFileExplorerStore = create<State & Actions>((set, get) => ({
         }
       }
     } else {
-      if (get().attachmentsTree.length === 0) {
-        try {
-          await get().refreshAttachmentsTree()
-        } catch {
-          // Best-effort.
-        }
-      }
+      // Opening a known path only needs fs.stat/readText. Do not block
+      // the viewer on the conversation database or its attachment index.
+      if (!get().attachmentsTree.length) void get().refreshAttachmentsTree().catch(() => {})
       get().setDirExpanded('__attachments__', true)
     }
 
     get().selectNode(absPath, 'replace')
 
-    // Also open it in the right-pane viewer so the file is actually shown
-    // (image preview / code), not just highlighted in the tree.
     try {
-      get().openTab(absPath, source)
-    } catch {
-      // Best-effort: a non-openable path shouldn't abort the reveal.
+      await get().openTab(absPath, source)
+    } catch (error) {
+      set(s => ({
+        openError: { path: absPath, reason: String(error), token: (s.openError?.token ?? 0) + 1 },
+      }))
     }
 
     // Ask the mounted FileTreeNodes to open ancestors + scroll the match into

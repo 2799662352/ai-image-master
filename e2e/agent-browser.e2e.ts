@@ -1,13 +1,35 @@
 import { test, expect } from './fixtures/electron'
+import { CodexNotificationRouter } from '../src/main/agent/codexNotificationRouter'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+// Geometry and annotation pixels are asserted in CSS pixels. Windows runners
+// may start at 80% or 90% zoom depending on the virtual desktop.
+test.beforeEach(async ({ electronApp, page }) => {
+  await page.waitForLoadState('load')
+  // Use the real preference in the disposable profile: did-finish-load and
+  // display changes reapply it, overwriting a transient setZoomFactor call.
+  const zoom = await page.evaluate(async () => {
+    const display = (window as any).electronAPI.display
+    const snapshot = await display.setPreferences({ zoomMode: 'manual', zoomFactor: 1 })
+    return snapshot.effectiveZoomFactor
+  })
+  expect(zoom).toBe(1)
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+    host.setContentSize(1384, 861)
+  })
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1384)
+})
+
 test('Agent browser shares the rendered page with annotation, preserves tabs and releases guests', async ({ page, electronApp }) => {
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end('<title>Preview fixture</title><h1>Live preview</h1><input value="sample">')
+    res.end(`<title>Preview fixture</title><style>body{margin:0;background:#ff00ff}
+      div{position:absolute;left:5%;width:80%;height:17%;top:2%;background:#00ff00}
+      div+div{top:31%;background:#ff0000}</style><div>Live preview</div><div>Second</div>`)
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -21,6 +43,9 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
     await page.keyboard.press('Control+Shift+A')
     await page.getByRole('button', { name: '浏览器', exact: true }).click()
+    const external = page.getByRole('checkbox', { name: '聊天中的网页链接默认用系统浏览器打开' })
+    await expect(external).toBeChecked()
+    await external.uncheck()
     const input = page.getByRole('textbox', { name: '网址' })
     await input.fill(url)
     await input.press('Enter')
@@ -29,10 +54,59 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
         ({ title: view.webContents?.getTitle(), width: view.getBounds().width, visible: view.getVisible() }))))
     const live = async () => (await tabs()).find(t => t.title === 'Preview fixture')
     await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
+    const root = page.getByRole('region', { name: 'File Explorer' })
+    const panel = page.getByTestId('agent-chat-panel')
+    const tree = root.locator('[data-workspace-tree]')
+    const center = root.getByTestId('fx-viewer-column')
+    await expect(tree).toBeVisible()
+    const geometry = () => root.evaluate(el => {
+      const rect = (q: string) => document.querySelector(q)!.getBoundingClientRect()
+      const tree = rect('[data-workspace-tree]')
+      const viewer = rect('[data-testid="fx-viewer-column"]')
+      const toolbar = rect('[data-testid="viewer-tab-bar"]')
+      const chat = rect('[data-testid="agent-chat-panel"]')
+      const threads = rect('[data-testid="thread-sidebar"]')
+      return { tree: tree.width, viewer: viewer.width, chat: chat.width, threads: threads.width,
+        aligned: toolbar.left === viewer.left && tree.right <= viewer.left && viewer.right <= chat.left &&
+          chat.right <= threads.left && el.scrollWidth === el.clientWidth }
+    })
+    const initial = await geometry()
+    expect(initial.aligned).toBe(true)
+    const size = await electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const size = win.getContentSize()
+      win.setContentSize(size[0] - 120, size[1])
+      return size
+    })
+    await expect.poll(geometry).toEqual({ ...initial, viewer: initial.viewer - 120 })
+    await expect.poll(async () => (await live())?.width).toBe(initial.viewer - 120)
+    await electronApp.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        .setContentSize(size[0], size[1])
+    }, size)
+    await expect.poll(geometry).toEqual(initial)
+    await expect(center).toBeVisible()
+    const bounds = async () => {
+      const preview = await root.boundingBox()
+      const chat = await panel.boundingBox()
+      return preview && chat && preview.x >= chat.x + chat.width - 1
+    }
+    await root.getByRole('button', { name: '交换布局' }).click()
+    await expect.poll(bounds).toBe(true)
+    await root.getByRole('button', { name: '快速打开' }).click()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await expect(root.getByRole('combobox', { name: '快速打开' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await root.getByRole('button', { name: '交换布局' }).click()
+    await expect.poll(bounds).toBe(false)
     await page.getByRole('button', { name: '全宽展示' }).click()
+    await expect(tree).toBeHidden()
     await page.getByRole('button', { name: '手机宽度' }).click()
     await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '返回分屏' }).click()
+    await expect(tree).toBeVisible()
+    await expect.poll(async () => (await live())?.width).toBe(390)
     await page.getByRole('button', { name: '标注', exact: true }).click()
     const area = page.getByTestId('region-surface')
     await expect(area).toBeVisible()
@@ -48,29 +122,108 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       await page.mouse.move(bounds.x + bounds.width * 0.7, y + bounds.height * 0.12, { steps: 5 })
       await page.mouse.up()
 
-      await expect(page.getByLabel('标注 ' + (index + 1), { exact: true })).toBeVisible()
+      // New selections focus and scroll their input on the following frame.
+      // Let that transition finish before measuring the next pointer gesture.
+      const note = page.getByLabel('标注 ' + (index + 1), { exact: true })
+      await expect(note).toBeVisible()
+      await expect(note).toBeFocused()
+      await expect(page.getByRole('img', { name: '发送预览' })).toBeVisible()
     }
     await page.getByLabel('标注 1', { exact: true }).fill('片名左移')
     await page.getByLabel('标注 2', { exact: true }).fill('换成右对齐')
+    const preview = page.getByRole('img', { name: '发送预览' })
+    async function pixels() {
+      await expect(preview).toBeVisible()
+      return preview.evaluate(async (img: HTMLImageElement) => {
+        await img.decode()
+        const c = document.createElement('canvas')
+        c.width = img.naturalWidth
+        c.height = img.naturalHeight
+        const ctx = c.getContext('2d')!
+        ctx.drawImage(img, 0, 0)
+        const data = ctx.getImageData(0, 0, c.width, c.height).data
+        const colors = { green: 0, red: 0, magenta: 0 }
+        for (let i = 0; i < data.length; i += 4) {
+          const [r,g,b] = [data[i], data[i+1], data[i+2]]
+          if (r > 220 && b > 220 && g < 40) colors.magenta++
+          if (r > 220 && g < 40 && b < 40) colors.red++
+          if (g > 220 && r < 40 && b < 40) colors.green++
+        }
+        return colors
+      })
+    }
+    expect((await pixels()).magenta).toBe(0)
+    expect((await pixels()).green).toBeGreaterThan(0)
+    expect((await pixels()).red).toBeGreaterThan(0)
+    await page.getByRole('button', { name: '整张可见画面' }).click()
+    await expect.poll(async () => (await pixels()).magenta).toBeGreaterThan(0)
+    await page.getByRole('button', { name: '仅发送选区' }).click()
+    await page.getByLabel('删除标注 1', { exact: true }).click()
+    expect((await pixels()).green).toBe(0)
+    await page.getByText('撤销删除').click()
+    await page.getByLabel('上移标注 2', { exact: true }).click()
+    await expect(page.getByLabel('标注 1', { exact: true })).toHaveValue('换成右对齐')
+    await page.getByLabel('下移标注 1', { exact: true }).click()
+    await expect.poll(async () => (await pixels()).green).toBeGreaterThan(0)
+    expect((await pixels()).magenta).toBe(0)
+    const expected = await preview.getAttribute('src')
     await page.getByText('加入草稿 2').click()
     await expect(page.getByText(/2 条网页标注/)).toBeVisible()
     await expect.poll(async () => (await live())?.visible).toBe(true)
     // Capture the composer payload locally. No auth, model, or external services.
     await page.evaluate(() => {
       const w = window as any
+      w.attempts = 0
       w.electronAPI.agent.sendMessage = async (args: any) => {
+        if (!w.attempts++) throw new Error('模拟发送失败')
+        const bytes = new Uint8Array(args.attachments[0].buffer)
+        let raw = ''
+        for (const byte of bytes) raw += String.fromCharCode(byte)
+        w.png = 'data:image/png;base64,' + btoa(raw)
         w.lastAnnotation = [args.content, args.attachments.length, args.attachments[0].mime]
         return { threadId: 'browser-fixture' }
       }
     })
-    await page.locator('.agent-composer button[type=submit]').last().click()
+    const submit = page.locator('.agent-composer button[type=submit]').last()
+    await submit.click()
+    await expect(page.getByText('模拟发送失败')).toBeVisible()
+    await page.getByText(/2 条网页标注/).click()
+    await expect(page.getByRole('img', { name: '即将发送的标注图' })).toHaveAttribute('src', expected!)
+    await page.getByText('调整选区与顺序').click()
+    await expect(page.getByRole('dialog', { name: '调整网页标注' })).toBeVisible()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await expect(page.getByLabel('标注 2', { exact: true })).toHaveValue('换成右对齐')
+    await page.getByText('保存修改 2').click()
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await page.getByLabel('修改意见 1').fill('缩小片名')
+    await submit.click()
     await expect.poll(() => page.evaluate(() => (window as any).lastAnnotation)).toEqual([
       expect.stringContaining('2. 换成右对齐'), 1, 'image/png',
     ])
     await expect.poll(async () => (await live())?.visible).toBe(true)
-    await page.getByRole('button', { name: '新建浏览器标签' }).click()
+    expect(await page.evaluate(() => (window as any).png)).toBe(expected)
+    await expect(page.getByText(/2 条网页标注/)).toHaveCount(0)
+    await page.getByRole('button', { name: '快速打开', exact: true }).click()
+    await expect(page.getByRole('combobox', { name: '快速打开' })).toBeFocused()
     await expect.poll(async () => (await live())?.visible).toBe(false)
-    await page.getByText('Preview fixture', { exact: true }).click()
+    await page.getByRole('option', { name: '浏览器' }).click()
+    await expect(external).not.toBeChecked()
+    await external.check()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await root.getByRole('tab', { name: 'Preview fixture' }).click({ button: 'right' })
+    await expect(root.getByRole('menuitem', { name: '添加到对话' })).toBeVisible()
+    await expect(root.getByRole('menuitem', { name: '复制网址' })).toBeVisible()
+    await root.getByRole('menuitem', { name: '添加到对话' }).click()
+    const composer = page.locator('[data-agent-composer]')
+    await expect(composer).toHaveValue(url)
+    await expect(composer).toBeFocused()
+    await composer.fill('')
+    await root.getByRole('tab', { name: 'Preview fixture' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '关闭右侧标签' }).click()
+    await expect(root.getByRole('tab')).toHaveCount(1)
+    await root.getByRole('button', { name: '撤销', exact: true }).click()
+    await expect(root.getByRole('tab')).toHaveCount(2)
+    await root.getByRole('tab', { name: 'Preview fixture' }).click()
     await expect.poll(async () => (await live())?.visible).toBe(true)
     await page.getByRole('button', { name: 'Close Preview fixture' }).click()
     await expect.poll(live).toBeUndefined()
@@ -79,6 +232,22 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     const dir = await electronApp.evaluate(({ app }) => app.getPath('userData'))
     const folder = join(dir, 'agent', 'uploads', 'browser-test')
     await mkdir(folder, { recursive: true })
+    const notes = join(folder, '分镜稿.md')
+    await writeFile(notes, '# 镜头草稿')
+    await root.getByRole('button', { name: '快速打开' }).click()
+    const search = root.getByRole('combobox', { name: '快速打开' })
+    await search.fill(notes)
+    await search.press('Enter')
+    const fileTab = root.getByRole('tab', { name: '分镜稿.md', exact: true })
+    await expect(fileTab).toHaveAttribute('aria-selected', 'true')
+    await center.getByRole('button', { name: '预览', exact: true }).click()
+    await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
+    await root.getByRole('tab', { name: '浏览器', exact: true }).click()
+    await expect(center.getByRole('textbox', { name: '网址' })).toBeVisible()
+    await expect(tree).toBeVisible()
+    await fileTab.click()
+    await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
+    await expect(root.getByRole('tablist')).toHaveCount(1)
     const path = join(folder, '提案.html')
     await writeFile(path, `<!doctype html><meta charset="utf-8"><title>Local</title>
       <style>body{margin:6%;font:16px system-ui;background:#f7f7f4;color:#26251e}
@@ -88,13 +257,53 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       i{position:absolute;top:22%;right:20%;width:14%;border-radius:50%;aspect-ratio:1;background:#fffae3}
       svg{width:100%;height:100%}</style>
       <header>浮光影像 <span>分镜提案　 /　 30 s</span></header>
-      <article><i></i><svg viewBox="0 0 360 200" preserveAspectRatio="none">
+      <article data-shot-id="03" data-shot-version="v1"><i></i><svg viewBox="0 0 360 200" preserveAspectRatio="none">
       <path d="M0 55 L110 109 242 119 360 85 V200 H0Z" fill="#50828e"/>
       <path d="M0 91 Q100 116 225 129 L360 99 V200 H0Z" fill="#27596a"/>
       <path d="M0 114 L126 150 275 138 360 119 V200 H0Z" fill="#183f51"/>
-      </svg><h1>潮汐之间</h1></article><footer>01　海平线 <span>00 – 06 s</span></footer>
+      </svg><h1 data-shot-field="title">潮汐之间</h1></article><footer>03　海平线 <span>00 – 06 s</span></footer>
       <script src="./app.js"></script>`)
     await writeFile(join(folder, 'app.js'), 'document.title = "潮汐之间"')
+    // Exercise the workspace action against a real local HTML file. Only
+    // the folder chooser is stubbed. The folder already belongs to this fixture.
+    await page.evaluate(folder => {
+      const w = window as any
+      w.electronAPI.fs.pickFolder = async () => folder
+      w.electronAPI.agent.setAllowedRoots = async () => [folder]
+    }, folder)
+    await tree.getByRole('button', { name: 'Open folder…' }).click()
+    const openInside = root.getByRole('menuitem', { name: '在内置浏览器中打开' })
+    await tree.getByRole('treeitem', { name: '分镜稿.md', exact: true }).click({ button: 'right' })
+    await openInside.click()
+    const mdBrowser = root.getByRole('tab', { name: '分镜稿.md · 预览', exact: true })
+    await expect(mdBrowser).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => electronApp.evaluate(async ({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.getVisible() && v.webContents?.getTitle() === '分镜稿.md') as any
+      return view?.webContents.executeJavaScript('document.querySelector("article h1")?.textContent')
+    })).toBe('镜头草稿')
+    await center.getByRole('button', { name: '在文件查看器中打开' }).click()
+    await expect(fileTab).toHaveAttribute('aria-selected', 'true')
+    await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
+    await fileTab.click({ button: 'right' })
+    await openInside.click()
+    await expect(mdBrowser).toHaveAttribute('aria-selected', 'true')
+    await expect(mdBrowser).toHaveCount(1)
+    await root.getByRole('button', { name: 'Close 分镜稿.md · 预览' }).click()
+    const htmlFile = tree.getByRole('treeitem', { name: '提案.html' })
+    await htmlFile.click({ button: 'right' })
+    await openInside.click()
+    const nativeLocal = async () => (await tabs()).filter(t => t.title === '潮汐之间')
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(true)
+    await htmlFile.click({ button: 'right', position: { x: 140, y: 10 } })
+    await expect(openInside).toBeVisible()
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(false)
+    await openInside.click()
+    await expect.poll(async () => (await nativeLocal())[0]?.visible).toBe(true)
+    expect(await nativeLocal()).toHaveLength(1)
+    await expect(root.getByRole('tab', { name: '分镜稿.md' })).toBeVisible()
+    await expect(root.getByRole('tab', { name: '潮汐之间' })).toHaveAttribute('aria-selected', 'true')
+
     // Real tool executor and native view, with a deterministic completion event
     // in place of an upstream Codex server.
     await page.evaluate(() => {
@@ -108,17 +317,27 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
         params: { files: [{ path: file, description: '潮汐之间 · 分镜提案' }], open: true },
       })
     }, path)
-    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.opened)).toBe(true)
+    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+      { timeout: 12000 }).toBe('displayed')
     const result = await page.evaluate(() => (window as any).previewReply.result)
-    await electronApp.evaluate(({ BrowserWindow }, presentation) => {
+    const router = new CodexNotificationRouter()
+    const completion = router.route('item/completed', {
+      threadId: 'browser-fixture', turnId: 'fixture-turn',
+      item: {
+        id: 'show-local', type: 'mcpToolCall', status: 'completed', server: 'catimation', tool: 'present',
+        arguments: { files: [{ path }], open: true }, result: { structuredContent: result },
+      },
+    })
+    expect(completion).toMatchObject({ type: 'item_completed', final: { presentation: result } })
+    await electronApp.evaluate(({ BrowserWindow }, event) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
-      host.webContents.send('agent:event', {
-        type: 'item_completed', itemType: 'activity', itemId: 'show-local', threadId: 'browser-fixture',
-        final: { kind: 'mcpToolCall', label: 'mcp:catimation/present', status: 'success', presentation },
-      })
-    }, result)
+      host.webContents.send('agent:event', event)
+    }, completion)
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间' && t.visible)).toBe(true)
     await expect(page.getByText('潮汐之间 · 分镜提案')).toBeVisible()
+    await expect(page.getByText('已展示', { exact: true })).toBeVisible()
+    await page.getByText('返回预览', { exact: true }).click()
+    await expect.poll(async () => (await tabs()).filter(t => t.title === '潮汐之间').length).toBe(1)
     await expect(page.getByText(/交付快照/)).toBeVisible({ timeout: 10000 })
     await page.getByText(/交付快照/).click()
     await electronApp.evaluate(({ BrowserWindow }) => {
@@ -130,17 +349,167 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
     const localBox = await area.boundingBox()
     if (!localBox) throw new Error('Missing preview')
-    await page.mouse.move(localBox.x + localBox.width * 0.085, localBox.y + localBox.height * 0.37)
-    await page.mouse.down()
-    await page.mouse.move(localBox.x + localBox.width * 0.58, localBox.y + localBox.height * 0.55)
-    await page.mouse.up()
+
+    // Use keyboard selection too. The heading and its parent have distinct hit areas.
+    await area.focus()
+    await area.press('ArrowRight')
+    await area.press('ArrowRight')
+    await expect(page.getByText('单击选择 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await area.press('Enter')
+    await expect(page.getByLabel('标注 1', { exact: true })).toBeFocused()
+    await page.mouse.move(localBox.x - 4, localBox.y + 5)
     await page.getByLabel('标注 1', { exact: true }).fill('片名往左一点，保留海平线。')
+    await expect(preview).toBeVisible()
+    const exact = await preview.getAttribute('src')
+    await page.getByRole('button', { name: '查看原尺寸预览' }).click()
+    await expect(page.getByAltText('实际发送图片原尺寸')).toHaveAttribute('src', exact!)
+    await page.getByText('返回标注').click()
     await page.screenshot({ path: test.info().outputPath('annotation.png') })
     await page.getByText('加入草稿 1').click()
+    await page.getByText(/1 条网页标注 · 仅选区/).click()
+    await expect(page.getByText('1 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '手机宽度' }).click()
+    const proposalPage = async () => (await tabs()).find(t => t.title === '潮汐之间')
+    await expect.poll(async () => (await proposalPage())?.width).toBe(390)
+    async function updateProposal(shots: string[], version = 'v1') {
+      const markup = shots.map(id => '<section data-shot-id="' + id + '" data-shot-version="' + version + '"><h2 data-shot-field="title">潮汐之间</h2></section>').join('')
+      await writeFile(path, '<!doctype html><meta charset="utf-8"><title>潮汐之间</title><style>body{margin:0;background:#f7f7f4;min-height:180vh}section{height:30vh;display:grid;place-items:center;background:#e1e9ed;color:#22465f}section:nth-child(even){background:#264857;color:#f7f7f4}h2{margin:0}</style>' + markup)
+      await page.evaluate(() => { (window as any).previewReply = null })
+      await electronApp.evaluate(({ BrowserWindow }, file) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        host.webContents.send('agent:tool-request', {
+          toolName: 'present', threadId: 'browser-fixture', id: 'update-local',
+          params: { files: [{ path: file }], open: true },
+        })
+      }, path)
+      await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+        { timeout: 12000 }).toBe('displayed')
+      expect((await tabs()).filter(t => t.title === '潮汐之间')).toHaveLength(1)
+      expect((await proposalPage())?.width).toBe(390)
+    }
+    await updateProposal(['04', '03'])
+    await expect(page.getByText(/已按镜头编号匹配/)).toBeVisible()
+    await page.getByRole('button', { name: '定位 镜头 03 · 标题 · v1' }).click()
+    await expect(page.getByText('已定位到标注 1')).toBeVisible()
+    await page.getByRole('button', { name: '标注', exact: true }).click()
+    await expect(area).toBeVisible()
+    await area.locator('img').evaluate((img: HTMLImageElement) => img.decode())
+    const reordered = await area.boundingBox()
+    if (!reordered) throw new Error('Missing updated screenshot')
+    const x = reordered.x + reordered.width / 2
+    await page.mouse.move(x, reordered.y + reordered.height * 0.15)
+    await expect(page.getByText('单击选择 · 镜头 04 · 标题 · v1', { exact: true })).toBeVisible()
+    const y = reordered.y + reordered.height * 0.45
+    await page.mouse.move(x, y)
+    await expect(page.getByText('单击选择 · 镜头 03 · 标题 · v1', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('object-hover')).toContainText('镜头 03')
+    await page.screenshot({ path: test.info().outputPath('hover.png') })
+    await page.mouse.click(x, y)
+    await page.mouse.click(x, y)
+    await expect(page.getByLabel('标注 1', { exact: true })).toHaveCount(1)
+    await expect(page.getByLabel('标注 2', { exact: true })).toHaveCount(0)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 28, y + 32, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByText('自由选区', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByText('放弃修改', { exact: true }).click()
+    const position = async (setY?: number) => electronApp.evaluate(async ({ BrowserWindow }, y) => {
+      const view = BrowserWindow.getAllWindows().flatMap(w => w.contentView.children)
+        .find((v: any) => v.webContents?.getTitle() === '潮汐之间') as any
+      if (y !== undefined) await view.webContents.executeJavaScript('window.scrollTo(0,' + Number(y) + ')')
+      return view.webContents.executeJavaScript('window.scrollY')
+    }, setY)
+    await position(120)
+    await expect.poll(() => position()).toBe(120)
+    await updateProposal(['03', '04'], 'v2')
+    await expect.poll(() => position()).toBe(120)
+    await expect(page.getByText(/镜头版本已变化/)).toBeVisible()
+    await expect(page.getByText('已定位到标注 1')).toHaveCount(0)
+    await updateProposal(['04'])
+    await expect(page.getByText(/找不到唯一目标/)).toBeVisible()
+    await expect(page.getByRole('button', { name: /定位 镜头/ })).toHaveCount(0)
+    await expect(page.getByRole('img', { name: '即将发送的标注图' })).toBeVisible()
     await page.getByRole('button', { name: 'Close 潮汐之间' }).click()
     await expect.poll(async () => (await tabs()).some(t => t.title === '潮汐之间')).toBe(false)
+    await expect(page.getByText('未展示', { exact: true })).toBeVisible()
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await page.evaluate(() => { (window as any).previewReply = null })
+    await electronApp.evaluate(({ BrowserWindow }, url) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:tool-request', {
+        toolName: 'browser_open', threadId: 'browser-fixture', id: 'offline', params: { url },
+      })
+    }, url)
+    await expect.poll(() => page.evaluate(() => (window as any).previewReply?.result?.display?.state),
+      { timeout: 12000 }).toBe('failed')
+    server.listen(address.port, '127.0.0.1')
+    await once(server, 'listening')
+    await page.getByRole('button', { name: '重新加载' }).click()
+    await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
+
+    // Resize the disposable test window below the standard desktop minimum.
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.setMinimumSize(320, 600)
+      host.setContentSize(390, 820)
+    })
+    await expect(root.getByRole('button', { name: '返回对话' })).toBeVisible()
+    await expect.poll(() => root.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await root.getByRole('button', { name: '全部标签' }).click()
+    await expect(root.getByRole('listbox')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await root.getByRole('button', { name: '返回对话' }).click()
+    await expect.poll(async () => (await live())?.visible).toBe(false)
+    await page.getByTestId('fx-collapsed-handle').click()
+    await expect.poll(async () => (await live())?.visible).toBe(true)
   } finally {
     server.closeAllConnections()
     server.close()
   }
+})
+
+test('workspace tabs expose a draggable scrollbar only when overflowing', async ({ page }) => {
+  const skip = page.locator('#cat-startup-root .dsu-skip')
+  if (await skip.isVisible()) await skip.click()
+  else await page.keyboard.press('Escape')
+  await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
+  await page.keyboard.press('Control+Shift+A')
+  await page.getByRole('button', { name: '浏览器', exact: true }).click()
+  const root = page.getByRole('region', { name: 'File Explorer' })
+  const strip = root.getByRole('tablist', { name: '工作区标签' })
+  const plus = root.getByRole('button', { name: '快速打开' })
+  const metrics = () => strip.evaluate(el => ({
+    left: el.scrollLeft, max: el.scrollWidth - el.clientWidth,
+    gutter: el.offsetHeight - el.clientHeight, visible: el.clientWidth, total: el.scrollWidth,
+  }))
+  expect((await metrics()).gutter).toBe(0)
+  const fixed = await plus.boundingBox()
+  await plus.click()
+  await root.getByRole('option', { name: '浏览器', exact: true }).click()
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Control+t')
+  await expect(strip.getByRole('tab')).toHaveCount(10)
+  await expect.poll(async () => (await metrics()).gutter).toBe(8)
+  await expect.poll(async () => { const m = await metrics(); return m.max - m.left }).toBeLessThan(2)
+  const rect = await strip.boundingBox()
+  if (!rect) throw new Error('Missing workspace tab list')
+  const m = await metrics()
+  const thumb = Math.max(32, m.visible * m.visible / m.total)
+  const y = rect.y + rect.height - m.gutter / 2
+  await page.mouse.move(rect.x + rect.width - thumb / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 1, y, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await metrics()).left).toBeLessThan(2)
+  await page.mouse.move(rect.x + 50, rect.y + 12)
+  await page.mouse.wheel(0, 100)
+  await expect.poll(async () => (await metrics()).left).toBeGreaterThan(0)
+  expect(await plus.boundingBox()).toEqual(fixed)
+  await expect(strip.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true')
+  await strip.getByRole('tab').first().click({ button: 'right' })
+  await root.getByRole('menuitem', { name: '关闭右侧标签' }).click()
+  await expect(strip.getByRole('tab')).toHaveCount(1)
+  await expect.poll(async () => (await metrics()).gutter).toBe(0)
 })

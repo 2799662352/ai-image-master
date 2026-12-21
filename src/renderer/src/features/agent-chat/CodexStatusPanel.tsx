@@ -1,6 +1,11 @@
 import type { CodexSessionStatus } from '../../../../types/agent'
 
-export function CodexStatusPanel({ status }: { status?: CodexSessionStatus }) {
+export function CodexStatusPanel({ status, compact }: { status?: CodexSessionStatus; compact?: boolean }) {
+  if (compact) {
+    const label = status ? 'Codex ' + status.model : 'Codex status unavailable'
+    const hint = status ? label + ' · ' + status.writableRoots.length + ' 个可写目录' : label
+    return <div title={hint} className="truncate font-sans text-xs text-zinc-400">{label}</div>
+  }
   if (!status) {
     return <div className="text-[11px] text-zinc-500">Codex status unavailable</div>
   }

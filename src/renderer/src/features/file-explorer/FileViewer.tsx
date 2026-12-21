@@ -389,38 +389,32 @@ export function FileViewer({ tab }: { tab: FileTab }) {
         }
       }}
     >
-      {isHtml(tab.path) && (
-        <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800 px-3 py-1 text-xs text-zinc-400">
-          <span>源码</span>
+      <div data-testid="file-toolbar" className="flex h-11 min-w-0 shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-950 px-2 text-[13px] text-zinc-400">
+        <div title={tab.path} aria-label={tab.path} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          <span dir="rtl" className="min-w-0 truncate text-left">
+            <bdi dir="ltr">{tab.path.split(/[\\/]/).slice(0, -1).join('  ›  ')}</bdi>
+          </span>
+          <span className="shrink-0">›</span>
+          <span className="max-w-[65%] shrink-0 truncate text-zinc-200">{tab.name}</span>
+        </div>
+        {isHtml(tab.path) && (
           <button type="button" disabled={tab.dirty} onClick={() => openBrowser({ kind: 'html', path: tab.path, mtime: tab.diskMtime })}
-            className="min-h-8 rounded px-2 text-cyan-200 hover:bg-zinc-800 disabled:text-zinc-500">
+            className="h-8 shrink-0 rounded-md px-2 text-zinc-200 hover:bg-zinc-800 disabled:text-zinc-500">
             {tab.dirty ? '保存后预览' : '预览 HTML'}
           </button>
-        </div>
-      )}
-      {isMarkdown && (
-        <div className="flex shrink-0 items-center justify-end gap-1 border-b border-cyan-500/10 bg-black/30 px-2 py-1">
-          <div className="flex overflow-hidden rounded border border-cyan-500/20" role="group" aria-label="Markdown 视图">
-            {MD_MODES.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                title={m.title}
-                aria-pressed={mode === m.value}
-                onClick={() => changeMode(m.value)}
-                className={
-                  'px-2 py-0.5 text-[11px] transition ' +
-                  (mode === m.value
-                    ? 'bg-cyan-500/20 text-cyan-100'
-                    : 'text-cyan-200/50 hover:bg-cyan-500/10 hover:text-cyan-100')
-                }
-              >
+        )}
+        {isMarkdown && (
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Markdown 视图">
+            {MD_MODES.map(m => (
+              <button key={m.value} type="button" title={m.title}
+                aria-pressed={mode === m.value} onClick={() => changeMode(m.value)}
+                className="h-8 rounded-md px-2 hover:bg-zinc-900 hover:text-white aria-pressed:bg-zinc-800 aria-pressed:text-white @max-[300px]:px-1">
                 {m.label}
               </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/*
         两栏都用 `absolute inset-0` 铺满,而不是 `h-full`。

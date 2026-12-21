@@ -26,6 +26,7 @@ import { useAgentChatStore } from './store'
 import { useAgentWorkspaceStore } from '../agent-workspace/useAgentWorkspaceStore'
 import { observePages, openBrowser } from '../browser/pages'
 import { FileExplorerPanel } from '../file-explorer/FileExplorerPanel'
+import { workspaceDialogVisible } from '../file-explorer/WorkspaceMenu'
 import { useFileExplorerStore } from '../file-explorer/store'
 import { FileTreeIcon } from '../file-explorer/icons'
 import { useTabStore } from '../../stores/useTabStore'
@@ -49,7 +50,9 @@ export function AgentChatPanel() {
   useEffect(() => {
     if (!isOpen) return
     const newPage = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't' && !e.altKey && !e.shiftKey) {
+        if (document.querySelector('[data-browser-editor="active"]') || workspaceDialogVisible()) return
         e.preventDefault()
         openBrowser(undefined, true)
       }
@@ -293,32 +296,73 @@ export function AgentChatPanel() {
     }
   }
 
+  useEffect(() => {
+    if (!isOpen && fxOpen) setFxOpen(false)
+  }, [isOpen, fxOpen, setFxOpen])
+
+  const collapsed = useFileExplorerStore(state => state.fxCollapsed || state.fxViewerCollapsed)
+  const toggleWorkspace = () => {
+    if (fxOpen && collapsed) setFxOpen(true)
+    else if (fxOpen && document.querySelector('[data-browser-editor="active"]')) useFileExplorerStore.getState().toggleFxCollapsed()
+    else toggleFx()
+  }
+  const [mirrored, setMirrored] = useState(() => {
+    try { return localStorage.getItem('catimation.agent.workspaceSide') === 'right' }
+    catch { return false }
+  })
+  const swap = () => {
+    try { localStorage.setItem('catimation.agent.workspaceSide', mirrored ? 'left' : 'right') }
+    catch { /* A session-only preference is fine. */ }
+    setMirrored(!mirrored)
+  }
+  const [screenWidth, setScreenWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const resize = () => setScreenWidth(window.innerWidth)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  // Reserve room for the preview without rewriting the user's saved widths.
+  const singlePane = fxOpen && screenWidth < 720
+  // Only the viewer flexes while all requested widths fit. A genuinely
+  // narrow window may need the thread list as a drawer, never a tab change.
+  const savedTreeWidth = useFileExplorerStore(state => state.fxTreeWidth)
+  const minCenter = 180
+  const treeAndViewer = savedTreeWidth + 6 + minCenter
+  const workMin = fxOpen && !singlePane ? Math.min(treeAndViewer, screenWidth - 360) : 0
+  const compactRail = singlePane || screenWidth < (fxOpen ? 360 + 200 + 6 + minCenter : 360) + sidebarWidth
+  const [railOverlay, setRailOverlay] = useState(false)
+  useEffect(() => { setRailOverlay(false) }, [compactRail, fxOpen, threadId, isOpen])
+  const showRail = sidebarOpen && !compactRail
+  const showThreads = showRail || (compactRail && railOverlay && sidebarOpen)
+  const toggleThreads = () => {
+    if (compactRail) {
+      if (!sidebarOpen) toggleSidebar()
+      setRailOverlay(v => !v)
+    } else toggleSidebar()
+  }
   // Cmd/Ctrl+B → toggle sidebar (only when panel is open, otherwise we'd be
   // stealing a global shortcut from the rest of the app for no reason).
   useEffect(() => {
     if (!isOpen) return undefined
     function onKeyDown(e: KeyboardEvent): void {
+      if (e.defaultPrevented || e.isComposing) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        toggleSidebar()
+        toggleThreads()
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'i') {
         e.preventDefault()
-        toggleFx()
+        toggleWorkspace()
       }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, toggleFx, toggleSidebar])
+  }, [isOpen, toggleFx, toggleSidebar, compactRail, sidebarOpen, fxOpen, collapsed])
 
-  useEffect(() => {
-    if (!isOpen && fxOpen) setFxOpen(false)
-  }, [isOpen, fxOpen, setFxOpen])
-
-  // Sidebar lives inside the panel: when the panel is collapsed the entire
-  // right-edge stack disappears, and when the sidebar is collapsed the chat
-  // panel slides flush against the right edge (no 24px rail residue).
-  const panelRightOffset = sidebarOpen ? sidebarWidth : 0
+  const offset = showRail ? sidebarWidth : 0
+  const chatWidth = singlePane ? screenWidth : Math.min(panelWidth, Math.max(360, screenWidth - offset - workMin))
+  const flip = fxOpen && mirrored && !singlePane
+  const workOffset = singlePane ? 0 : chatWidth + offset
   const canonicalModel = resolveModelSelection(selectedModelId).model
   const runtimeModel = modelSettingsCatalog?.models.find(
     (model) => model.id === canonicalModel,
@@ -352,37 +396,24 @@ export function AgentChatPanel() {
         // appear together `position: relative` wins the cascade — the panel
         // then leaves viewport-pinned mode, flows to the document tail, and
         // ends up rendered at the bottom of the page (regression "又跑下面去了").
-        className="fixed top-0 z-[40000] flex h-screen flex-col border-l border-cyan-400/25 bg-zinc-950/95 text-white shadow-[-24px_0_80px_rgba(34,211,238,0.16)] backdrop-blur transition-[right] duration-200 ease-out"
-        style={{ width: panelWidth, right: panelRightOffset }}
+        className="fixed top-0 z-[40000] flex h-screen flex-col border-x border-zinc-800 bg-zinc-950 text-white"
+        style={{ width: chatWidth, ...(flip ? { left: offset } : { right: offset }) }}
       >
         <ResizableHandle
-          panelRight={
-            typeof window !== 'undefined' ? window.innerWidth - panelRightOffset : 0
-          }
+          panelRight={screenWidth - offset}
+          panelLeft={flip ? offset : undefined}
           onResize={(width) => setPanelWidth(width)}
           onResizeEnd={() => {}}
         />
-        <header className="border-b border-cyan-400/20 px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
+        <header className="border-b border-zinc-800 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-[0.32em] text-cyan-300/70">local codex</p>
-              <h2 className="truncate text-sm font-semibold text-cyan-50">CATIMATION Agent</h2>
+              <h2 className="truncate font-sans text-sm font-medium text-zinc-100">CATIMATION Agent</h2>
+              <CodexStatusPanel compact status={codexStatus ? {
+                ...codexStatus, model: findModel(selectedModelId)?.label ?? selectedModelId,
+              } : undefined} />
             </div>
-            <div className="flex items-center gap-1.5">
-              <CodexStatusPanel
-                status={
-                  codexStatus
-                    ? {
-                        ...codexStatus,
-                        // Display the renderer-selected model so the panel
-                        // matches what ModelPicker is actually sending. The
-                        // main-process default is just a fallback for the
-                        // label format.
-                        model: findModel(selectedModelId)?.label ?? selectedModelId,
-                      }
-                    : undefined
-                }
-              />
+            <div className="flex items-center gap-1">
               <TokenUsageMeter
                 usage={tokenUsage}
                 fallbackContextWindow={fallbackContextWindow}
@@ -403,9 +434,9 @@ export function AgentChatPanel() {
               </button>
               <button
                 type="button"
-                aria-label={fxOpen ? 'Hide files' : 'Show files'}
-                title={`${fxOpen ? 'Hide' : 'Show'} files (Ctrl/Cmd+Shift+I)`}
-                onClick={() => toggleFx()}
+                aria-label={fxOpen && !collapsed ? 'Hide files' : 'Show files'}
+                title={`${fxOpen && !collapsed ? 'Hide' : 'Show'} files (Ctrl/Cmd+Shift+I)`}
+                onClick={toggleWorkspace}
                 className={
                   'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-700/60 bg-zinc-900/60 transition-colors duration-200 hover:border-cyan-300/50 hover:bg-cyan-400/10 hover:text-cyan-100 ' +
                   (fxOpen ? 'text-cyan-100' : 'text-zinc-400')
@@ -415,12 +446,12 @@ export function AgentChatPanel() {
               </button>
               <button
                 type="button"
-                aria-label={sidebarOpen ? 'Hide thread sidebar' : 'Show thread sidebar'}
-                title={sidebarOpen ? 'Hide threads (Ctrl/Cmd+B)' : 'Show threads (Ctrl/Cmd+B)'}
-                onClick={() => toggleSidebar()}
+                aria-label={showThreads ? 'Hide thread sidebar' : 'Show thread sidebar'}
+                title={showThreads ? 'Hide threads (Ctrl/Cmd+B)' : 'Show threads (Ctrl/Cmd+B)'}
+                onClick={toggleThreads}
                 className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-700/60 bg-zinc-900/60 text-zinc-400 transition-colors duration-200 hover:border-cyan-300/50 hover:bg-cyan-400/10 hover:text-cyan-100"
               >
-                {sidebarOpen ? (
+                {showThreads ? (
                   <PanelCollapseRightIcon className="h-4 w-4" />
                 ) : (
                   <PanelExpandLeftIcon className="h-4 w-4" />
@@ -437,35 +468,24 @@ export function AgentChatPanel() {
               </button>
             </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-xs text-zinc-400">
-            <span>
-              {`Codex · ${codexStatus?.sandboxMode ?? '?'} · ${codexStatus?.approvalPolicy ?? '?'} · ${codexStatus?.webSearch ?? '?'}`}
-            </span>
-            <span className="flex flex-wrap items-center gap-x-3">
-              <button type="button" className="min-h-7 text-cyan-300 hover:text-cyan-100" title="打开浏览器 · Ctrl/Cmd+T 新建标签"
-                onClick={() => openBrowser()}>浏览器</button>
-              <button
-                type="button"
-                onClick={() => {
+          <div className="mt-1 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-zinc-400">
+            {codexStatus && <span className={codexStatus.sandboxMode === 'danger-full-access' ||
+              codexStatus.approvalPolicy === 'never' ? 'text-amber-200' : ''}>
+              {`Codex · ${codexStatus.sandboxMode} · ${codexStatus.approvalPolicy} · ${codexStatus.webSearch}`}
+            </span>}
+            <span className="ml-auto flex flex-wrap items-center gap-x-3">
+              {(!fxOpen || collapsed) && <>
+                <button type="button" className="min-h-7 hover:text-white" title="打开浏览器 · Ctrl/Cmd+T 新建标签"
+                  onClick={() => openBrowser()}>浏览器</button>
+                <button type="button" className="min-h-7 hover:text-white" onClick={() => {
                   useFileExplorerStore.getState().openCanvasTab()
-                  // Hook: user-initiated open → make Codex canvas-aware on the
-                  // next turn (Codex's own canvas_open path does not fire this).
                   useAgentChatStore.getState().notifyCanvasOpened()
-                }}
-                className="cursor-pointer text-cyan-300 hover:text-cyan-100"
-              >
-                画布
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  useTabStore.getState().switchTab('agentWorkspace')
-                  useAgentChatStore.setState({ isOpen: false })
-                }}
-                className="cursor-pointer text-cyan-300 hover:text-cyan-100"
-              >
-                Open Agent Workspace
-              </button>
+                }}>画布</button>
+              </>}
+              <button type="button" className="min-h-7 hover:text-white" onClick={() => {
+                useTabStore.getState().switchTab('agentWorkspace')
+                useAgentChatStore.setState({ isOpen: false })
+              }}>Open Agent Workspace</button>
             </span>
           </div>
           {configDirty ? (
@@ -588,8 +608,10 @@ export function AgentChatPanel() {
           </footer>
         )}
       </aside>
-      <FileExplorerPanel owner={threadId ?? 'new-chat'} rightOffset={panelWidth + (sidebarOpen ? sidebarWidth : 0)} />
-      <ThreadSidebar />
+      <FileExplorerPanel owner={threadId ?? 'new-chat'} rightOffset={workOffset} mirrored={flip}
+        swap={swap} singlePane={singlePane} />
+      {showThreads && <ThreadSidebar left={flip} overlay={compactRail}
+        dismissOverlay={compactRail ? () => setRailOverlay(false) : undefined} />}
       <Lightbox />
       <ThreadCommandPalette />
     </>
