@@ -8,10 +8,17 @@ import { join } from 'node:path'
 // Geometry and annotation pixels are asserted in CSS pixels. Windows runners
 // may start at 80% or 90% zoom depending on the virtual desktop.
 test.beforeEach(async ({ electronApp, page }) => {
-  await page.waitForLoadState('domcontentloaded')
+  await page.waitForLoadState('load')
+  // Use the real preference in the disposable profile: did-finish-load and
+  // display changes reapply it, overwriting a transient setZoomFactor call.
+  const zoom = await page.evaluate(async () => {
+    const display = (window as any).electronAPI.display
+    const snapshot = await display.setPreferences({ zoomMode: 'manual', zoomFactor: 1 })
+    return snapshot.effectiveZoomFactor
+  })
+  expect(zoom).toBe(1)
   await electronApp.evaluate(({ BrowserWindow }) => {
     const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
-    host.webContents.setZoomFactor(1)
     host.setContentSize(1384, 861)
   })
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1384)
