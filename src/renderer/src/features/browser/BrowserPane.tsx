@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CodeXml, ExternalLink, Globe, Maximize2, Minimize2, Monitor, Plus, RotateCw, ScanLine, Smartphone } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CodeXml, ExternalLink, Globe, Monitor, RotateCw, ScanLine, Smartphone } from 'lucide-react'
 import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
-import { browserApi, nameOf, openBrowser, patchTab, prefersExternal, setExternal } from './pages'
-import { displayStatus, markDisplay } from './receipts'
+import { browserApi, nameOf, patchTab, prefersExternal, setExternal } from './pages'
+import { displayStatus, markDisplay, useReceipts } from './receipts'
 import { AnnotationEditor } from './annotations'
 import type { CaptureInfo } from './drafts'
 import { rememberSnapshot, snapshotFor, snapshotKey } from './snapshots'
@@ -29,6 +29,28 @@ function Control({ label, children, disabled, onClick }: {
     className="flex size-8 shrink-0 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-800 focus-visible:outline-cyan-300 disabled:opacity-35">
     {children}
   </button>
+}
+
+function OpenPages({ owner, current }: { owner: string; current: string }) {
+  const tabs = useFileExplorerStore(s => s.tabs)
+  const receipts = useReceipts(s => s.pages)
+  const pages = tabs.filter(t => t.id !== current && t.browser?.owner === owner &&
+    (t.browser.target.kind === 'html' || t.browser.target.url)).slice(-5).reverse()
+  if (!pages.length) return <p className="text-sm">在对话旁打开网页或本地服务</p>
+  return <section aria-label="本对话已打开" className="w-full text-left">
+    <h3 className="mb-2 px-2 text-[13px] text-zinc-400">本对话已打开</h3>
+    {pages.map(t => {
+      const target = t.browser!.target
+      const domain = target.kind === 'web' && webAddress(receipts[t.id]?.address || target.url)
+      const hint = domain ? new URL(domain).host : '本地预览'
+      return <button key={t.id} type="button" onClick={() => useFileExplorerStore.getState().setActiveTab(t.id)}
+        className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-sm hover:bg-zinc-800">
+        <Globe size={15} className="shrink-0 text-zinc-400" />
+        <span className="truncate">{t.name}</span>
+        <span className="ml-auto max-w-[45%] shrink-0 truncate text-xs text-zinc-400">{hint}</span>
+      </button>
+    })}
+  </section>
 }
 
 export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boolean; toggleFull: () => void }) {
@@ -71,6 +93,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     const node = viewport.current
     if (!node || !api || blank || shot) return
     let previous = 'initial'
+    let waitingForBounds = false
     let frame = 0
     let timer = 0
     let stopped = false
@@ -98,6 +121,14 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
         : { id, owner, requestId, action: 'show', target, bounds: { x, y, width, height } }
       void api.request(cmd).catch(err => {
         if (stopped || previous !== key) return
+        // On startup or restore the native content size can lag the DOM for
+        // one layout tick. Re-measure once on the next scheduled sync.
+        if (cmd.action === 'show' && !waitingForBounds && String(err).includes('预览区域不可见')) {
+          waitingForBounds = true
+          previous = 'remeasure'
+          uncovered.current = false
+          return
+        }
         failed(err)
         markDisplay(id, requestId, 'failed', err instanceof Error ? err.message : String(err))
       })
@@ -110,6 +141,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     resize.observe(node)
     window.addEventListener('resize', schedule)
     document.addEventListener('visibilitychange', sync)
+    window.addEventListener('workspace:overlay', sync)
     timer = window.setInterval(schedule, 180)
     sync()
     return () => {
@@ -119,6 +151,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       resize.disconnect()
       window.removeEventListener('resize', schedule)
       document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('workspace:overlay', sync)
       window.clearInterval(timer)
       cancelAnimationFrame(frame)
       void api.request({ id, owner, action: 'hide' }).catch(() => {})
@@ -127,12 +160,12 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && full) toggleFull()
+      if (e.defaultPrevented || e.isComposing || shot || document.querySelector('[role="dialog"]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); input.current?.select() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [full, toggleFull])
+  }, [shot])
 
   useEffect(() => {
     if (!api || !status?.ready || !status.visible || status.loading || status.error || shot || target.kind !== 'html'
@@ -189,8 +222,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     if (full) toggleFull()
   }} />
   return <section className="flex h-full min-h-0 flex-col bg-zinc-900 text-zinc-200" aria-label="浏览器面板">
-    <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs">
-      <Control label="新建浏览器标签" onClick={() => openBrowser(undefined, true)}><Plus size={16} /></Control>
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-zinc-800 bg-zinc-950 px-2 text-[13px] @max-[460px]:gap-0 @max-[460px]:px-1">
       {target.kind === 'web' && <>
         <Control label="后退" disabled={!status?.back} onClick={() => command('back')}><ArrowLeft size={16} /></Control>
         <Control label="前进" disabled={!status?.forward} onClick={() => command('forward')}><ArrowRight size={16} /></Control>
@@ -198,14 +230,14 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       <Control label="刷新页面" disabled={blank} onClick={() => command('reload')}>
         <RotateCw size={15} className={status?.loading ? 'motion-safe:animate-spin' : ''} />
       </Control>
-      {target.kind === 'web' ? <form className="flex min-w-32 flex-1 items-center rounded-lg border border-zinc-700 bg-zinc-900 pl-2 focus-within:border-cyan-300"
+      {target.kind === 'web' ? <form className="flex min-w-0 flex-1 items-center rounded-lg border border-transparent pl-2 hover:bg-zinc-900 focus-within:border-zinc-600 focus-within:bg-zinc-900"
         onSubmit={e => { e.preventDefault(); go() }}>
         <Globe size={14} className="shrink-0 text-zinc-400" />
         <input ref={input} aria-label="网址" autoFocus={blank} spellCheck={false} autoComplete="off" value={address}
           onFocus={e => e.target.select()} onChange={e => setAddress(e.target.value)}
           onKeyDown={e => { if (e.key === 'Escape') setAddress(last.current) }}
-          className="h-8 min-w-0 flex-1 bg-transparent px-2 outline-none" placeholder="输入网址或 localhost:5173" />
-        <button type="submit" className="px-2 py-1 text-cyan-200">前往</button>
+          className="h-8 min-w-0 flex-1 bg-transparent px-2 outline-none" placeholder="输入网址或 localhost" />
+        <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[460px]:sr-only">前往</button>
       </form> : <span className="min-w-0 flex-1 truncate" title={target.path}>本地预览 · {nameOf(target.path)}</span>}
       {target.kind === 'html'
         ? <Control label="查看源码" onClick={() => void useFileExplorerStore.getState().revealPath(target.path).catch(failed)}><CodeXml size={16} /></Control>
@@ -219,17 +251,15 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
         {phone ? <Monitor size={16} /> : <Smartphone size={16} />}
       </Control>
       <button type="button" disabled={capturing || !status?.ready || status.loading || !!status.error} onClick={() => void capture()}
-        className="flex h-8 items-center gap-1 rounded-md px-2 text-cyan-200 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />{capturing ? '准备中…' : '标注'}</button>
-      <Control label={full ? '返回分屏' : '全宽展示'} onClick={toggleFull}>{full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Control>
+        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />{capturing ? '准备中…' : '标注'}</button>
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
       {error || status?.error || '请在 CATIMATION 桌面端预览。'}
       {api && !blank && <button type="button" className="ml-3 min-h-8 underline" onClick={() => command('reload')}>重新加载</button>}
       {error.includes('标签已达') && <PageLimit owner={conversation} current={id} retry={() => command('reload')} />}
     </div>}
-    {blank ? <div className="m-auto flex max-w-sm flex-col items-center gap-4 px-4 text-center">
-      <Globe size={32} strokeWidth={1.4} className="text-cyan-200" />
-      <p className="text-sm">在对话旁打开网页或本地服务</p>
+    {blank ? <div className="mx-auto mt-[min(14vh,128px)] flex w-full max-w-md flex-col items-start gap-4 overflow-auto px-6 pb-6">
+      <OpenPages owner={conversation} current={id} />
       <p className="text-xs text-zinc-400">浏览内容不会自动发给 Agent。使用「标注」选择要分享的画面。</p>
       <label className="flex items-center gap-2 text-xs text-zinc-300">
         <input type="checkbox" checked={external} onChange={e => { setPreference(e.target.checked); setExternal(e.target.checked) }} />

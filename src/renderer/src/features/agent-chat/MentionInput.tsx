@@ -37,7 +37,12 @@ import {
   workbenchMaterialDocName,
 } from './workbenchMaterialDoc'
 import { useFileExplorerStore } from '../file-explorer/store'
-import type { FileNode } from '../file-explorer/types'
+import { flattenWorkspaceFiles, scoreFileMatch } from '../file-explorer/fileSearch'
+export { flattenWorkspaceFiles, scoreFileMatch } from '../file-explorer/fileSearch'
+import {
+  attachFileByPath, type FileExplorerApi, MAX_ATTACHMENTS, MAX_PATH_ATTACHMENT_BYTES,
+  MAX_BUFFER_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES,
+} from './attachFileByPath'
 import { rankFuzzyTargets, scoreFuzzyMatch } from './paletteFuzzy'
 import { INIT_AGENTS_MD_PROMPT } from './initPrompt'
 import { parseGoalCommand } from './goalCommand'
@@ -145,57 +150,6 @@ export function detectSlashTrigger(text: string, caret: number): { start: number
   const m = /(?:^|\s)\/(|[\w-]*)$/.exec(before)
   if (!m) return null
   return { start: caret - m[1].length - 1, query: m[1] }
-}
-
-/**
- * Walk a workspace tree and return every file (not directory) along with
- * its name + path + workspace-root-relative path. The relative path is what
- * we score against — matching `src/foo.ts` is what users actually type
- * after `@`, not the absolute path.
- */
-export function flattenWorkspaceFiles(
-  trees: readonly FileNode[],
-): { path: string; name: string; relPath: string }[] {
-  const out: { path: string; name: string; relPath: string }[] = []
-  for (const root of trees) {
-    walk(root, root.path, out)
-  }
-  return out
-}
-
-function walk(
-  node: FileNode,
-  rootPath: string,
-  out: { path: string; name: string; relPath: string }[],
-): void {
-  if (node.kind === 'file') {
-    const rel = node.path.startsWith(rootPath) ? node.path.slice(rootPath.length).replace(/^[\\/]+/, '') : node.name
-    out.push({ path: node.path, name: node.name, relPath: rel })
-    return
-  }
-  for (const child of node.children ?? []) walk(child, rootPath, out)
-}
-
-/**
- * Score a file against a query. Higher is better.
- *  - Exact name match → 100
- *  - Name starts with query → 50 + (1 / name.length)  (shorter names win on ties)
- *  - Query is a substring of relPath → 10
- *  - Otherwise → 0 (filtered out)
- *
- * Query is matched case-insensitively. This is intentionally simple — Cursor
- * uses a fancier subsequence match but for ~1000 files the difference is
- * imperceptible and we sidestep the maintenance burden.
- */
-export function scoreFileMatch(query: string, relPath: string, name: string): number {
-  if (query.length === 0) return 1 // show everything when query is empty
-  const q = query.toLowerCase()
-  const n = name.toLowerCase()
-  const r = relPath.toLowerCase()
-  if (n === q) return 100
-  if (n.startsWith(q)) return 50 + 1 / Math.max(name.length, 1)
-  if (r.includes(q) || n.includes(q)) return 10
-  return 0
 }
 
 // ---------------------------------------------------------------------------
@@ -351,31 +305,11 @@ export function buildPaletteSections(
   return sections
 }
 
-const MAX_ATTACHMENTS = 20
-// Path-based attachments are streamed off disk by the main process (never copied
-// into renderer memory or an IPC structuredClone — see the onFileChange/onDrop
-// notes about webUtils.getPathForFile), so they can be large: cap at the same
-// 2GB the qwen understand path supports. Buffer-based attachments (synthetic /
-// clipboard File via arrayBuffer()) DO cross IPC in memory, so they keep a
-// conservative cap.
-const MAX_PATH_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024 // 2GB (streamed from disk)
-const MAX_BUFFER_ATTACHMENT_BYTES = 100 * 1024 * 1024 // 100MB (in-memory + IPC structuredClone)
-const MAX_TOTAL_ATTACHMENT_BYTES = 4 * 1024 * 1024 * 1024 // 4GB across all attachments
-
 // auto-grow 输入框：13px * 1.55 行高 ≈ 20px/行 + 上下 padding 16px
 const TEXTAREA_LINE_HEIGHT = 20
 const TEXTAREA_PADDING_Y = 16
 const TEXTAREA_MIN_HEIGHT = TEXTAREA_LINE_HEIGHT * 2 + TEXTAREA_PADDING_Y // 2 行
 const TEXTAREA_MAX_HEIGHT = TEXTAREA_LINE_HEIGHT * 8 + TEXTAREA_PADDING_Y // 8 行
-
-type FileExplorerApi = {
-  fs?: {
-    stat: (p: string) => Promise<
-      | { ok: true; size: number; mime: string; mtime: number }
-      | { ok: false; reason?: string }
-    >
-  }
-}
 
 // Small inline SVG glyphs for the `/` palette. Lucide-style 1.6 stroke,
 // 14px viewBox so the icon line up flush with `text-[12px]` / `text-[11px]`
@@ -1010,36 +944,6 @@ export function MentionInput() {
     }
     const file = filteredFiles[skillIdx - filteredAtSkills.length]
     if (file) commitFile(file)
-  }
-
-  /**
-   * Attach a single file by path: stat it, enforce attachment limits, push
-   * an attachment + a pending reference. Returns `null` on success or a
-   * skip reason. Shared between drag-and-drop and the `@` mention popup
-   * so the limit accounting is in one place.
-   */
-  async function attachFileByPath(
-    filePath: string,
-    name: string,
-  ): Promise<string | null> {
-    const fsApi = (window as Window & { electronAPI?: FileExplorerApi }).electronAPI?.fs
-    if (!fsApi) return '文件系统 API 不可用'
-    const current = useAgentChatStore.getState().attachments
-    if (current.length >= MAX_ATTACHMENTS) return `已达 ${MAX_ATTACHMENTS} 个上限`
-    const totalBytes = current.reduce((sum, item) => sum + item.size, 0)
-    const stat = await fsApi.stat(filePath)
-    if (!stat.ok) return '无法读取'
-    // Path-based: streamed off disk by main → 2GB cap.
-    if (stat.size > MAX_PATH_ATTACHMENT_BYTES) return '超过单文件 2GB'
-    if (totalBytes + stat.size > MAX_TOTAL_ATTACHMENT_BYTES) return '超过总量 4GB'
-    addAttachment({
-      name,
-      mime: stat.mime || 'application/octet-stream',
-      size: stat.size,
-      path: filePath,
-    })
-    addPendingReference(makeFileReference({ path: filePath, name, mime: stat.mime || undefined }))
-    return null
   }
 
   /**
@@ -1783,6 +1687,7 @@ export function MentionInput() {
       <div className={dictating ? 'relative dictation-composer' : 'relative'} data-dragging={dropActive || undefined}>
         <textarea
           ref={textareaRef}
+          data-agent-composer="true"
           rows={2}
           style={{
             minHeight: TEXTAREA_MIN_HEIGHT,
