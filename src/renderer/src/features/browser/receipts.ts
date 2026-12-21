@@ -44,7 +44,7 @@ export function markDisplay(id: string, requestId: string, state: 'hidden' | 'fa
 }
 
 export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
-  if (target.kind === 'html') return original.kind === 'html' && original.path === target.path
+  if (target.kind !== 'web') return original.kind === target.kind && original.path === target.path
     && (page?.mtime ?? original.mtime) === target.mtime
   return original.kind === 'web' && (page?.address || original.url) === target.url
 }

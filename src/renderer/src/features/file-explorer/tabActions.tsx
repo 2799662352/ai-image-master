@@ -1,8 +1,8 @@
 import { ClipboardPlus, Copy, FileCode2, FileText, FolderOpen, Globe, PanelsTopLeft, PencilRuler, Undo2, X } from 'lucide-react'
-import { isHtml, webAddress } from '../../../../shared/agentBrowser'
+import { webAddress } from '../../../../shared/agentBrowser'
 import { useAgentChatStore as chat } from '../agent-chat/store'
 import { attachFileByPath } from '../agent-chat/attachFileByPath'
-import { nameOf, openBrowser, revealFile } from '../browser/pages'
+import { nameOf, openBrowser, previewWorkspaceFile, revealFile } from '../browser/pages'
 import { flattenWorkspaceFiles, scoreFileMatch } from './fileSearch'
 import { useFileExplorerStore as files } from './store'
 import type { FileTab } from './types'
@@ -95,12 +95,13 @@ export function contextActions(tab: FileTab, tabs: FileTab[], close: (targets: F
         catch { notify('无法写入剪贴板') }
       },
     })
-    if (tab.browser?.target.kind === 'html') items.push({
-      label: '查看源码', icon: <FileCode2 size={16} />, run: () => fx.revealPath(location),
+    if (tab.browser && !web) items.push({
+      label: tab.browser.target.kind === 'html' ? '查看源码' : '在文件查看器中打开',
+      icon: <FileCode2 size={16} />, run: () => fx.revealPath(location),
     })
-    if (tab.path && isHtml(tab.path)) items.push({
+    if (tab.path) items.push({
       label: '在内置浏览器中打开', icon: <Globe size={16} />, disabled: tab.dirty,
-      run: () => openBrowser({ kind: 'html', path: tab.path, mtime: tab.diskMtime }),
+      hint: tab.dirty ? '请先保存' : undefined, run: () => previewWorkspaceFile(tab.path),
     })
     if (!web && window.electronAPI?.shell?.showItemInFolder) items.push({
       label: '在文件夹中显示', icon: <FolderOpen size={16} />,

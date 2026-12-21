@@ -326,13 +326,16 @@ export function installLocalFileFrameGuard(ses: Session): void {
   })
 }
 
-/** Only dedicated, ephemeral HTML partitions may install this policy.
+/** Only dedicated, ephemeral document partitions may install this policy.
  * The application session must retain installLocalFileFrameGuard exclusively.
  */
-export function guardPreviewPartition(ses: Session): void {
+export function guardPreviewPartition(ses: Session, pdf = false): void {
   if (ses === session.defaultSession) throw new Error('Local preview needs an isolated partition')
   ses.webRequest.onBeforeRequest((request, respond) => {
-    respond({ cancel: !/^(cat-preview:|data:|blob:)/.test(request.url) })
+    // Chromium's built-in PDF reader runs as an extension in the PDF-only session.
+    const pdfViewer = pdf && (request.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/') ||
+      request.url.startsWith('chrome://resources/'))
+    respond({ cancel: !pdfViewer && !/^(cat-preview:|data:|blob:)/.test(request.url) })
   })
 }
 

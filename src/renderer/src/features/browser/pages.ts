@@ -1,5 +1,5 @@
 import { isHtml, webAddress, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
-import { useFileExplorerStore } from '../file-explorer/store'
+import { statWorkspaceFile, useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
 import { useBrowserNotes } from './drafts'
@@ -29,8 +29,8 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
     const b = tab.browser
     if (!b || b.owner !== owner) return false
     if (target.kind === 'web' && !target.url) return b.target.kind === 'web'
-    // Re-presenting a changed proposal keeps the tab, native instance and width.
-    if (target.kind === 'html' && b.target.kind === 'html') {
+    // Re-opening a local document keeps the browser tab and its width.
+    if (target.kind !== 'web' && b.target.kind === target.kind) {
       return b.target.path === target.path
     }
     return matchesTarget(b.target, target, useReceipts.getState().pages[tab.id])
@@ -39,7 +39,7 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
   if (old) {
     const state = useReceipts.getState().pages[old.id]?.state
     const retry = state === 'failed' && (target.kind !== 'web' || !!target.url)
-    const updated = target.kind === 'html' && old.browser?.target.kind === 'html'
+    const updated = target.kind !== 'web' && old.browser?.target.kind === target.kind
       && target.mtime !== undefined && (useReceipts.getState().pages[old.id]?.mtime ?? old.browser.target.mtime) !== target.mtime
     if (retry || updated || state === 'hidden' || state === 'expired') {
       if (retry) closeNative(old)
@@ -52,8 +52,9 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
   }
   const id = 'browser-' + crypto.randomUUID()
   const nativeOwner = fx.tabs.find(t => t.browser?.owner === owner)?.browser?.nativeOwner ?? crypto.randomUUID()
-  const name = target.kind === 'html' ? nameOf(target.path) : target.url && webAddress(target.url)
-    ? new URL(webAddress(target.url)!).hostname : '浏览器'
+  const name = target.kind === 'web'
+    ? (target.url && webAddress(target.url) ? new URL(webAddress(target.url)!).hostname : '浏览器')
+    : nameOf(target.path) + (target.kind === 'file' ? ' · 预览' : '')
   const requestId = beginDisplay(id, nativeOwner)
   const tab: FileTab = {
     kind: 'browser', id, name, path: '', source: 'workspace', diskContent: '', diskMtime: 0,
@@ -63,6 +64,28 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
     tabs: [...s.tabs, tab], activeTabId: id, openError: null, scrollActiveTabToken: s.scrollActiveTabToken + 1,
   }))
   return id
+}
+
+// Workspace tree and tab menus share a single, explicit browser action.
+// Ordinary clicks keep using the original file viewer.
+export async function previewWorkspaceFile(path: string) {
+  const owner = pageOwner()
+  const { activeTabId } = useFileExplorerStore.getState()
+  const canOpen = () => {
+    const fx = useFileExplorerStore.getState()
+    return owner === pageOwner() && activeTabId === fx.activeTabId && fx.fxOpen && !fx.fxCollapsed &&
+      !fx.tabs.some(t => t.path === path && t.dirty) && !document.querySelector('[data-browser-editor="active"]')
+  }
+  if (!path || !canOpen()) return
+  const stat = await statWorkspaceFile(path).catch(() => null)
+  if (!canOpen()) return
+  if (!stat?.ok) {
+    useFileExplorerStore.setState(s => ({
+      openError: { path, reason: stat?.reason ?? '', token: (s.openError?.token ?? 0) + 1 },
+    }))
+    return
+  }
+  return openBrowser({ kind: isHtml(path) ? 'html' : 'file', path, mtime: stat.mtime })
 }
 
 export function revealFile(path: string, at?: { line: number; col?: number }) {

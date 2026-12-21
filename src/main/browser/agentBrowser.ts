@@ -3,7 +3,12 @@ import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } f
 import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
 import { proposalMap } from './shotTargets'
 import { localPreview } from './localPreview'
+import { filePreview } from './filePreview'
 import { guardPreviewPartition } from '../file-explorer/protocolHandler'
+
+function openLocal(target: Exclude<PreviewTarget, { kind: 'web' }>, expected?: number) {
+  return target.kind === 'html' ? localPreview(target.path, expected) : filePreview(target.path, expected)
+}
 
 type Page = {
   id: string
@@ -21,13 +26,13 @@ type Page = {
   error?: string
 }
 
-function partition(local: boolean) {
+function partition(local: boolean, pdf = false) {
   const ses = session.fromPartition('preview-' + randomUUID(), { cache: false })
   ses.setPermissionRequestHandler((_wc, _permission, respond) => respond(false))
   ses.setPermissionCheckHandler(() => false)
   ses.setDevicePermissionHandler(() => false)
   ses.on('will-download', event => event.preventDefault())
-  if (local) guardPreviewPartition(ses)
+  if (local) guardPreviewPartition(ses, pdf)
   return ses
 }
 
@@ -90,10 +95,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function create(cmd: Extract<PageCommand, { action: 'show' }>, local?: Page['local']) {
     const { id, target, owner } = cmd
-    const ses = local ? partition(true) : sessions.get(owner) ?? partition(false)
+    const pdf = target.kind === 'file' && /\.pdf$/i.test(target.path)
+    const ses = local ? partition(true, pdf) : sessions.get(owner) ?? partition(false)
     if (!local) sessions.set(owner, ses)
     const view = new WebContentsView({ webPreferences: {
       session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
+      ...(pdf ? { plugins: true } : {}),
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
     } })
     const page: Page = {
@@ -136,7 +143,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     wc.on('did-finish-load', () => {
       page.ready = !!wc.getURL() && wc.getURL() !== 'about:blank' && !page.error
       emit(page)
-      if (page.ready && page.local) {
+      if (page.ready && page.target.kind === 'html') {
         const revision = page.revision
         void proposalMap(wc).then(map => {
           if (page.revision !== revision || !page.ready || !map || map.clipped) return
@@ -208,23 +215,23 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       if (!page) {
         if (pages.size >= MAX_LIVE_PAGES) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
         const dest = cmd.target
-        const local = dest.kind === 'html' ? await localPreview(dest.path, dest.mtime) : undefined
+        const local = dest.kind !== 'web' ? await openLocal(dest, dest.mtime) : undefined
         if (token !== serial || win.isDestroyed()) return
         const url = dest.kind === 'web' ? webAddress(dest.url) : local?.url
         if (!url) throw new Error('请输入有效的网页地址')
         page = create(cmd, local)
         destination = url
       }
-      const update = cmd.target.kind === 'html' && page.target.kind === 'html'
+      const update = cmd.target.kind !== 'web' && page.target.kind === cmd.target.kind
         && cmd.target.path === page.target.path && cmd.target.mtime !== undefined
         && cmd.target.mtime !== page.local?.mtime && cmd.target.mtime !== page.target.mtime
-      if (update && cmd.target.kind === 'html') {
+      if (update && cmd.target.kind !== 'web') {
         const previous = page
         const wc = page.view.webContents
         const scroll = await wc.executeJavaScriptInIsolatedWorld(1042, [{
           code: '({x: window.scrollX, y: window.scrollY})',
         }]).catch(() => null)
-        const updated = await localPreview(cmd.target.path, cmd.target.mtime)
+        const updated = await openLocal(cmd.target, cmd.target.mtime)
         if (token !== serial || win.isDestroyed() || pages.get(cmd.id) !== previous) return
         page.local = updated
         page.target = cmd.target
@@ -259,8 +266,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       case 'back': if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); break
       case 'forward': if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); break
       case 'reload': {
-        if (page.target.kind === 'html') {
-          const updated = await localPreview(page.target.path)
+        if (page.target.kind !== 'web') {
+          const updated = await openLocal(page.target)
           if (visible !== page) return
           page.local = updated
           navigate(page, updated.url)
@@ -285,7 +292,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         const current = () => visible === page && !wc.isDestroyed() && page.ready && !page.error
           && page.revision === cmd.revision && page.requestId === cmd.requestId && !wc.isLoadingMainFrame()
         if (!current()) throw new Error('页面正在变化，请稍后重试')
-        const before = cmd.action === 'capture' && page.local ? await proposalMap(wc) : undefined
+        const before = cmd.action === 'capture' && page.target.kind === 'html' ? await proposalMap(wc) : undefined
         if (!current()) throw new Error('页面已变化，请重新框选')
         const image = await wc.capturePage()
         const after = before ? await proposalMap(wc) : undefined

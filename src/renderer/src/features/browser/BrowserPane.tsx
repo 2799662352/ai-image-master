@@ -15,7 +15,7 @@ function PageLimit({ owner, current, retry }: { owner: string; current: string; 
   return <div className="my-2 max-h-40 overflow-auto">
     <p>最多保留 {MAX_LIVE_PAGES} 个活动页面。请先保存表单，再关闭不需要的页面。其他会话的标签请回原会话关闭。</p>
     {tabs.filter(t => t.id !== current && t.browser?.owner === owner &&
-      (t.browser.target.kind === 'html' || t.browser.target.url)).map(t =>
+      (t.browser.target.kind !== 'web' || t.browser.target.url)).map(t =>
       <button type="button" key={t.id} className="block min-h-8 max-w-full truncate underline"
         onClick={() => void useFileExplorerStore.getState().closeTab(t.id).then(closed => { if (closed) retry() })}>
         关闭 {t.name} 并重试
@@ -36,7 +36,7 @@ function OpenPages({ owner, current }: { owner: string; current: string }) {
   const tabs = useFileExplorerStore(s => s.tabs)
   const receipts = useReceipts(s => s.pages)
   const pages = tabs.filter(t => t.id !== current && t.browser?.owner === owner &&
-    (t.browser.target.kind === 'html' || t.browser.target.url)).slice(-5).reverse()
+    (t.browser.target.kind !== 'web' || t.browser.target.url)).slice(-5).reverse()
   if (!pages.length) return <p className="text-sm">在对话旁打开网页或本地服务</p>
   return <section aria-label="本对话已打开" className="w-full text-left">
     <h3 className="mb-2 px-2 text-[13px] text-zinc-400">本对话已打开</h3>
@@ -96,7 +96,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       if (document.activeElement !== input.current) setAddress(next.url)
       if (!next.loading) pendingAddress.current = false
     }
-    const name = next.title || (target.kind === 'html' ? nameOf(target.path) : next.url)
+    const name = target.kind === 'file' ? nameOf(target.path) + ' · 预览'
+      : next.title || (target.kind === 'html' ? nameOf(target.path) : next.url)
     if (name && name !== tab.name) patchTab(id, t => ({ ...t, name }))
   }), [id, owner, api, tab.name, target, requestId])
 
@@ -220,9 +221,9 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       if (!result || typeof result === 'string' || !canShow()) return
       const capture = {
         tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
-        areas: result.targets?.areas, local: target.kind === 'html',
+        areas: result.targets?.areas, local: target.kind !== 'web',
       }
-      setShot({ image: result.image, capture, source: target.kind === 'html'
+      setShot({ image: result.image, capture, source: target.kind !== 'web'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
         : new URL(status.url).origin })
     } catch (err) { failed(err) }
@@ -235,8 +236,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       if (result?.success === false) setError('无法使用系统浏览器打开。')
     }).catch(failed)
   }
-  const secondary = target.kind === 'html'
-    ? { label: '查看源码', run: () => void useFileExplorerStore.getState().revealPath(target.path).catch(failed), icon: <CodeXml size={16} /> }
+  const secondary = target.kind !== 'web'
+    ? { label: target.kind === 'html' ? '查看源码' : '在文件查看器中打开', run: () => void useFileExplorerStore.getState().revealPath(target.path).catch(failed), icon: <CodeXml size={16} /> }
     : { label: '在系统浏览器中打开', run: openOutside, disabled: !last.current, icon: <ExternalLink size={15} /> }
   const device = { label: phone ? '桌面宽度' : '手机宽度', run: togglePhone,
     icon: phone ? <Monitor size={16} /> : <Smartphone size={16} /> }

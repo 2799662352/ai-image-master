@@ -5,7 +5,7 @@ import { webAddress } from '../../../../shared/agentBrowser'
 
 export function tabLocation(tab: FileTab) {
   const target = tab.browser?.target
-  if (target?.kind === 'html') return target.path
+  if (target && target.kind !== 'web') return target.path
   if (target?.kind === 'web') return webAddress(useReceipts.getState().pages[tab.id]?.address || target.url) || ''
   return tab.path || tab.aiChange?.change.path || (tab.compare ? tab.compare.left + ' ↔ ' + tab.compare.right : '')
 }

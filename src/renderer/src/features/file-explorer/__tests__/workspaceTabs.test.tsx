@@ -195,7 +195,7 @@ describe('workspace tabs', () => {
   })
 })
 
-describe('Workspace HTML context menu', () => {
+describe('Workspace browser context menu', () => {
   const label = '在内置浏览器中打开'
   const html = { name: '提案.HTML', path: '/work/提案.HTML', source: 'workspace' as const, kind: 'file' as const }
 
@@ -217,14 +217,38 @@ describe('Workspace HTML context menu', () => {
     expect(files.getState().tabs).toHaveLength(5)
   })
 
-  it('does not offer browser preview for folders, ordinary files or multiple selections', () => {
-    const { rerender } = render(<FileTreeNode node={{ ...html, kind: 'dir' }} depth={1} />)
+  it.each(['sea.png', 'video.mp4', 'sound.wav', 'slides.pdf', 'notes.md', 'scene.ts', 'files.zip', 'raw.bin'])(
+    'opens %s in a local browser tab from the file tree', async name => {
+      const path = '/work/' + name
+      render(<FileTreeNode node={{ ...html, name, path }} depth={1} />)
+      fireEvent.contextMenu(screen.getByRole('treeitem'))
+      fireEvent.click(screen.getByRole('menuitem', { name: label }))
+      await waitFor(() => expect(files.getState().tabs.at(-1)?.browser?.target)
+        .toEqual({ kind: 'file', path, mtime: 12 }))
+    },
+  )
+
+  it('reuses a browser preview from the regular file tab and returns to its original file', async () => {
+    render(<FileTabStrip owner="here" />)
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'a.md' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(files.getState().tabs).toHaveLength(4))
+    const preview = files.getState().tabs[3]
+    expect(preview.browser?.target).toMatchObject({ kind: 'file', path: '/work/a.md' })
+    fireEvent.contextMenu(screen.getByTestId('tab-' + preview.id))
+    fireEvent.click(screen.getByRole('menuitem', { name: '在文件查看器中打开' }))
+    await waitFor(() => expect(files.getState().activeTabId).toBe('a.md'))
+    fireEvent.contextMenu(screen.getByTestId('tab-a.md'))
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(files.getState().activeTabId).toBe(preview.id))
+    expect(files.getState().tabs).toHaveLength(4)
+  })
+
+  it('does not offer browser preview for folders or multiple selections', () => {
+    render(<FileTreeNode node={{ ...html, kind: 'dir' }} depth={1} />)
     fireEvent.contextMenu(screen.getByRole('treeitem'))
     expect(screen.queryByText(label)).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
-    rerender(<FileTreeNode node={{ ...html, name: 'notes.txt', path: '/work/notes.txt' }} depth={1} />)
-    fireEvent.contextMenu(screen.getByRole('treeitem'))
-    expect(screen.queryByText(label)).toBeNull()
     cleanup()
     files.setState({ selectedPaths: [html.path, '/work/notes.txt'] })
     render(<FileTreeNode node={html} depth={1} />)

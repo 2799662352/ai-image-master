@@ -1,5 +1,8 @@
 /** Renderer and main exchange only plain records. A page is never given this bridge. */
-export type PreviewTarget = { kind: 'web'; url: string } | { kind: 'html'; path: string; mtime?: number }
+export type PreviewTarget =
+  | { kind: 'web'; url: string }
+  | { kind: 'html'; path: string; mtime?: number }
+  | { kind: 'file'; path: string; mtime?: number }
 export type PageKey = { id: string; owner: string }
 export type PageBounds = { x: number; y: number; width: number; height: number }
 export type ShotRef = {
