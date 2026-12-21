@@ -12,7 +12,7 @@ export const nameOf = (path: string) => path.split(/[\\/]/).pop() || path
 
 const pref = 'catimation:open-web-links'
 export function prefersExternal() {
-  try { return localStorage.getItem(pref) === 'external' } catch { return false }
+  try { return localStorage.getItem(pref) !== 'internal' } catch { return true }
 }
 export function setExternal(enabled: boolean) {
   try { localStorage.setItem(pref, enabled ? 'external' : 'internal') } catch { /* optional preference */ }

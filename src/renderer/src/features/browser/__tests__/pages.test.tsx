@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
-import { openBrowser, observePages, present } from '../pages'
+import { openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
+import { MarkdownContent } from '../../agent-chat/MarkdownContent'
 import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
 import { NoteChips } from '../annotations'
@@ -28,6 +29,33 @@ afterEach(() => {
   vi.clearAllMocks()
   useBrowserNotes.setState({ notes: [] })
   Reflect.deleteProperty(window, 'electronAPI')
+})
+
+describe('chat web links', () => {
+  afterEach(() => { localStorage.removeItem('catimation:open-web-links') })
+
+  it('defaults to the system browser and respects an explicit choice in both directions', () => {
+    const url = 'https://example.org/article'
+    render(<MarkdownContent source={'[网页](' + url + ')'} />)
+    const link = screen.getByRole('link', { name: '网页' })
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(fireEvent.click(link)).toBe(true)
+    expect(files.getState().tabs).toHaveLength(0)
+
+    setExternal(false)
+    expect(fireEvent.click(link)).toBe(false)
+    expect(files.getState().tabs[0]?.browser?.target).toEqual({ kind: 'web', url })
+
+    setExternal(true)
+    expect(fireEvent.click(link)).toBe(true)
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('uses the same default if the preference cannot be read', () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('unavailable') })
+    try { expect(prefersExternal()).toBe(true) }
+    finally { read.mockRestore() }
+  })
 })
 
 describe('Agent presentations', () => {
