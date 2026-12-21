@@ -6,8 +6,21 @@ import { browserApi } from './pages'
 import { useReceipts } from './receipts'
 import { replaceNote, useBrowserNotes, type Note, type CaptureInfo } from './drafts'
 import { SelectionSurface } from './SelectionSurface'
-import { resolveRef, targetName } from './targets'
+import { elementSummary, resolveRef, targetName } from './targets'
 import { composeSelection, type Scope, type Selection } from './selectionImage'
+
+function ElementDetails({ box, toggle, disabled }: { box: Selection; toggle: () => void; disabled?: boolean }) {
+  if (!box.target?.element) return null
+  return <div className="w-full min-w-0">
+    <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-zinc-300">
+      <input type="checkbox" checked={!!box.includeElement} onChange={toggle} disabled={disabled} />
+      附带结构摘要
+    </label>
+    {box.includeElement && <pre className="mb-2 select-text whitespace-pre-wrap break-all rounded-md border border-zinc-800 bg-zinc-900 p-2 font-mono text-[13px] text-zinc-200">
+      {elementSummary(box.target)}
+    </pre>}
+  </div>
+}
 
 function Draft({ note }: { note: Note }) {
   const [editing, setEditing] = useState(false)
@@ -60,6 +73,8 @@ function Draft({ note }: { note: Note }) {
             <LocateFixed size={14} />定位
           </button>}
       </div>
+      <ElementDetails box={box} disabled={note.pending} toggle={() => replaceNote({ ...note,
+        boxes: note.boxes.map(b => b === box ? { ...b, includeElement: !b.includeElement } : b) })} />
       <input className="min-w-0 flex-1 rounded bg-zinc-800 p-1" value={box.comment} disabled={note.pending} maxLength={500}
         aria-label={'修改意见 ' + (i + 1)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault() }}
@@ -193,9 +208,9 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
       <button type="button" className="min-h-8 px-2 text-red-200" onClick={finish}>放弃修改</button>
     </div>}
     {scope === 'viewport' && <p className="text-amber-200">整图包含未框选内容，请检查隐私后再发送。</p>}
-    {capture.local && !capture.areas?.length && <p className="text-zinc-400">当前画面没有可定位的对象，仍可自由框选。</p>}
+    {!capture.areas?.length && <p className="text-zinc-400">当前画面没有可定位的对象，仍可自由框选。</p>}
     <div className={zoomed ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-    <SelectionSurface image={image} areas={capture.areas ?? []} boxes={boxes} focus={focus} ready={loaded}
+    <SelectionSurface picking={capture.picking} image={image} areas={capture.areas ?? []} boxes={boxes} focus={focus} ready={loaded}
       onLoad={el => { img.current = el; setLoaded(!!el) }} onSelect={select} onCancel={cancel} />
     </div>
     {zoomed && <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -236,6 +251,10 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
             change(boxes.filter(b => b !== box))
           }}><X size={15} /></button>
           </div>
+          <ElementDetails box={box} toggle={() => {
+            setDirty(true)
+            setBoxes(boxes.map(b => b === box ? { ...b, includeElement: !b.includeElement } : b))
+          }} />
           <input ref={el => { if (el) inputs.current.set(box.id, el); else inputs.current.delete(box.id) }}
             className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-[13px] focus:border-cyan-300 focus:outline-none"
             value={box.comment} maxLength={500} aria-label={'标注 ' + (i + 1)}

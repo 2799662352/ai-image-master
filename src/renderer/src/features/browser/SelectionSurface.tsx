@@ -8,10 +8,11 @@ function boxStyle(t: HitArea): CSSProperties {
   return { left: t.x * 100 + '%', top: t.y * 100 + '%', width: t.width * 100 + '%', height: t.height * 100 + '%' }
 }
 
-export function SelectionSurface({ image, areas, boxes, focus, ready, onLoad, onSelect, onCancel }: {
-  image: string; areas: HitArea[]; boxes: Selection[]; focus?: string; ready: boolean
+export function SelectionSurface({ picking, image, areas, boxes, focus, ready, onLoad, onSelect, onCancel }: {
+  picking?: boolean; image: string; areas: HitArea[]; boxes: Selection[]; focus?: string; ready: boolean
   onLoad: (el: HTMLImageElement | null) => void; onSelect: (s: Selection) => void; onCancel: () => void
 }) {
+  const surface = useRef<HTMLDivElement>(null)
   const start = useRef<Gesture | null>(null)
   const [drag, setDrag] = useState<Selection>()
   const [hover, setHover] = useState<HitArea>()
@@ -39,6 +40,7 @@ export function SelectionSurface({ image, areas, boxes, focus, ready, onLoad, on
         style={{ width: 'min(100cqw, ' + ratio * 100 + 'cqh)', aspectRatio: ratio,
           cursor: target ? 'pointer' : 'crosshair' }}
         data-testid="region-surface" role="group" tabIndex={0}
+        ref={surface}
         aria-label={areas.length ? '选择标注目标，方向键切换，回车添加' : '拖动框选区域'}
         draggable={false} onDragStart={e => e.preventDefault()}
         onKeyDown={e => {
@@ -98,12 +100,16 @@ export function SelectionSurface({ image, areas, boxes, focus, ready, onLoad, on
         <img draggable={false} src={image} alt="正在标注的可见页面"
           onLoad={e => {
             setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)
+            if (picking) {
+              surface.current?.focus({ preventScroll: true })
+              setKeyboard(true)
+            }
             onLoad(e.currentTarget)
           }} className="pointer-events-none block h-full w-full" />
         {target && <span data-testid="object-hover" style={boxStyle(target)}
           className="pointer-events-none absolute rounded-sm border-2 border-dashed border-cyan-400 bg-cyan-400/10">
           <span className={'absolute z-10 w-max max-w-40 truncate rounded bg-zinc-950 px-2 py-1 text-xs text-cyan-100 ' +
-            (target.y > 0.16 ? 'bottom-full mb-1 ' : 'top-full mt-1 ') +
+            (target.height > 0.72 ? 'top-1 ' : target.y > 0.16 ? 'bottom-full mb-1 ' : 'top-full mt-1 ') +
             (target.x > 0.5 ? 'right-0' : 'left-0')}>{targetName(target)}</span>
         </span>}
         {[...boxes, ...(drag ? [drag] : [])].map((box, i) => {

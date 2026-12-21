@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor, RotateCw, ScanLine, ScreenShare, ScreenShareOff, Smartphone } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor, MousePointer2, RotateCw, ScanLine, ScreenShare, ScreenShareOff, Smartphone } from 'lucide-react'
 import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus, type ShareChange } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
@@ -211,7 +211,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     setError('')
     cancelShare()
     void api.request({ id, owner, action: 'share', change, requestId, revision: status.revision,
-      viewId: status.share?.viewId, threadId: conversation }).catch(() => {
+      viewId: status.share?.viewId, reviewId: status.share?.review?.id, threadId: conversation }).catch(() => {
       setError('页面已变化，请重新确认共享状态。')
     })
   }
@@ -234,7 +234,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     if (blank) patchTab(id, t => ({ ...t, name: new URL(url).hostname, browser: { ...t.browser!, target: { kind: 'web', url } } }))
     else void api?.request({ id, owner, action: 'navigate', url }).catch(failed)
   }
-  async function capture() {
+  async function capture(picking = false) {
     const bounds = viewport.current?.getBoundingClientRect()
     if (!status || !api || !bounds || !canShow()) return
     if (capturing) return
@@ -248,7 +248,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       if (!result || typeof result === 'string' || !canShow()) return
       const capture = {
         tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
-        areas: result.targets?.areas, local: target.kind !== 'web',
+        areas: result.targets?.clipped ? undefined : result.targets?.areas, local: target.kind !== 'web', picking,
       }
       setShot({ image: result.image, capture, source: target.kind !== 'web'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
@@ -293,7 +293,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
           onFocus={e => e.target.select()} onChange={e => setAddress(e.target.value)}
           onKeyDown={e => { if (e.key === 'Escape') setAddress(last.current) }}
           className="h-8 min-w-0 flex-1 bg-transparent px-2 outline-none" placeholder="输入网址或 localhost" />
-        <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[460px]:sr-only">前往</button>
+        <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[540px]:sr-only">前往</button>
       </form> : <span className="min-w-0 flex-1 truncate @max-[280px]:order-first @max-[280px]:basis-full" title={target.path}>本地预览 · {nameOf(target.path)}</span>}
       <div className="flex shrink-0 items-center gap-1 @max-[410px]:hidden">
         <Control label={secondary.label} onClick={secondary.run} disabled={secondary.disabled}>{secondary.icon}</Control>
@@ -313,14 +313,16 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
         {sharing ? <span>停止<span className="@max-[520px]:sr-only">共享</span></span>
           : <span className="@max-[520px]:sr-only">共享</span>}
       </button>}
+      {target.kind === 'web' && !blank && <Control label="点选元素" disabled={capturing || !status?.ready || status.loading || !!status.error}
+        onClick={() => void capture(true)}><MousePointer2 size={15} /></Control>}
       <button type="button" disabled={capturing || !status?.ready || status.loading || !!status.error} onClick={() => void capture()}
-        aria-label="标注" title="标注"
+        aria-label="标注" title="标注 · 冻结画面，单击选取或拖动框选"
         className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />
-        <span className="@max-[340px]:sr-only">{capturing ? '准备中…' : '标注'}</span>
+        <span className="@max-[520px]:sr-only">{capturing ? '准备中…' : '标注'}</span>
       </button>
     </div>
     <div ref={shareRow} className="shrink-0" style={{ height: frozenHeight }}>
-      {!capturing && (sharing || confirming) && <ShareBar share={sharing} change={changeShare} cancel={cancelShare}
+      {!capturing && (sharing || confirming) && <ShareBar canClick={target.kind !== 'file'} share={sharing} change={changeShare} cancel={cancelShare}
         source={target.kind === 'web' ? source ? new URL(source).origin : '当前网页' : nameOf(target.path)} />}
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
@@ -330,7 +332,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     </div>}
     {blank ? <div className="mx-auto mt-[min(14vh,128px)] flex w-full max-w-md flex-col items-start gap-4 overflow-auto px-6 pb-6">
       <OpenPages owner={conversation} current={id} />
-      <p className="text-xs text-zinc-400">浏览内容不会自动发给 Agent。用「共享」授权读取可见文字，或用「标注」分享选区。</p>
+      <p className="text-xs text-zinc-400">浏览内容不会自动发给 Agent。「共享」可授权读取、翻页或逐次确认点击。「点选元素」和「标注」只创建草稿。</p>
       <label className="flex items-center gap-2 text-xs text-zinc-300">
         <input type="checkbox" checked={external} onChange={e => { setPreference(e.target.checked); setExternal(e.target.checked) }} />
         聊天中的网页链接默认用系统浏览器打开

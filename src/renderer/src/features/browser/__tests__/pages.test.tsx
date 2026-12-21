@@ -21,7 +21,7 @@ beforeEach(() => {
   })
   useReceipts.setState({ pages: {} })
   files.setState({ tabs: [], activeTabId: null, fxOpen: false })
-  chat.setState({ threadId: 'a', isOpen: true, input: '', attachments: [] })
+  chat.setState({ threadId: 'a', isOpen: true, isRunning: false, messages: [], input: '', attachments: [] })
   stop = observePages()
 })
 afterEach(() => {
@@ -86,6 +86,49 @@ describe('foreground shared browser', () => {
       viewId: 'view', operation: 'read', requestId: status.requestId, threadId: 'a' })
     expect((await present('browser_open', { url: 'https://example.com' }, 'a')).opened).toBe(false)
     expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('keeps click approval, arbitrary coordinates and ownership out of the tool arguments', async () => {
+    const status = open()
+    const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
+    displayStatus({ ...status, share }, true)
+    await expect(assistBrowser('browser_snapshot', args, 'a')).rejects.toThrow('允许点击')
+    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    await expect(assistBrowser('browser_click', args, 'a')).rejects.toThrow('回复已结束')
+    chat.setState({ isRunning: true })
+    await expect(assistBrowser('browser_click', { ...args, target: 'button' }, 'a')).rejects.toThrow()
+    await expect(assistBrowser('browser_click', args, 'other')).rejects.toThrow()
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ status: 'verified', observedState: 'open=true' })
+    const pending = assistBrowser('browser_click', { ...args, x: 0.5, reviewId: 'fake', threadId: 'other' }, 'a')
+    expect(assist).toHaveBeenCalledWith({ action: 'assist', operation: 'click', ...args, id: status.id,
+      owner: status.owner, requestId: status.requestId, revision: status.revision, threadId: 'a' })
+    displayStatus({ ...status, revision: 3 }, true)
+    await expect(pending).resolves.toEqual({ status: 'unverified' })
+  })
+
+  it('withdraws a pending request on a terminal event, even before the approval UI renders', async () => {
+    const status = open()
+    const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
+    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    chat.setState({ isRunning: true })
+    assist.mockResolvedValueOnce({ status: 'blocked' })
+    const pending = assistBrowser('browser_click', args, 'a')
+    chat.setState({ isRunning: false })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'stop', id: status.id }))
+    await expect(pending).resolves.toEqual({ status: 'blocked' })
+  })
+
+  it('keeps sharing on ordinary turn completion and ignores a stop in another thread', async () => {
+    const status = open()
+    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    chat.setState({ isRunning: true })
+    assist.mockResolvedValueOnce({ status: 'verified' })
+    await assistBrowser('browser_click', { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }, 'a')
+    window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'other' }))
+    chat.setState({ isRunning: false })
+    expect(request).not.toHaveBeenCalled()
+    expect(useReceipts.getState().pages[status.id].share?.access).toBe('click')
   })
 
   it('ends sharing even when a rapid switch away and back is batched by React', async () => {
@@ -193,6 +236,30 @@ describe('Agent presentations', () => {
     expect(files.getState().tabs).toHaveLength(0)
     fireEvent.click(screen.getByText('打开当前文件'))
     await waitFor(() => expect(files.getState().tabs[0]?.browser?.target).toMatchObject({ mtime: 456 }))
+  })
+
+  it('only sends the reviewed structure of individually opted-in elements', async () => {
+    const pixels = { x: 8, y: -2197, width: 778, height: 3924 }
+    const note: Note = {
+      id: 'n', owner: 'a', capture: { tabId: 'test', revision: 4, width: 800, height: 600 },
+      source: 'https://example.org', scope: 'regions', original: 'local only', preview: 'data:image/png;base64,AQID',
+      boxes: ['pre', 'button'].map((tag, i) => ({
+        id: String(i), comment: '核对', a: { x: 0, y: 0 }, b: { x: 1, y: 1 },
+        target: { field: 'element', x: 0, y: 0, width: 1, height: 1,
+          element: { tag, name: 'note', position: pixels, path: tag, html: '<' + tag + '>note</' + tag + '>' } },
+      })),
+    }
+    useBrowserNotes.setState({ notes: [note] })
+    render(<NoteChips owner="a" />)
+    const texts: string[] = []
+    const send = async ({ text }: { text: string }) => { texts.push(text) }
+    await act(() => submitNotes('a', [], 10, send))
+    expect(texts[0]).not.toMatch(/DOM Path|note|button|pre/)
+    fireEvent.click(screen.getAllByLabelText('附带结构摘要')[0])
+    await act(() => submitNotes('a', [], 10, send))
+    expect(texts[1]).toContain('DOM Path: pre\nPosition: top=-2197px, left=8px, width=778px, height=3924px')
+    expect(texts[1]).toContain('<pre>note</pre>')
+    expect(texts[1]).not.toContain('button')
   })
 
   it('submits only the owned screenshot, preserves edits and respects limits', async () => {

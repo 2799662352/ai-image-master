@@ -73,6 +73,50 @@ describe('per-page browser grants', () => {
       await expect(run()).resolves.toBeDefined()
     })
 
+  it('requires a distinct grant, consumes one answer and rejects concurrent work across resume', async () => {
+    const { page, change, cmd, run } = fixture()
+    change('start')
+    await expect(run(cmd('snapshot'))).rejects.toThrow()
+    change('allowScroll')
+    await expect(run(cmd('click'))).rejects.toThrow()
+    change('allowClick')
+    const action = cmd('click')
+    const review = () => page.confirm({ ref: 'e1', label: 'Expand' }, () => {})
+    const request = page.run(action, () => true, async () => ({ status: await review() ? 'verified' : 'blocked' }))
+    const answer = { ...action, action: 'share' as const, change: 'approveClick' as const, reviewId: page.state?.review?.id }
+    expect(answer.reviewId).toBeTruthy()
+    expect(() => page.change({ ...answer, reviewId: 'old' })).toThrow()
+    expect(() => page.change({ ...answer, threadId: 'another' })).toThrow()
+    page.change(answer)
+    expect(() => page.change(answer)).toThrow()
+    await expect(request).resolves.toMatchObject({ status: 'verified' })
+    const again = page.run(action, () => true, async () => ({ status: await review() ? 'verified' : 'blocked' }))
+    expect(() => page.change(answer)).toThrow()
+    page.takeOver()
+    change('resume')
+    const duplicate = run(cmd('snapshot'))
+    await expect(again).resolves.toEqual({ status: 'blocked' })
+    await expect(duplicate).rejects.toThrow('等待')
+    expect(page.state?.review).toBeUndefined()
+    await expect(run(action)).rejects.toThrow()
+    await expect(run(cmd('snapshot'))).resolves.toBeDefined()
+  })
+
+  it('expires a pending review without authorizing an action', async () => {
+    vi.useFakeTimers()
+    try {
+      const { page, change, cmd } = fixture()
+      change('start')
+      change('allowClick')
+      const request = page.run(cmd('click'), () => true, async () => ({
+        status: await page.confirm({ ref: 'e1', label: 'test' }, () => {}) ? 'verified' : 'blocked',
+      }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await expect(request).resolves.toEqual({ status: 'blocked' })
+      expect(page.state?.review).toBeUndefined()
+    } finally { vi.useRealTimers() }
+  })
+
   it('discards results when the window is no longer visible', async () => {
     const { page, change, cmd, execute } = fixture()
     change('start')

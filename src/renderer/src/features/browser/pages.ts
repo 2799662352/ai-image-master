@@ -1,4 +1,4 @@
-import { isHtml, webAddress, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
+import { isHtml, webAddress, type AssistCommand, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
 import { statWorkspaceFile, useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
@@ -143,6 +143,13 @@ export function observePages() {
       return { tabs, activeTabId: tabs.some(t => t.id === s.activeTabId) ? s.activeTabId : null }
     })
   }
+  const stopTurn = (event: Event) => {
+    const owner = (event as CustomEvent<string>).detail
+    if (owner !== pageOwner()) return
+    const page = sharedPage()
+    if (page?.share?.access === 'click' && page.share.control === 'active') stopSharing(page.id, owner)
+  }
+  window.addEventListener('catimation:browser-stop-turn', stopTurn)
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
     if (prev.isOpen && !next.isOpen) stopSharing(useFileExplorerStore.getState().activeTabId, prev.threadId ?? 'new-chat')
@@ -181,6 +188,7 @@ export function observePages() {
   return () => {
     unsubscribe()
     chat()
+    window.removeEventListener('catimation:browser-stop-turn', stopTurn)
     window.removeEventListener('catimation:browser-dispose-thread', remove)
   }
 }
@@ -195,7 +203,7 @@ function sharedPage() {
 
 /** The tool supplies no tab, owner or authority. Re-check foreground after IPC
  * too, as a thread switch can beat React's native-view cleanup. */
-export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff',
+export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click',
   params: Record<string, unknown>, threadId?: string) {
   const api = browserApi()
   const current = () => {
@@ -211,18 +219,42 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
   const { access, control, viewId } = page.share
   if (control !== 'active') throw new Error('用户已暂停或接管，请等待用户交还，不要重试。')
   if (tool !== 'browser_read' && params.viewId !== viewId) throw new Error('共享已变化，请重新读取当前页。')
-  let operation: 'read' | 'handoff' | 'up' | 'down'
+  let operation: AssistCommand['operation']
+  let click: Pick<AssistCommand, 'target' | 'snapshotId'> | undefined
   if (tool === 'browser_read') operation = 'read'
   else if (tool === 'browser_handoff') operation = 'handoff'
-  else if (access === 'scroll' && (params.direction === 'up' || params.direction === 'down')) operation = params.direction
+  else if (tool === 'browser_snapshot' || tool === 'browser_click') {
+    if (access !== 'click') throw new Error('需要用户在共享栏选择「允许点击」。')
+    if (tool === 'browser_click') {
+      if (!useAgentChatStore.getState().isRunning) throw new Error('当前回复已结束，无法请求点击。')
+      const { target, snapshotId } = params
+      if (typeof target !== 'string' || !/^e[1-9]\d{0,2}$/.test(target) || typeof snapshotId !== 'string' || !snapshotId)
+        throw new Error('请先获取当前网页的控件快照。')
+      click = { target, snapshotId }
+      operation = 'click'
+    } else operation = 'snapshot'
+  }
+  else if (tool === 'browser_scroll' && access !== 'read' && (params.direction === 'up' || params.direction === 'down')) operation = params.direction
   else {
     throw new Error('需要用户允许翻页，仅支持向上或向下。')
   }
   const { id, owner, revision, requestId } = page
-  const result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId })
+  // A terminal event can arrive before the native review is even on screen.
+  // Watch only while this click is outstanding, leaving ordinary turns shared.
+  const unsubscribe = operation === 'click' ? useAgentChatStore.subscribe((next, prev) => {
+    if (prev.isRunning && !next.isRunning && next.threadId === threadId && current()?.share?.viewId === viewId)
+      stopSharing(id, threadId)
+  }) : undefined
+  let result
+  try {
+    result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click })
+  } finally {
+    unsubscribe?.()
+  }
   const next = current()
   if (next?.id !== id || next.revision !== revision || next.requestId !== requestId ||
     (next.share?.viewId !== viewId && !(result.handedOff && next.share?.control === 'manual'))) {
+    if (operation === 'click') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
     throw new Error('共享已结束或页面已切换。')
   }
   if (result.handedOff) return { handedOff: true }

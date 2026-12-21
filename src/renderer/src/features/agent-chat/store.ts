@@ -3632,6 +3632,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   },
   cancel: async () => {
     const { messages, threadId } = get()
+    // Stop native click requests before waiting for the backend to acknowledge cancellation.
+    if (threadId) globalThis.window?.dispatchEvent?.(new CustomEvent('catimation:browser-stop-turn', { detail: threadId }))
     const sending = messages.find((m) => m.sendState === 'sending')
     if (sending) {
       stopOnAdmission.add(sending.id)

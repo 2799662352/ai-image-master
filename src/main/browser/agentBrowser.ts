@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { PageActions } from './pageActions'
+import { webMap } from './webElements'
 import { PageHandoff } from './pageHandoff'
 import { sharedViewport } from './sharedViewport'
 import { proposalMap } from './shotTargets'
@@ -17,6 +19,7 @@ type Page = {
   owner: string
   view: WebContentsView
   handoff: PageHandoff
+  actions: PageActions
   target: PreviewTarget
   revision: number
   requestId: string
@@ -70,10 +73,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (host.isDestroyed() || wc.isDestroyed() || pages.get(page.id) !== page) return
     const { id, owner, error } = page
     if (!isVisible(page) || error || !page.ready) page.handoff.revoke()
+    const share = page.handoff.state
+    if (share?.access !== 'click' || share.control !== 'active') page.actions.invalidate()
     const status: PageStatus = {
       id, owner, error, revision: page.revision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
-      visible: isVisible(page), share: page.handoff.state,
+      visible: isVisible(page), share,
       title: wc.getTitle().slice(0, 256), url: page.local ? '' : wc.getURL(),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
       loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime, shotRefs: page.shotRefs,
@@ -113,7 +118,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
     } })
     const page: Page = {
-      id, owner, target, view, local, handoff: new PageHandoff(), revision: 0, requestId: cmd.requestId,
+      id, owner, target, view, local, actions: new PageActions(view.webContents), handoff: new PageHandoff(), revision: 0, requestId: cmd.requestId,
       ready: false, latestUrl: '', navigation: 0,
     }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
@@ -122,7 +127,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     const takeOver = () => { if (page.handoff.takeOver()) emit(page) }
     wc.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') takeOver() })
     wc.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') takeOver()
+      if (mouse.type === 'mouseWheel' || (mouse.type === 'mouseDown' && !page.actions.ownPress(mouse))) takeOver()
     })
     wc.on('input-event', (_event, input) => {
       if (['mouseWheel', 'gestureScrollBegin', 'touchStart', 'pointerDown'].includes(input.type)) takeOver()
@@ -286,13 +291,25 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         page.requestId === cmd.requestId && page.revision === cmd.revision
       if (cmd.action === 'share') {
         if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新确认。')
+        if (cmd.change === 'allowClick' && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
         page.handoff.change(cmd)
         emit(page)
         return
       }
-      const result = await page.handoff.run(cmd, current, () => sharedViewport(wc, cmd.operation))
-      emit(page)
-      return result
+      const native = page
+      const { handoff, actions } = native
+      try {
+        return await handoff.run(cmd, current, active => {
+          if (cmd.operation === 'snapshot') return actions.snapshot(cmd.viewId, active)
+          if (cmd.operation === 'click') {
+            return actions.click(cmd, active, target => handoff.confirm(target, () => emit(native)))
+          }
+          if (cmd.operation !== 'read') actions.invalidate()
+          return sharedViewport(wc, cmd.operation)
+        })
+      } finally {
+        emit(page)
+      }
     }
     if (['back', 'forward', 'reload', 'navigate', 'capture'].includes(cmd.action) && page.handoff.state) {
       page.handoff.revoke()
@@ -334,10 +351,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         const current = () => visible === page && !wc.isDestroyed() && page.ready && !page.error
           && page.revision === cmd.revision && page.requestId === cmd.requestId && !wc.isLoadingMainFrame()
         if (!current()) throw new Error('页面正在变化，请稍后重试')
-        const before = cmd.action === 'capture' && page.target.kind === 'html' ? await proposalMap(wc) : undefined
+        const map = page.target.kind === 'web' ? webMap : proposalMap
+        const before = cmd.action === 'capture' && page.target.kind !== 'file' ? await map(wc) : undefined
         if (!current()) throw new Error('页面已变化，请重新框选')
         const image = await wc.capturePage()
-        const after = before ? await proposalMap(wc) : undefined
+        const after = before ? await map(wc) : undefined
         if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
         if (cmd.action === 'thumbnail') {
           const size = image.getSize()
@@ -345,7 +363,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
           return 'data:image/jpeg;base64,' + image.resize({ width }).toJPEG(78).toString('base64')
         }
         const targets = before && JSON.stringify(before) === JSON.stringify(after) ? before : undefined
-        if (targets && !targets.clipped) {
+        if (page.target.kind === 'html' && targets && !targets.clipped) {
           page.shotRefs = targets.refs
           emit(page)
         }

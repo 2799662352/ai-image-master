@@ -6,8 +6,16 @@ const labels: Record<ShotRef['field'], string> = {
 }
 
 export function targetName(t: HitArea) {
+  if (t.element) return '<' + t.element.tag + '>' + (t.element.name ? ' · ' + t.element.name : '')
   if (!t.ref) return labels[t.field] + (t.ambiguous ? ' · 编号重复，仅用截图' : '')
   return '镜头 ' + t.ref.shot + ' · ' + labels[t.field] + (t.ref.version ? ' · ' + t.ref.version : '')
+}
+
+export function elementSummary(t: HitArea) {
+  if (!t.element) return ''
+  const { path, position: { x, y, width, height }, html } = t.element
+  return ['DOM Path: ' + path, 'Position: top=' + y + 'px, left=' + x + 'px, width=' + width + 'px, height=' + height + 'px',
+    'HTML Element: ' + html].join('\n')
 }
 
 export function hitTarget(areas: HitArea[], point: Point) {

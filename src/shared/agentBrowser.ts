@@ -10,20 +10,38 @@ export type ShotRef = {
   field: 'title' | 'description' | 'image' | 'caption' | 'shot'
   version?: string
 }
-export type HitArea = PageBounds & { ref?: ShotRef; field: ShotRef['field']; ambiguous?: boolean }
+export type ElementInfo = { tag: string; name: string; path: string; position: PageBounds; html: string }
+export type HitArea = PageBounds & (
+  | { field: ShotRef['field']; ref?: ShotRef; ambiguous?: boolean; element?: never }
+  | { field: 'element'; element: ElementInfo; ref?: never; ambiguous?: never }
+)
+export type BrowserElement = {
+  ref: string
+  role: 'button' | 'link' | 'tab' | 'summary'
+  label: string
+  bounds: PageBounds
+  state?: string
+}
+export type ClickStatus = 'verified' | 'unverified' | 'blocked' | 'stale'
+export type ClickReview = { id: string; label: string; ref: string; destination?: string }
 export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
 export type CaptureResult = { image: string; targets?: TargetMap }
 export type PageShare = {
   viewId: string
-  access: 'read' | 'scroll'
+  access: 'read' | 'scroll' | 'click'
   control: 'active' | 'paused' | 'manual'
-  lastAction?: 'read' | 'up' | 'down'
+  lastAction?: 'read' | 'up' | 'down' | 'snapshot' | 'click'
+  review?: ClickReview
+  clicking?: string
+  outcome?: ClickStatus
 }
-export type ShareChange = 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
+export type ShareChange = 'start' | 'allowClick' | 'approveClick' | 'denyClick' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'
-  operation: 'read' | 'up' | 'down' | 'handoff'
+  operation: 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click'
+  snapshotId?: string
+  target?: string
   viewId: string
 }
 export type ViewportResult = {
@@ -33,6 +51,10 @@ export type ViewportResult = {
   untrustedText?: string
   truncated?: boolean
   moved?: boolean
+  snapshotId?: string
+  elements?: BrowserElement[]
+  status?: ClickStatus
+  observedState?: string
 }
 type PreviewCommand = PageKey & (
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
@@ -42,7 +64,7 @@ type PreviewCommand = PageKey & (
   | { action: 'capture' | 'thumbnail'; revision: number; requestId: string }
 )
 export type PageCommand = PreviewCommand | AssistCommand
-  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string })
+  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string; reviewId?: string })
 export interface PageStatus extends PageKey {
   title: string
   url: string
