@@ -8,7 +8,7 @@ import { join } from 'node:path'
 // Geometry and annotation pixels are asserted in CSS pixels. Windows runners
 // may start at 80% or 90% zoom depending on the virtual desktop.
 test.beforeEach(async ({ electronApp, page }) => {
-  await page.waitForLoadState('load')
+  await page.waitForLoadState('load', { timeout: 60_000 })
   // Use the real preference in the disposable profile: did-finish-load and
   // display changes reapply it, overwriting a transient setZoomFactor call.
   const zoom = await page.evaluate(async () => {
@@ -282,6 +282,23 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       const view = host.contentView.children.find((v: any) => v.getVisible() && v.webContents?.getTitle() === '分镜稿.md') as any
       return view?.webContents.executeJavaScript('document.querySelector("article h1")?.textContent')
     })).toBe('镜头草稿')
+    // A local file can also be shared. Never include the absolute workspace path.
+    await center.getByRole('button', { name: '共享当前页给 Agent' }).click()
+    await expect(center.getByRole('group', { name: '共享当前页' })).toContainText('分镜稿.md')
+    await center.getByRole('button', { name: '只读共享' }).click()
+    await expect(center.getByText('Agent 只读')).toBeVisible()
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.localRead = reply }
+    })
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:tool-request', {
+        toolName: 'browser_read', threadId: 'browser-fixture', id: 'read-markdown', params: {},
+      })
+    })
+    await expect.poll(() => page.evaluate(() => (window as any).localRead?.result?.untrustedText)).toBe('镜头草稿')
+    expect(JSON.stringify(await page.evaluate(() => (window as any).localRead))).not.toContain('browser-test')
     await center.getByRole('button', { name: '在文件查看器中打开' }).click()
     await expect(fileTab).toHaveAttribute('aria-selected', 'true')
     await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
@@ -465,6 +482,363 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await expect.poll(async () => (await live())?.visible).toBe(false)
     await page.getByTestId('fx-collapsed-handle').click()
     await expect.poll(async () => (await live())?.visible).toBe(true)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('current page sharing is opt-in, interruptible and bound to the visible document', async ({ page, electronApp }) => {
+  const server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.end(`<title>Shared fixture</title><style>body{margin:0}p{margin:0;height:12vh}</style>
+      <p>Visible headline</p>
+      <button aria-expanded="false" onclick="recordHit(this,event)">Details</button>
+      <button aria-expanded="false" onclick="recordHit(this,event)">Details</button>
+      <button onclick="hits.push('plain')">No change</button>
+      <script>window.hits=[];function recordHit(el,event){
+        hits.push([Array.from(document.querySelectorAll('button')).indexOf(el),event.isTrusted,event.clientX])
+        el.setAttribute('aria-expanded',el.getAttribute('aria-expanded')==='false'?'true':'false')
+      }</script><form>Form secret<input type="password" value="Never send"></form>
+      <div contenteditable>Private draft</div><div hidden>Invisible</div><div style="opacity:0">Transparent</div>
+      <div style="position:absolute;top:104vh">Next paragraph</div><div style="height:210vh"></div>`)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing loopback port')
+    const url = 'http://127.0.0.1:' + address.port + '/'
+    const skip = page.locator('#cat-startup-root .dsu-skip')
+    if (await skip.isVisible()) await skip.click()
+    else await page.keyboard.press('Escape')
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
+    await page.keyboard.press('Control+Shift+A')
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.steer = async (args: unknown) => { w.sharedSteer = args; return {} }
+      w.electronAPI.agent.sendMessage = async () => ({ threadId: 'share-fixture' })
+      w.electronAPI.agent.cancel = async () => ({ success: true, data: 'stopping' })
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.sharedReply = reply }
+    })
+    const tool = async (toolName: string, params = {}, threadId = 'share-fixture') => {
+      const id = crypto.randomUUID()
+      await electronApp.evaluate(({ BrowserWindow }, request) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        host.webContents.send('agent:tool-request', request)
+      }, { id, toolName, params, threadId })
+      await expect.poll(() => page.evaluate(() => (window as any).sharedReply?.id)).toBe(id)
+      return page.evaluate(() => (window as any).sharedReply)
+    }
+    const click = (name: string) => page.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
+    const share = async () => {
+      await click('共享当前页给 Agent')
+      await click('只读共享')
+      await expect(page.getByText('Agent 只读')).toBeVisible()
+    }
+    await click('浏览器')
+    const input = page.getByRole('textbox', { name: '网址' })
+    await input.fill(url)
+    await input.press('Enter')
+    await share()
+    await page.locator('[data-agent-composer]').fill('概括当前页面')
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect(page.locator('[data-agent-composer]')).toHaveValue('')
+    await expect(page.getByText('Agent 只读')).toBeVisible()
+    expect((await tool('browser_read', {}, 'other-chat')).ok).toBe(false)
+    const read = await tool('browser_read')
+    expect(read).toMatchObject({ ok: true, result: { untrustedText: 'Visible headline', access: 'read', atTop: true } })
+    expect((await tool('browser_scroll', { viewId: read.result.viewId, direction: 'down' })).ok).toBe(false)
+    expect((await tool('browser_snapshot', { viewId: read.result.viewId })).ok).toBe(false)
+    await click('全部权限')
+    await expect(page.getByText('自动点击已开启，可随时接管')).toBeVisible()
+    const guest = (script: string) => electronApp.evaluate(({ BrowserWindow }, code) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      return view.webContents.executeJavaScript(code)
+    }, script)
+    const snapshot = async (target = 'e2') => {
+      const { viewId, access } = (await tool('browser_read')).result
+      expect(access).toBe('full')
+      const result = await tool('browser_snapshot', { viewId })
+      expect(result.ok).toBe(true)
+      expect(result.result.elements.map((b: any) => b.label)).toEqual(['Details', 'Details', 'No change'])
+      expect(JSON.stringify(result)).not.toContain('secret')
+      return { viewId, snapshotId: result.result.snapshotId, target }
+    }
+    const preview = page.getByText(/Agent 即将点击/)
+    const cursor = 'document.querySelector("html > div[inert][aria-hidden=true]")'
+    const checked = async (args: Awaited<ReturnType<typeof snapshot>>, expected: string) => {
+      const response = tool('browser_click', args)
+      await expect(preview).toContainText(args.target)
+      await expect(page.getByRole('button', { name: '仅点击一次' })).toHaveCount(0)
+      expect(await guest('getComputedStyle(' + cursor + ').pointerEvents')).toBe('none')
+      expect(await response).toMatchObject({ ok: true, result: { status: expected } })
+      await expect.poll(() => guest('!!' + cursor)).toBe(false)
+    }
+    const old = await snapshot()
+    expect((await tool('browser_click', old, 'other-chat')).ok).toBe(false)
+    const paused = tool('browser_click', old)
+    await expect(preview).toBeVisible()
+    await click('暂停共享')
+    expect((await paused).result.status).toBe('blocked')
+    await click('恢复共享 · 全部权限')
+    expect((await tool('browser_click', old)).ok).toBe(false)
+    const replaced = await snapshot()
+    await guest('document.querySelectorAll("button")[1].outerHTML=document.querySelectorAll("button")[1].outerHTML')
+    expect((await tool('browser_click', replaced)).result.status).toBe('stale')
+    const masked = tool('browser_click', await snapshot())
+    await expect(preview).toBeVisible()
+    await guest("document.body.insertAdjacentHTML('beforeend','<div id=mask style=position:fixed;inset:0;background:white></div>')")
+    expect((await masked).result.status).toBe('stale')
+    await guest('document.getElementById("mask").remove()')
+    const interrupted = tool('browser_click', await snapshot())
+    await expect(preview).toBeVisible()
+    await click('接管')
+    expect((await interrupted).result.status).toBe('blocked')
+    await page.locator('[data-agent-composer]').fill('不要发送这段草稿')
+    await click('交还并继续')
+    await expect.poll(() => page.evaluate(() => (window as any).sharedSteer)).toMatchObject({
+      threadId: 'share-fixture', content: '我已交还当前网页，请重新读取页面并继续之前的任务。', attachments: [], references: [],
+    })
+    await expect(page.locator('[data-agent-composer]')).toHaveValue('不要发送这段草稿')
+    await page.locator('[data-agent-composer]').fill('')
+    await expect(page.getByText('自动点击已开启，可随时接管')).toBeVisible()
+    expect(await guest('hits')).toEqual([])
+    const viewportSize = () => page.getByTestId('browser-viewport').evaluate(el => [el.clientWidth, el.clientHeight])
+    await expect.poll(() => guest('[innerWidth,innerHeight]')).toEqual(await viewportSize())
+    const initialScale = await guest('window.devicePixelRatio')
+    for (const zoom of [1, 1.25, 1.5]) {
+      await electronApp.evaluate(({ BrowserWindow }, zoom) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+        view.webContents.setZoomFactor(zoom)
+      }, zoom)
+      await expect.poll(() => guest('window.devicePixelRatio')).toBeCloseTo(initialScale * zoom, 2)
+      await expect.poll(() => guest('[innerWidth,innerHeight]')).toEqual((await viewportSize()).map(n => Math.round(n / zoom)))
+      await guest('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+      const args = await snapshot()
+      await checked(args, 'verified')
+      await expect(page.getByText('已确认控件状态变化')).toBeVisible()
+      expect((await tool('browser_click', args)).result.status).toBe('stale')
+    }
+    const clicks = await guest('hits')
+    expect(clicks).toHaveLength(3)
+    for (const [idx, trusted, x] of clicks) {
+      expect(idx).toBe(1)
+      expect(trusted).toBe(true)
+      expect(x).toBeGreaterThan(0)
+    }
+    await checked(await snapshot('e3'), 'unverified')
+    expect(await guest('hits.length')).toBe(4)
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      view.webContents.setZoomFactor(1)
+    })
+    await expect.poll(() => guest('window.devicePixelRatio')).toBeCloseTo(initialScale, 2)
+    // Stop in the visible desktop composer. The backend acknowledges only
+    // "stopping", so the preview must disappear before any terminal event.
+    const stopped = tool('browser_click', await snapshot())
+    await expect(preview).toBeVisible()
+    await page.getByTitle('停止当前回复', { exact: true }).click()
+    await expect(preview).toHaveCount(0)
+    expect((await stopped).result.status).toBe('blocked')
+    expect(await guest('hits.length')).toBe(4)
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:event', { type: 'cancelled', threadId: 'share-fixture' })
+    })
+    await expect(page.getByTitle('停止当前回复', { exact: true })).toHaveCount(0)
+    await page.locator('[data-agent-composer]').fill('继续查看网页')
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect(page.getByTitle('停止当前回复', { exact: true })).toBeVisible()
+
+    // Agent opens the editor. Human input and a second batch coexist without
+    // another grant or any side effect on the live guest.
+    await click('共享当前页给 Agent')
+    await click('全部权限')
+    const live = (await tool('browser_read')).result
+    const selected = await tool('browser_select', { viewId: live.viewId })
+    expect(selected).toMatchObject({ ok: true, result: { mode: 'annotation', remaining: 9 } })
+    expect(selected.result.objects[0]).toMatchObject({ ref: 'a1', label: expect.stringContaining('Visible headline') })
+    expect(JSON.stringify(selected)).not.toMatch(/data:image|onclick|<button|secret|Never send|Private draft/)
+    const selectionId = selected.result.selectionId
+    const region = { x: 0.1, y: 0.05, width: 0.25, height: 0.12 }
+    expect((await tool('browser_read')).ok).toBe(false)
+    expect((await tool('browser_annotate', { selectionId, marks: [{ target: 'a1' }] }, 'other-chat')).ok).toBe(false)
+    expect(await tool('browser_annotate', { selectionId, marks: [{ target: 'a1' }] }))
+      .toMatchObject({ ok: true, result: { added: 1, sent: false } })
+    const comment = (n: number) => page.getByRole('textbox', { name: '标注 ' + n, exact: true })
+    await comment(1).fill('我来写意见')
+    const editor = page.getByTestId('region-surface')
+    await editor.press('ArrowRight')
+    await editor.press('ArrowRight')
+    await editor.press('Enter')
+    await comment(2).fill('保留我的修改')
+    expect((await tool('browser_annotate', { selectionId, marks: [{ region, comment: 'Agent 框选' }] })).ok).toBe(true)
+    await expect(comment(1)).toHaveValue('我来写意见')
+    await expect(comment(2)).toBeFocused()
+    await expect(comment(2)).toHaveValue('保留我的修改')
+    await expect(comment(3)).toHaveValue('Agent 框选')
+    expect((await tool('browser_select')).result.remaining).toBe(6)
+    await page.locator('[data-browser-editor]').getByRole('button', { name: '取消', exact: true }).click()
+    await click('放弃修改')
+    expect(await guest('hits.length')).toBe(4)
+    expect((await tool('browser_annotate', { selectionId, marks: [{ region }] })).ok).toBe(false)
+    await click('共享当前页给 Agent')
+    await click('全部权限')
+    const userTarget = await snapshot()
+    const beforePress = await viewportSize()
+    const competing = tool('browser_click', userTarget)
+    await expect(preview).toBeVisible()
+    const userPress = (type: 'mouseDown' | 'mouseUp') => electronApp.evaluate(({ BrowserWindow }, type) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      view.webContents.focus()
+      view.webContents.sendInputEvent({ type, button: 'left', x: 22, y: Math.round(view.getBounds().height * .12) + 10, clickCount: 1 })
+    }, type)
+    await userPress('mouseDown')
+    await expect(page.getByText('你已接管')).toBeVisible()
+    expect(await viewportSize()).toEqual(beforePress)
+    await userPress('mouseUp')
+    expect((await competing).result.status).toBe('blocked')
+    await expect.poll(() => guest('hits.length')).toBe(5)
+    expect((await guest('hits'))[4].slice(0, 2)).toEqual([0, true])
+    await click('交还 Agent · 全部权限')
+    await click('标注')
+    await expect(page.getByRole('button', { name: '停止协作' })).toBeVisible()
+    await expect.poll(async () => (await tool('browser_select')).ok).toBe(true)
+    await page.locator('[data-browser-editor]').getByRole('button', { name: '取消', exact: true }).click()
+    await share()
+    await click('全部权限')
+    await click('改为只读')
+    await click('允许翻页')
+    const scrolling = (await tool('browser_read')).result
+    expect(scrolling.access).toBe('scroll')
+    const scroll = { viewId: scrolling.viewId, direction: 'down' }
+    expect(await tool('browser_scroll', scroll)).toMatchObject({ ok: true, result: { moved: true } })
+    expect((await tool('browser_read')).result.untrustedText).toBe('Next paragraph')
+    await click('暂停共享')
+    expect((await tool('browser_read')).ok).toBe(false)
+    await click('恢复共享 · 可翻页')
+    expect((await tool('browser_scroll', scroll)).ok).toBe(false)
+    await click('接管')
+    await expect(page.getByText('你已接管')).toBeVisible()
+    expect((await tool('browser_open', { url: url + 'later' })).result.opened).toBe(false)
+    await click('交还 Agent · 可翻页')
+    const { viewId } = (await tool('browser_read')).result
+    expect((await tool('browser_handoff', { viewId })).result).toEqual({ handedOff: true })
+    await expect(page.getByText('等待你操作')).toBeVisible()
+    expect((await tool('browser_read')).ok).toBe(false)
+    for (const input of ['key', 'click', 'wheel']) {
+      await click('交还 Agent · 可翻页')
+      await electronApp.evaluate(({ BrowserWindow }, kind) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+        const wc = guest.webContents
+        wc.focus()
+        if (kind === 'key') {
+          wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+          wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+        } else if (kind === 'click') {
+          wc.sendInputEvent({ type: 'mouseDown', button: 'left', x: 12, y: 12, clickCount: 1 })
+          wc.sendInputEvent({ type: 'mouseUp', button: 'left', x: 12, y: 12, clickCount: 1 })
+        } else wc.sendInputEvent({ type: 'mouseWheel', x: 12, y: 12, deltaX: 0, deltaY: 100 })
+      }, input)
+      await expect(page.getByText('你已接管')).toBeVisible()
+      expect((await tool('browser_read')).ok).toBe(false)
+    }
+    await click('停止共享')
+    expect((await tool('browser_read')).ok).toBe(false)
+    await share()
+    await electronApp.evaluate(async ({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      await guest.webContents.executeJavaScript("history.pushState({}, '', '#section')")
+    })
+    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
+    expect((await tool('browser_read')).ok).toBe(false)
+    await share()
+    await click('刷新页面')
+    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
+    expect((await tool('browser_read')).ok).toBe(false)
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.setMinimumSize(320, 600)
+      host.setContentSize(390, 820)
+    })
+    await click('共享当前页给 Agent')
+    await expect(page.getByRole('group', { name: '共享当前页' })).toContainText(new URL(url).origin)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '只读共享' })).toHaveCount(0)
+    await share()
+    const bar = page.getByRole('group', { name: '网页共享控制' })
+    const viewport = page.getByTestId('browser-viewport')
+    const height = await viewport.evaluate(el => el.clientHeight)
+    expect((await tool('browser_read')).ok).toBe(true)
+    await expect.poll(() => viewport.evaluate(el => el.clientHeight)).toBe(height)
+    await expect(page.getByRole('button', { name: '停止共享' })).toContainText('停止')
+    for (const el of [bar, page.getByTestId('browser-toolbar')]) {
+      await expect.poll(() => el.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
+    await click('快速打开')
+    await page.getByRole('option', { name: '浏览器', exact: true }).click()
+    await page.getByRole('tab', { name: 'Shared fixture' }).click()
+    await expect(bar).toHaveCount(0)
+    await share()
+    // Reload above resets the fixture counters but Chromium restores the scroll offset.
+    await guest('window.scrollTo(0, 0)')
+    await expect.poll(() => guest('window.scrollY')).toBe(0)
+    const countBeforeAnnotation = await guest('hits.length')
+    await click('全部权限')
+    // Compact mode shows the browser instead of the chat. Its own stop
+    // control must remain reachable without closing the page.
+    const revoked = tool('browser_click', await snapshot())
+    await expect(preview).toBeVisible()
+    await expect.poll(() => bar.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+    await click('停止共享')
+    await expect(preview).toHaveCount(0)
+    expect((await revoked).result.status).toBe('blocked')
+    expect(await guest('hits.length')).toBe(countBeforeAnnotation)
+    await share()
+    const ratio = await viewport.evaluate(el => el.clientWidth / el.clientHeight)
+    await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture')!
+      return view.getBounds().width / view.getBounds().height
+    })).toBeCloseTo(ratio, 2)
+    await click('点选元素')
+    await expect(page.getByTestId('region-surface')).toBeVisible()
+    const image = page.getByRole('img', { name: '正在标注的可见页面' })
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth / el.naturalHeight)).toBeCloseTo(ratio, 2)
+    expect((await tool('browser_read')).ok).toBe(false)
+    const surface = page.getByTestId('region-surface')
+    await expect(surface).toBeFocused()
+    await expect(page.getByTestId('object-hover')).toContainText('Visible headline')
+    await surface.press('ArrowRight')
+    await expect(page.getByTestId('object-hover')).toContainText('Details')
+    await surface.press('Enter')
+    const summary = page.getByRole('checkbox', { name: '附带结构摘要' })
+    await expect(summary).not.toBeChecked()
+    await summary.check()
+    await expect(page.locator('[data-browser-editor] pre')).toContainText('DOM Path: button')
+    await expect(page.locator('[data-browser-editor] pre')).toContainText('HTML Element: <button>Details</button>')
+    await expect(page.locator('[data-browser-editor] pre')).not.toContainText('onclick')
+    await comment(1).fill('用户先选')
+    expect((await tool('browser_select')).ok).toBe(false)
+    await click('允许 Agent 标注')
+    const manual = (await tool('browser_select')).result
+    expect(manual.objects[1].selected).toBe(true)
+    expect(JSON.stringify(manual)).not.toContain('用户先选')
+    const extra = { selectionId: manual.selectionId, marks: [{ target: 'a1', comment: '标题' }, { region }] }
+    expect((await tool('browser_annotate', extra)).result.added).toBe(2)
+    await expect(comment(1)).toHaveValue('用户先选')
+    await expect(comment(2)).toHaveValue('标题')
+    await expect(comment(3)).toHaveValue('')
+    await click('停止协作')
+    expect((await tool('browser_annotate', { selectionId: manual.selectionId, marks: [{ region }] })).ok).toBe(false)
+    expect(await guest('hits.length')).toBe(countBeforeAnnotation)
   } finally {
     server.closeAllConnections()
     server.close()

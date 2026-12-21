@@ -2918,15 +2918,16 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   },
   send: async (batch) => {
     const state = get()
-    const content = [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
-    const attachments = batch ? [...state.attachments, ...batch.images] : state.attachments
-    const references = state.pendingReferences
+    const resume = batch?.resumeOnly
+    const content = resume ? batch.text : [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
+    const attachments = resume ? [] : batch ? [...state.attachments, ...batch.images] : state.attachments
+    const references = resume ? [] : state.pendingReferences
     // One-shot canvas-open hook: rides this turn as a hidden prefix so Codex is
     // canvas-aware without mutating the visible user message. See notifyCanvasOpened.
-    const canvasContext = state.pendingCanvasContext
+    const canvasContext = resume ? null : state.pendingCanvasContext
     // 同款隐藏前缀：turn 结束后跑完的视频工作台批次在这里排队等车。刻意不自己开
     // turn（省 token、不打扰），所以只有用户真的说下一句话时才随车送达。
-    const workbenchNotices = state.threadId
+    const workbenchNotices = !resume && state.threadId
       ? state.pendingWorkbenchNoticesByThread[state.threadId] ?? []
       : []
     if (state.isRunning) return
@@ -2981,11 +2982,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
     }
 
     set((current) => ({
-      input: '',
-      attachments: [],
-      // 同步移出已发送的引用，避免把它们再当成本轮插话。
-      pendingReferences: [],
-      pendingCanvasContext: null,
+      // Handing the page back sends a standalone instruction, never the composer.
+      ...(!resume && { input: '', attachments: [], pendingReferences: [], pendingCanvasContext: null }),
       // 已上车的通知出队。发送失败时在下面的 catch 里原样退回，不会丢。
       ...(workbenchNotices.length > 0 && state.threadId
         ? {
@@ -3224,10 +3222,12 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
           if (onSenderView) return {
             ...base, isRunning: false, error: errorMessage,
             messages: current.messages.filter(withoutOptimistic),
-            input: current.input || state.input,
-            attachments: [...state.attachments, ...current.attachments],
-            pendingReferences: [...state.pendingReferences, ...current.pendingReferences],
-            pendingCanvasContext: current.pendingCanvasContext ?? canvasContext,
+            ...(!resume && {
+              input: current.input || state.input,
+              attachments: [...state.attachments, ...current.attachments],
+              pendingReferences: [...state.pendingReferences, ...current.pendingReferences],
+              pendingCanvasContext: current.pendingCanvasContext ?? canvasContext,
+            }),
           }
           const slice = state.threadId && current.threadSlices[state.threadId]
           if (!slice || !state.threadId) return base
@@ -3323,9 +3323,10 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   },
   steer: async (batch) => {
     const state = get()
-    const content = [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
-    const attachments = batch ? [...state.attachments, ...batch.images] : state.attachments
-    const references = state.pendingReferences
+    const resume = batch?.resumeOnly
+    const content = resume ? batch.text : [state.input.trim(), batch?.text].filter(Boolean).join('\n\n')
+    const attachments = resume ? [] : batch ? [...state.attachments, ...batch.images] : state.attachments
+    const references = resume ? [] : state.pendingReferences
     // Mirror send(): never inject input while a model-selection transaction
     // may be restarting the backend Channel.
     if (state.modelSelectionPending !== undefined) return
@@ -3365,9 +3366,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
 
     // Optimistically append the interjection; the running turn stays live.
     set((current) => ({
-      input: '',
-      attachments: [],
-      pendingReferences: [],
+      ...(!resume && { input: '', attachments: [], pendingReferences: [] }),
       error: undefined,
       messages: [...current.messages, userMsg],
     }))
@@ -3427,7 +3426,7 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       if (batch && get().threadId !== threadId) {
         const slice = get().threadSlices[threadId]
         if (slice) set(current => ({ threadSlices: { ...current.threadSlices, [threadId]: {
-          ...slice, error: '标注发送失败，可返回草稿重试。',
+          ...slice, error: resume ? '继续指令发送失败。' : '标注发送失败，可返回草稿重试。',
           messages: slice.messages.filter(m => m.id !== userMsg.id),
         } } }))
         releaseMessageBlobs([userMsg], get())
@@ -3435,9 +3434,11 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
       }
       const dropped = get().messages.filter((m) => m.id === userMsg.id)
       set((current) => ({
-        input: batch ? current.input || state.input : content,
-        attachments: batch ? [...state.attachments, ...current.attachments] : attachments,
-        pendingReferences: batch ? [...references, ...current.pendingReferences] : references,
+        ...(!resume && {
+          input: batch ? current.input || state.input : content,
+          attachments: batch ? [...state.attachments, ...current.attachments] : attachments,
+          pendingReferences: batch ? [...references, ...current.pendingReferences] : references,
+        }),
         error: error instanceof Error ? error.message : String(error),
         messages: current.messages.filter((m) => m.id !== userMsg.id),
       }))
@@ -3632,6 +3633,8 @@ export const useAgentChatStore = create<AgentChatState>((set, get) => ({
   },
   cancel: async () => {
     const { messages, threadId } = get()
+    // Stop native click requests before waiting for the backend to acknowledge cancellation.
+    if (threadId) globalThis.window?.dispatchEvent?.(new CustomEvent('catimation:browser-stop-turn', { detail: threadId }))
     const sending = messages.find((m) => m.sendState === 'sending')
     if (sending) {
       stopOnAdmission.add(sending.id)

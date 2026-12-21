@@ -10,16 +10,61 @@ export type ShotRef = {
   field: 'title' | 'description' | 'image' | 'caption' | 'shot'
   version?: string
 }
-export type HitArea = PageBounds & { ref?: ShotRef; field: ShotRef['field']; ambiguous?: boolean }
+export type ElementInfo = { tag: string; name: string; path: string; position: PageBounds; html: string }
+export type HitArea = PageBounds & (
+  | { field: ShotRef['field']; ref?: ShotRef; ambiguous?: boolean; element?: never }
+  | { field: 'element'; element: ElementInfo; ref?: never; ambiguous?: never }
+)
+export type BrowserElement = {
+  ref: string
+  role: 'button' | 'link' | 'tab' | 'summary'
+  label: string
+  bounds: PageBounds
+  state?: string
+}
+export type ClickStatus = 'verified' | 'unverified' | 'blocked' | 'stale'
+export type ClickPreview = { label: string; ref: string; destination?: string }
 export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
-export type CaptureResult = { image: string; targets?: TargetMap }
-export type PageCommand = PageKey & (
+export type CaptureResult = { image: string; targets?: TargetMap; sessionId?: string }
+export type PageShare = {
+  viewId: string
+  access: 'read' | 'scroll' | 'full'
+  control: 'active' | 'paused' | 'manual'
+  lastAction?: 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
+  waiting?: boolean
+  clicking?: ClickPreview
+  outcome?: ClickStatus
+}
+export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
+type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
+export type AssistCommand = ShareScope & {
+  action: 'assist'
+  operation: 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
+  snapshotId?: string
+  target?: string
+  viewId: string
+}
+export type ViewportResult = {
+  atTop?: boolean
+  atBottom?: boolean
+  handedOff?: boolean
+  untrustedText?: string
+  truncated?: boolean
+  moved?: boolean
+  snapshotId?: string
+  elements?: BrowserElement[]
+  status?: ClickStatus
+  observedState?: string
+}
+type PreviewCommand = PageKey & (
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
   | { action: 'navigate'; url: string }
   | { action: 'locate'; requestId: string; revision: number; ref: ShotRef }
   | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
-  | { action: 'capture' | 'thumbnail'; revision: number; requestId: string }
+  | { action: 'capture' | 'thumbnail'; revision: number; requestId: string; viewId?: string }
 )
+export type PageCommand = PreviewCommand | AssistCommand
+  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string })
 export interface PageStatus extends PageKey {
   title: string
   url: string
@@ -33,9 +78,15 @@ export interface PageStatus extends PageKey {
   error?: string
   mtime?: number
   shotRefs?: ShotRef[]
+  share?: PageShare
+}
+// The host alone handles the screenshot. No image is part of the model-facing result.
+export type BrowserAssistResult = ViewportResult & {
+  selection?: CaptureResult & { width: number; height: number }
 }
 export interface BrowserBridge {
-  request(command: PageCommand): Promise<string | CaptureResult | void>
+  assist(command: AssistCommand): Promise<BrowserAssistResult>
+  request(command: Exclude<PageCommand, AssistCommand>): Promise<string | CaptureResult | void>
   subscribe(listener: (status: PageStatus) => void): () => void
 }
 export type Delivery = { path: string; description?: string; mtime: number; size: number }

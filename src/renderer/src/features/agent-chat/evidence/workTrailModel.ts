@@ -68,6 +68,13 @@ export function activityBucket(item: ActivityItem): 'search' | 'read' | 'other' 
 const toolLabels = new Map([
   ['present', '提交交付文件'],
   ['browser_open', '请求打开网页'],
+  ['browser_read', '读取共享页可见文字'],
+  ['browser_snapshot', '查看共享页可操作控件'],
+  ['browser_select', '选取网页元素'],
+  ['browser_annotate', '添加网页标注'],
+  ['browser_click', '点击共享页控件'],
+  ['browser_scroll', '滚动共享网页'],
+  ['browser_handoff', '交给用户接管网页'],
   ['generate_image', '提交图片生成任务'],
   ['generate_images', '提交批量出图任务'],
   ['generate_video', '提交视频生成任务'],

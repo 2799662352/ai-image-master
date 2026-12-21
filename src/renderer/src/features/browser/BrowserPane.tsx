@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor, RotateCw, ScanLine, Smartphone } from 'lucide-react'
-import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus } from '../../../../shared/agentBrowser'
+import { ArrowLeft, ArrowRight, CodeXml, Ellipsis, ExternalLink, Globe, Monitor, MousePointer2, RotateCw, ScanLine, ScreenShare, ScreenShareOff, Smartphone } from 'lucide-react'
+import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus, type ShareChange } from '../../../../shared/agentBrowser'
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { anchorAt, WorkspaceMenu, workspaceDialogVisible, type MenuAnchor } from '../file-explorer/WorkspaceMenu'
-import { browserApi, nameOf, patchTab, prefersExternal, setExternal } from './pages'
+import { browserApi, continueAfterResume, nameOf, pageOwner, patchTab, prefersExternal, setExternal } from './pages'
 import { displayStatus, markDisplay, useReceipts } from './receipts'
+import { ShareBar } from './ShareBar'
 import { AnnotationEditor } from './annotations'
-import type { CaptureInfo } from './drafts'
+import { bindOpener, type FrozenPage } from './annotationAssist'
 import { rememberSnapshot, snapshotFor, snapshotKey } from './snapshots'
 
 function PageLimit({ owner, current, retry }: { owner: string; current: string; retry: () => void }) {
@@ -60,6 +61,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const api = browserApi()
   const initial = target.kind === 'web' ? target.url : ''
   const [status, setStatus] = useState<PageStatus>()
+  const [confirmRevision, confirmShare] = useState<number>()
+  const shareButton = useRef<HTMLButtonElement>(null)
   const [address, setAddress] = useState(initial)
   const [external, setPreference] = useState(prefersExternal)
   const [more, setMore] = useState<MenuAnchor>()
@@ -73,8 +76,13 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     return () => observer.disconnect()
   }, [more])
   const [error, setError] = useState('')
-  const [capturing, setCapturing] = useState(false)
-  const [shot, setShot] = useState<{ image: string; source: string; capture: CaptureInfo }>()
+  const shareRow = useRef<HTMLDivElement>(null)
+  const [frozenHeight, setFrozenHeight] = useState<number>()
+  const capturing = frozenHeight !== undefined
+  const [shot, setShot] = useState<FrozenPage>()
+  useLayoutEffect(() => {
+    if (!shot && !capturing) return bindOpener({ tabId: id, owner: conversation, open: setShot })
+  }, [id, conversation, shot, capturing])
   const viewport = useRef<HTMLDivElement>(null)
   const uncovered = useRef(false)
   const canShow = () => {
@@ -90,6 +98,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
 
   useLayoutEffect(() => api?.subscribe(next => {
     if (id !== next.id || owner !== next.owner || requestId !== next.requestId || !displayStatus(next, canShow())) return
+    if (!next.visible || next.loading || next.share || !next.ready) confirmShare(undefined)
     setStatus(next)
     if (next.url && webAddress(next.url) && (next.url !== last.current || (pendingAddress.current && !next.loading))) {
       last.current = next.url
@@ -173,6 +182,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || shot) return
+      if (e.key === 'Escape' && confirmRevision !== undefined) { e.preventDefault(); cancelShare(); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l' && !workspaceDialogVisible()) {
         e.preventDefault()
         input.current?.select()
@@ -180,7 +190,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shot])
+  }, [shot, confirmRevision])
 
   useEffect(() => {
     if (!api || !status?.ready || !status.visible || status.loading || status.error || shot || target.kind !== 'html'
@@ -194,6 +204,22 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     }, 650)
     return () => { disposed = true; window.clearTimeout(timer) }
   }, [api, owner, id, target, status, shot, conversation, requestId])
+
+  function cancelShare() {
+    confirmShare(undefined)
+    shareButton.current?.focus()
+  }
+  function changeShare(change: ShareChange, sendContinue = false) {
+    if (!api || !status || pageOwner() !== conversation || (change !== 'stop' && !canShow())) return
+    setError('')
+    cancelShare()
+    void api.request({ id, owner, action: 'share', change, requestId, revision: status.revision,
+      viewId: status.share?.viewId, threadId: conversation }).then(async result => {
+      if (!sendContinue || change !== 'resume' || !canShow() || pageOwner() !== conversation) return
+      const accepted = typeof result === 'string' && await continueAfterResume(status, conversation, result)
+      if (!accepted && canShow() && pageOwner() === conversation) setError('继续指令未发送，请核对共享状态。')
+    }, () => setError('页面已变化，请重新确认共享状态。'))
+  }
 
   function command(action: 'reload' | 'back' | 'forward') {
     setError('')
@@ -213,24 +239,28 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     if (blank) patchTab(id, t => ({ ...t, name: new URL(url).hostname, browser: { ...t.browser!, target: { kind: 'web', url } } }))
     else void api?.request({ id, owner, action: 'navigate', url }).catch(failed)
   }
-  async function capture() {
+  async function capture(picking = false) {
     const bounds = viewport.current?.getBoundingClientRect()
     if (!status || !api || !bounds || !canShow()) return
     if (capturing) return
-    setCapturing(true)
+    // Revoking sharing emits a status before capturePage resolves. Keep the
+    // native viewport at the measured size until the editor has its pixels.
+    setFrozenHeight(shareRow.current?.getBoundingClientRect().height ?? 0)
+    confirmShare(undefined)
     setError('')
     try {
-      const result = await api.request({ id, owner, requestId, action: 'capture', revision: status.revision })
+      const result = await api.request({ id, owner, requestId, action: 'capture', revision: status.revision, viewId: status.share?.viewId })
       if (!result || typeof result === 'string' || !canShow()) return
       const capture = {
         tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
-        areas: result.targets?.areas, local: target.kind !== 'web',
+        areas: result.targets?.clipped ? undefined : result.targets?.areas, local: target.kind !== 'web', picking,
+        sessionId: result.sessionId,
       }
       setShot({ image: result.image, capture, source: target.kind !== 'web'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
         : new URL(status.url).origin })
     } catch (err) { failed(err) }
-    finally { setCapturing(false) }
+    finally { setFrozenHeight(undefined) }
   }
   const togglePhone = () => patchTab(id, t => ({ ...t, browser: { ...t.browser!, phone: !phone } }))
   const openOutside = () => {
@@ -245,6 +275,10 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const device = { label: phone ? '桌面宽度' : '手机宽度', run: togglePhone,
     icon: phone ? <Monitor size={16} /> : <Smartphone size={16} /> }
 
+  const sharing = status?.share
+  const confirming = !!status?.ready && status.visible && !status.loading && confirmRevision === status.revision
+  const shareLabel = sharing ? '停止共享' : '共享当前页给 Agent'
+  const source = target.kind === 'web' ? webAddress(status?.url || '') : null
   if (shot) return <AnnotationEditor {...shot} owner={conversation} finish={() => {
     setShot(undefined)
     if (full) toggleFull()
@@ -265,7 +299,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
           onFocus={e => e.target.select()} onChange={e => setAddress(e.target.value)}
           onKeyDown={e => { if (e.key === 'Escape') setAddress(last.current) }}
           className="h-8 min-w-0 flex-1 bg-transparent px-2 outline-none" placeholder="输入网址或 localhost" />
-        <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[460px]:sr-only">前往</button>
+        <button type="submit" className="shrink-0 px-2 py-1 text-zinc-300 @max-[540px]:sr-only">前往</button>
       </form> : <span className="min-w-0 flex-1 truncate @max-[280px]:order-first @max-[280px]:basis-full" title={target.path}>本地预览 · {nameOf(target.path)}</span>}
       <div className="flex shrink-0 items-center gap-1 @max-[410px]:hidden">
         <Control label={secondary.label} onClick={secondary.run} disabled={secondary.disabled}>{secondary.icon}</Control>
@@ -277,11 +311,26 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
         <Ellipsis size={16} />
       </button>
       {more && <WorkspaceMenu label="浏览器操作" anchor={more} close={() => setMore(undefined)} rows={() => [secondary, device]} />}
+      {!blank && <button type="button" ref={shareButton} title={shareLabel} aria-label={shareLabel}
+        aria-expanded={!!sharing || confirming} disabled={capturing || (!sharing && (!status?.ready || status.loading || !!status.error))}
+        onClick={() => sharing ? changeShare('stop') : confirming ? cancelShare() : confirmShare(status?.revision)}
+        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 hover:bg-zinc-800 focus-visible:outline-cyan-300 disabled:opacity-40 aria-expanded:bg-zinc-800">
+        {sharing ? <ScreenShareOff size={16} /> : <ScreenShare size={16} />}
+        {sharing ? <span>停止<span className="@max-[520px]:sr-only">共享</span></span>
+          : <span className="@max-[520px]:sr-only">共享</span>}
+      </button>}
+      {target.kind === 'web' && !blank && <Control label="点选元素" disabled={capturing || !status?.ready || status.loading || !!status.error}
+        onClick={() => void capture(true)}><MousePointer2 size={15} /></Control>}
       <button type="button" disabled={capturing || !status?.ready || status.loading || !!status.error} onClick={() => void capture()}
-        aria-label="标注" title="标注"
+        aria-label="标注" title="标注 · 冻结画面，单击选取或拖动框选"
         className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"><ScanLine size={15} />
-        <span className="@max-[340px]:sr-only">{capturing ? '准备中…' : '标注'}</span>
+        <span className="@max-[520px]:sr-only">{capturing ? '准备中…' : '标注'}</span>
       </button>
+    </div>
+    <div ref={shareRow} className="shrink-0" style={{ height: frozenHeight }}>
+      {!capturing && (sharing || confirming) && <ShareBar canClick={target.kind !== 'file'} share={sharing} change={changeShare} cancel={cancelShare}
+        resumeAndContinue={conversation === 'new-chat' ? undefined : () => changeShare('resume', true)}
+        source={target.kind === 'web' ? source ? new URL(source).origin : '当前网页' : nameOf(target.path)} />}
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
       {error || status?.error || '请在 CATIMATION 桌面端预览。'}
@@ -290,7 +339,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     </div>}
     {blank ? <div className="mx-auto mt-[min(14vh,128px)] flex w-full max-w-md flex-col items-start gap-4 overflow-auto px-6 pb-6">
       <OpenPages owner={conversation} current={id} />
-      <p className="text-xs text-zinc-400">浏览内容不会自动发给 Agent。使用「标注」选择要分享的画面。</p>
+      <p className="text-xs text-zinc-400">选择「共享」可让 Agent 只读当前页，或授予全部权限自动翻页、点击和协作标注。你可以随时接管。</p>
       <label className="flex items-center gap-2 text-xs text-zinc-300">
         <input type="checkbox" checked={external} onChange={e => { setPreference(e.target.checked); setExternal(e.target.checked) }} />
         聊天中的网页链接默认用系统浏览器打开

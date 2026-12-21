@@ -1,13 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import { ArrowDown, ArrowUp, Check, LocateFixed, Pencil, Trash2, Undo2, X } from 'lucide-react'
 import { useAgentChatStore } from '../agent-chat/store'
 import { browserApi } from './pages'
 import { useReceipts } from './receipts'
 import { replaceNote, useBrowserNotes, type Note, type CaptureInfo } from './drafts'
+import { bindEditor, stopAnnotation } from './annotationAssist'
 import { SelectionSurface } from './SelectionSurface'
-import { resolveRef, targetName } from './targets'
+import { elementSummary, resolveRef, targetName } from './targets'
 import { composeSelection, type Scope, type Selection } from './selectionImage'
+
+function ElementDetails({ box, toggle, disabled }: { box: Selection; toggle: () => void; disabled?: boolean }) {
+  if (!box.target?.element) return null
+  return <div className="w-full min-w-0">
+    <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-zinc-300">
+      <input type="checkbox" checked={!!box.includeElement} onChange={toggle} disabled={disabled} />
+      附带结构摘要
+    </label>
+    {box.includeElement && <pre className="mb-2 select-text whitespace-pre-wrap break-all rounded-md border border-zinc-800 bg-zinc-900 p-2 font-mono text-[13px] text-zinc-200">
+      {elementSummary(box.target)}
+    </pre>}
+  </div>
+}
 
 function Draft({ note }: { note: Note }) {
   const [editing, setEditing] = useState(false)
@@ -60,6 +74,8 @@ function Draft({ note }: { note: Note }) {
             <LocateFixed size={14} />定位
           </button>}
       </div>
+      <ElementDetails box={box} disabled={note.pending} toggle={() => replaceNote({ ...note,
+        boxes: note.boxes.map(b => b === box ? { ...b, includeElement: !b.includeElement } : b) })} />
       <input className="min-w-0 flex-1 rounded bg-zinc-800 p-1" value={box.comment} disabled={note.pending} maxLength={500}
         aria-label={'修改意见 ' + (i + 1)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault() }}
@@ -97,6 +113,10 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
   image: string; source: string; owner: string; finish: () => void; initial?: Note; capture: CaptureInfo
 }) {
   const [boxes, setBoxes] = useState<Selection[]>(initial?.boxes ?? [])
+  const [session, setSession] = useState(capture.sessionId)
+  const [agentBox, setAgentBox] = useState<string>()
+  const root = useRef<HTMLDivElement>(null)
+  const [message, setMessage] = useState('')
   const [removed, setRemoved] = useState<{ box: Selection; index: number }>()
   const [scope, setScope] = useState<Scope>(initial?.scope ?? 'regions')
   const [encoded, setPreview] = useState<{ key: string; data: string }>()
@@ -131,6 +151,39 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
     setBoxes(next)
     setPreview(undefined)
   }
+  useLayoutEffect(() => {
+    if (!session || initial) return
+    const hide = () => { if (document.hidden) stopAnnotation(owner) }
+    document.addEventListener('visibilitychange', hide)
+    const release = bindEditor({
+      id: session, owner, boxes, tabId: capture.tabId, areas: capture.areas ?? [],
+      visible: () => {
+        const el = root.current
+        if (!el || !loaded || zoomed || discard || document.hidden || !el.isConnected || !document.hasFocus()) return false
+        const b = el.getBoundingClientRect()
+        return b.width > 0 && b.height > 0 && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+      },
+      revoke: () => { setSession(undefined); setAgentBox(undefined); setMessage('协作已停止，你可以继续编辑') },
+      append: items => {
+        if (items.length + boxes.length > 9 || items.some(item => item.target && boxes.some(b => b.target === item.target)))
+          throw new Error('请勿重复选取，每张图最多 9 处。')
+        const id = items[items.length - 1].id
+        const editing = document.activeElement instanceof HTMLInputElement
+        // External tool calls can arrive back-to-back. Publish this batch before
+        // the next tool or user gesture reads the editor, preserving input focus.
+        flushSync(() => {
+          change([...boxes, ...items])
+          if (!editing) setFocus(id)
+          setAgentBox(id)
+          setMessage('Agent 已添加 ' + items.length + ' 处标注')
+        })
+        if (!editing) requestAnimationFrame(() => {
+          if (!(document.activeElement instanceof HTMLInputElement)) inputs.current.get(id)?.scrollIntoView({ block: 'nearest' })
+        })
+      },
+    })
+    return () => { release(); document.removeEventListener('visibilitychange', hide) }
+  }, [session, initial, owner, capture, loaded, zoomed, discard, boxes])
   function move(index: number, step: number) {
     const items = [...boxes]
     const [box] = items.splice(index, 1)
@@ -156,12 +209,13 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
     if (!preview || !boxes.length || (useAgentChatStore.getState().threadId ?? 'new-chat') !== owner) return
     const notes = useBrowserNotes.getState().notes
     if (!initial && notes.length >= 20) { setError('请先处理已有的标注草稿。'); return }
-    const note: Note = { id: initial?.id ?? crypto.randomUUID(), owner, source, capture, original: image, boxes, scope, preview }
+    const note: Note = { id: initial?.id ?? crypto.randomUUID(), owner, source, capture: { ...capture, sessionId: undefined }, original: image, boxes, scope, preview }
     if (initial) replaceNote(note)
     else useBrowserNotes.setState({ notes: [...notes, note] })
     finish()
   }
-  return <div data-browser-editor="active" className="flex h-full min-h-0 flex-col gap-2 bg-zinc-950 p-3 text-xs text-zinc-200"
+  return <div ref={root} data-browser-editor="active"
+    className="flex h-full min-h-0 flex-col gap-2 bg-zinc-950 p-3 text-xs text-zinc-200"
     onKeyDown={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === 'Escape') {
@@ -187,15 +241,26 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
         <Check size={14} />{initial ? '保存修改' : '加入草稿'} {boxes.length || ''}
       </button>
     </div>
+    {!initial && <div className="flex min-h-10 items-center gap-2 border-y border-zinc-800 text-[13px]">
+      <span role="status" className="min-w-0 flex-1 truncate text-zinc-300" title={message}>
+        {message || (session ? '你和 Agent 都可以点选、框选和写意见' : '开启协作后共享元素名称和位置')}
+      </span>
+      <button type="button" className="h-10 shrink-0 rounded-lg px-2 hover:bg-zinc-800 focus-visible:outline-cyan-300"
+        title="只允许在这张冻结画面添加标注。不会自动发送截图、意见或结构摘要。"
+        onClick={() => {
+          if (session) stopAnnotation(owner)
+          else { setMessage(''); setSession(crypto.randomUUID()) }
+        }}>{session ? '停止协作' : '允许 Agent 标注'}</button>
+    </div>}
     {discard && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-400/30 px-3 text-amber-100">
       <span className="mr-auto">放弃未保存的修改？</span>
       <button type="button" className="min-h-8 px-2" onClick={() => setDiscard(false)}>继续编辑</button>
       <button type="button" className="min-h-8 px-2 text-red-200" onClick={finish}>放弃修改</button>
     </div>}
     {scope === 'viewport' && <p className="text-amber-200">整图包含未框选内容，请检查隐私后再发送。</p>}
-    {capture.local && !capture.areas?.length && <p className="text-zinc-400">当前画面没有可定位的对象，仍可自由框选。</p>}
+    {!capture.areas?.length && <p className="text-zinc-400">当前画面没有可定位的对象，仍可自由框选。</p>}
     <div className={zoomed ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-    <SelectionSurface image={image} areas={capture.areas ?? []} boxes={boxes} focus={focus} ready={loaded}
+    <SelectionSurface agentBox={agentBox} picking={capture.picking} image={image} areas={capture.areas ?? []} boxes={boxes} focus={focus} ready={loaded}
       onLoad={el => { img.current = el; setLoaded(!!el) }} onSelect={select} onCancel={cancel} />
     </div>
     {zoomed && <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -211,7 +276,7 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
       <div className="min-w-0 flex-1 overflow-auto">
         <div className="flex min-h-8 items-center justify-between">
           <span className="font-medium text-zinc-200">修改意见</span>
-          {removed && <button type="button" disabled={boxes.length >= 9} className="flex items-center gap-1 text-cyan-200"
+          {removed && <button type="button" disabled={boxes.length >= 9 || !!removed.box.target && boxes.some(b => b.target === removed.box.target)} className="flex items-center gap-1 text-cyan-200"
             onClick={() => {
               const next = [...boxes]
               next.splice(removed.index, 0, removed.box)
@@ -236,12 +301,16 @@ export function AnnotationEditor({ image, source, owner, finish, initial, captur
             change(boxes.filter(b => b !== box))
           }}><X size={15} /></button>
           </div>
+          <ElementDetails box={box} toggle={() => {
+            setDirty(true)
+            setBoxes(prev => prev.map(b => b.id === box.id ? { ...b, includeElement: !b.includeElement } : b))
+          }} />
           <input ref={el => { if (el) inputs.current.set(box.id, el); else inputs.current.delete(box.id) }}
             className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-[13px] focus:border-cyan-300 focus:outline-none"
             value={box.comment} maxLength={500} aria-label={'标注 ' + (i + 1)}
             placeholder="想怎么改？" onFocus={() => setFocus(box.id)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey) e.preventDefault() }}
-            onChange={e => { setDirty(true); setBoxes(boxes.map(b => b === box ? { ...b, comment: e.target.value } : b)) }} />
+            onChange={e => { const comment = e.target.value; setDirty(true); setBoxes(prev => prev.map(b => b.id === box.id ? { ...b, comment } : b)) }} />
         </div>)}
       </div>
       <div className="flex w-1/3 max-w-56 flex-col gap-2 border-l border-zinc-800 pl-3">

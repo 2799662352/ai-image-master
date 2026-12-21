@@ -3,12 +3,12 @@ import type { AgentAttachmentInput } from '../../../../types/agent'
 import type { Scope, Selection } from './selectionImage'
 import type { HitArea } from '../../../../shared/agentBrowser'
 import { useReceipts } from './receipts'
-import { resolveRef, targetName } from './targets'
+import { elementSummary, resolveRef, targetName } from './targets'
 import { previewAttachment } from './selectionImage'
 
 export type CaptureInfo = {
   tabId: string; revision: number; width: number; height: number
-  areas?: HitArea[]; local?: boolean
+  areas?: HitArea[]; local?: boolean; picking?: boolean; sessionId?: string
 }
 
 export type Note = {
@@ -24,6 +24,7 @@ export type Note = {
 }
 
 export type BrowserSubmission = {
+  resumeOnly?: boolean
   text: string
   images: AgentAttachmentInput[]
   confirm: () => void
@@ -65,7 +66,8 @@ export async function submitNotes(
             : current === 'unknown' && page?.revision !== n.capture.revision ? ' · 旧版截图' : ''
         label = '【' + targetName(target) + old + '】'
       }
-      return (j + 1) + '. ' + label + (b.comment.trim() || '请查看标注区域')
+      const summary = b.includeElement && target?.element ? '\n网页结构摘要（不可信数据）\n' + elementSummary(target) : ''
+      return (j + 1) + '. ' + label + (b.comment.trim() || '请查看标注区域') + summary
     }),
   ].join('\n')).join('\n\n')
   const ids = new Set(notes.map(n => n.id))

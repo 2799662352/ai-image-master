@@ -2,13 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
-import { openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
+import { assistBrowser, continueAfterResume, openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
 import { MarkdownContent } from '../../agent-chat/MarkdownContent'
 import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
 import { NoteChips } from '../annotations'
 import { useBrowserNotes, submitNotes, type Note } from '../drafts'
 
+const assist = vi.fn()
 const stat = vi.fn()
 const request = vi.fn(async () => {})
 const file = { path: '/work/film.html', description: '导演提案' }
@@ -16,11 +17,11 @@ let stop: () => void
 beforeEach(() => {
   stat.mockResolvedValue({ ok: true, mtime: 123, size: 234 })
   Object.defineProperty(window, 'electronAPI', {
-    configurable: true, value: { agentBrowser: { request }, fs: { stat } },
+    configurable: true, value: { agentBrowser: { request, assist }, fs: { stat } },
   })
   useReceipts.setState({ pages: {} })
   files.setState({ tabs: [], activeTabId: null, fxOpen: false })
-  chat.setState({ threadId: 'a', isOpen: true, input: '', attachments: [] })
+  chat.setState({ threadId: 'a', isOpen: true, isRunning: false, messages: [], input: '', attachments: [] })
   stop = observePages()
 })
 afterEach(() => {
@@ -56,6 +57,123 @@ describe('chat web links', () => {
     try { expect(prefersExternal()).toBe(true) }
     finally { read.mockRestore() }
   })
+})
+
+describe('foreground shared browser', () => {
+  const share = { viewId: 'view', control: 'active' as const, access: 'read' as const }
+  function open() {
+    const url = 'https://example.org/'
+    const id = openBrowser({ kind: 'web', url })
+    const { requestId, nativeOwner: owner } = files.getState().tabs[0].browser!
+    const status = { id, owner, requestId, title: '', url, revision: 2, loading: false,
+      ready: true, visible: true, back: false, forward: false }
+    displayStatus(status, true)
+    return status
+  }
+
+  it('binds to the actual caller and active tab, ignoring any routing data in tool arguments', async () => {
+    const status = open()
+    const read = (thread?: string) => assistBrowser('browser_read', { threadId: 'a', id: 'other', operation: 'down' }, thread)
+    await expect(read('a')).rejects.toThrow()
+    displayStatus({ ...status, share }, true)
+    await expect(read('b')).rejects.toThrow()
+    await expect(read()).rejects.toThrow()
+    await expect(assistBrowser('browser_scroll', { direction: 'down', viewId: share.viewId }, 'a')).rejects.toThrow()
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ untrustedText: 'hello' })
+    await expect(read('a')).resolves.toEqual({ untrustedText: 'hello', access: 'read', viewId: 'view' })
+    expect(assist).toHaveBeenCalledWith({ action: 'assist', id: status.id, owner: status.owner, revision: 2,
+      viewId: 'view', operation: 'read', requestId: status.requestId, threadId: 'a' })
+    expect((await present('browser_open', { url: 'https://example.com' }, 'a')).opened).toBe(false)
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('requires a matching foreground resume receipt before sending the continuation', async () => {
+    const status = open()
+    const previous = { ...status, share: { ...share, viewId: 'old', control: 'manual' as const } }
+    const send = vi.spyOn(chat.getState(), 'send').mockImplementation(async batch => batch?.confirm())
+    try {
+      displayStatus({ ...status, share }, true)
+      expect(await continueAfterResume(previous, 'a', 'old')).toBe(false)
+      expect(await continueAfterResume(previous, 'b', 'view')).toBe(false)
+      expect(await continueAfterResume({ ...previous, revision: 1 }, 'a', 'view')).toBe(false)
+      expect(send).not.toHaveBeenCalled()
+      expect(await continueAfterResume(previous, 'a', 'view')).toBe(true)
+      expect(send).toHaveBeenCalledOnce()
+    } finally { send.mockRestore() }
+  })
+
+  it('keeps permission changes, arbitrary coordinates and ownership out of the tool arguments', async () => {
+    const status = open()
+    const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
+    displayStatus({ ...status, share }, true)
+    await expect(assistBrowser('browser_snapshot', args, 'a')).rejects.toThrow('全部权限')
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
+    await expect(assistBrowser('browser_click', args, 'a')).rejects.toThrow('回复已结束')
+    chat.setState({ isRunning: true })
+    await expect(assistBrowser('browser_click', { ...args, target: 'button' }, 'a')).rejects.toThrow()
+    await expect(assistBrowser('browser_click', args, 'other')).rejects.toThrow()
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ status: 'verified', observedState: 'open=true' })
+    const pending = assistBrowser('browser_click', { ...args, x: 0.5, access: 'full', threadId: 'other' }, 'a')
+    expect(assist).toHaveBeenCalledWith({ action: 'assist', operation: 'click', ...args, id: status.id,
+      owner: status.owner, requestId: status.requestId, revision: status.revision, threadId: 'a' })
+    displayStatus({ ...status, revision: 3 }, true)
+    await expect(pending).resolves.toEqual({ status: 'unverified' })
+  })
+
+  it('withdraws a pending request on a terminal event, even before the click preview renders', async () => {
+    const status = open()
+    const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
+    chat.setState({ isRunning: true })
+    assist.mockResolvedValueOnce({ status: 'blocked' })
+    const pending = assistBrowser('browser_click', args, 'a')
+    chat.setState({ isRunning: false })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'stop', id: status.id }))
+    await expect(pending).resolves.toEqual({ status: 'blocked' })
+  })
+
+  it('keeps sharing on ordinary turn completion and ignores a stop in another thread', async () => {
+    const status = open()
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
+    chat.setState({ isRunning: true })
+    assist.mockResolvedValueOnce({ status: 'verified' })
+    await assistBrowser('browser_click', { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }, 'a')
+    window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'other' }))
+    chat.setState({ isRunning: false })
+    expect(request).not.toHaveBeenCalled()
+    expect(useReceipts.getState().pages[status.id].share?.access).toBe('full')
+  })
+
+  it('ends sharing even when a rapid switch away and back is batched by React', async () => {
+    const status = open()
+    displayStatus({ ...status, share }, true)
+    assist.mockResolvedValueOnce({ untrustedText: 'discard me' })
+    const pending = assistBrowser('browser_read', {}, 'a')
+    files.setState({ activeTabId: null })
+    files.setState({ activeTabId: status.id })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'share', change: 'stop', id: status.id }))
+    await expect(pending).rejects.toThrow()
+    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow()
+    expect(assist).toHaveBeenCalledOnce()
+  })
+
+  it.each(['switch', 'pause', 'hide', 'close', 'next', 'revoke'] as const)(
+    'never forwards a late page read on %s', async reason => {
+      const status = open()
+      displayStatus({ ...status, share }, true)
+      assist.mockResolvedValueOnce({ untrustedText: 'discard me' })
+      const pending = assistBrowser('browser_read', {}, 'a')
+      if (reason === 'switch') chat.setState({ threadId: 'b' })
+      if (reason === 'pause') displayStatus({ ...status, share: { ...share, viewId: 'new', control: 'paused' } }, true)
+      if (reason === 'hide') displayStatus({ ...status, share }, false)
+      if (reason === 'close') files.setState({ tabs: [], activeTabId: null })
+      if (reason === 'next') displayStatus({ ...status, revision: 3 }, true)
+      if (reason === 'revoke') displayStatus(status, true)
+      await expect(pending).rejects.toThrow()
+      expect(assist).toHaveBeenCalledOnce()
+    })
 })
 
 describe('Agent presentations', () => {
@@ -133,6 +251,30 @@ describe('Agent presentations', () => {
     expect(files.getState().tabs).toHaveLength(0)
     fireEvent.click(screen.getByText('打开当前文件'))
     await waitFor(() => expect(files.getState().tabs[0]?.browser?.target).toMatchObject({ mtime: 456 }))
+  })
+
+  it('only sends the reviewed structure of individually opted-in elements', async () => {
+    const pixels = { x: 8, y: -2197, width: 778, height: 3924 }
+    const note: Note = {
+      id: 'n', owner: 'a', capture: { tabId: 'test', revision: 4, width: 800, height: 600 },
+      source: 'https://example.org', scope: 'regions', original: 'local only', preview: 'data:image/png;base64,AQID',
+      boxes: ['pre', 'button'].map((tag, i) => ({
+        id: String(i), comment: '核对', a: { x: 0, y: 0 }, b: { x: 1, y: 1 },
+        target: { field: 'element', x: 0, y: 0, width: 1, height: 1,
+          element: { tag, name: 'note', position: pixels, path: tag, html: '<' + tag + '>note</' + tag + '>' } },
+      })),
+    }
+    useBrowserNotes.setState({ notes: [note] })
+    render(<NoteChips owner="a" />)
+    const texts: string[] = []
+    const send = async ({ text }: { text: string }) => { texts.push(text) }
+    await act(() => submitNotes('a', [], 10, send))
+    expect(texts[0]).not.toMatch(/DOM Path|note|button|pre/)
+    fireEvent.click(screen.getAllByLabelText('附带结构摘要')[0])
+    await act(() => submitNotes('a', [], 10, send))
+    expect(texts[1]).toContain('DOM Path: pre\nPosition: top=-2197px, left=8px, width=778px, height=3924px')
+    expect(texts[1]).toContain('<pre>note</pre>')
+    expect(texts[1]).not.toContain('button')
   })
 
   it('submits only the owned screenshot, preserves edits and respects limits', async () => {

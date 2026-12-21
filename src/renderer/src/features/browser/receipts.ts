@@ -7,6 +7,7 @@ type Live = Receipt & {
   revision: number
   address?: string
   shotRefs?: PageStatus['shotRefs']
+  share?: PageStatus['share']
   mtime?: number
 }
 
@@ -33,14 +34,16 @@ export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
   const state = error ? 'failed' : !status.visible || !uncovered ? 'hidden'
     : !status.ready || status.loading ? 'loading' : 'displayed'
   const address = status.ready && status.url ? status.url : prev.address
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, revision, state, error, address, shotRefs: status.shotRefs, mtime: status.mtime } } }))
+  const share = state === 'displayed' ? status.share : undefined
+  const page: Live = { ...prev, revision, state, error, address, share, shotRefs: status.shotRefs, mtime: status.mtime }
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: page } }))
   return true
 }
 
 export function markDisplay(id: string, requestId: string, state: 'hidden' | 'failed', error?: string) {
   const prev = useReceipts.getState().pages[id]
   if (prev?.requestId !== requestId || (state === 'hidden' && prev.state === 'failed')) return
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state, error } } }))
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state, error, share: undefined } } }))
 }
 
 export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
