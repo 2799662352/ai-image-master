@@ -101,9 +101,15 @@ async function isImageDownloadRejection(response: Response): Promise<boolean> {
     const payload: unknown = await response.clone().json()
     if (!isJsonObject(payload) || !isJsonObject(payload.error)) return false
     const { type, code, param, message } = payload.error
-    return type === 'invalid_request_error' && code === 'invalid_value' && param === 'url'
-      && typeof message === 'string'
-      && /^(?:Unable to download content from the provided URL before the timeout\b|Failed to download file\b)/i.test(message.trim())
+    if (type !== 'invalid_request_error' || code !== 'invalid_value' || param !== 'url'
+      || typeof message !== 'string') return false
+
+    // The nested 403 is from the file host. The Responses request itself
+    // must still be a 400/422 validation error, never an HTTP 403.
+    const reason = message.trim()
+    return /^Unable to download content from the provided URL before the timeout\b/i.test(reason)
+      || /^Failed to download file\b/i.test(reason)
+      || /^Error while downloading file\.\s+Upstream status code:\s*403\.?$/i.test(reason)
   } catch {
     return false
   }
