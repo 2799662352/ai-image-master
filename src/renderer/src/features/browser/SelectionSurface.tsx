@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type CSSProperties } from 'react'
+import { MousePointer2 } from 'lucide-react'
 import type { HitArea } from '../../../../shared/agentBrowser'
 import { hitTarget, targetName, targetSelection } from './targets'
 import { rectOf, type Selection, type Point } from './selectionImage'
@@ -8,8 +9,8 @@ function boxStyle(t: HitArea): CSSProperties {
   return { left: t.x * 100 + '%', top: t.y * 100 + '%', width: t.width * 100 + '%', height: t.height * 100 + '%' }
 }
 
-export function SelectionSurface({ picking, image, areas, boxes, focus, ready, onLoad, onSelect, onCancel }: {
-  picking?: boolean; image: string; areas: HitArea[]; boxes: Selection[]; focus?: string; ready: boolean
+export function SelectionSurface({ agentBox, picking, image, areas, boxes, focus, ready, onLoad, onSelect, onCancel }: {
+  agentBox?: string; picking?: boolean; image: string; areas: HitArea[]; boxes: Selection[]; focus?: string; ready: boolean
   onLoad: (el: HTMLImageElement | null) => void; onSelect: (s: Selection) => void; onCancel: () => void
 }) {
   const surface = useRef<HTMLDivElement>(null)
@@ -118,6 +119,9 @@ export function SelectionSurface({ picking, image, areas, boxes, focus, ready, o
             className={'pointer-events-none absolute border-2 ' + (focus === box.id || box === drag
               ? 'border-sky-500 bg-sky-400/10 ring-1 ring-white' : 'border-sky-600')}
             style={{ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' }}>
+            {agentBox === box.id && <span className="absolute right-0 top-0 inline-flex items-center rounded bg-zinc-950 px-1 py-0.5 text-xs text-cyan-100 motion-safe:animate-in">
+              <MousePointer2 size={14} fill="currentColor" /> Agent
+            </span>}
             <span className="absolute grid size-5 place-items-center rounded-full bg-sky-700 font-semibold text-white ring-1 ring-white"
               style={{ top: r.y > 0.09 ? -20 : -1, left: r.x > 0.06 ? -10 : -1 }}>{i + 1}</span>
           </div>

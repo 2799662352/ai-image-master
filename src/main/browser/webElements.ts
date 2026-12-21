@@ -6,7 +6,7 @@ type Input = { operation: Operation; snapshotId?: string; target?: string; zoom?
 type Entry = { node: HTMLElement; item: BrowserElement; url?: string; path: string; hit: Element }
 type Frame = {
   id: string; viewport: string; entries: Map<string, Entry>
-  highlight?: Animation; cancel?: () => void; received?: boolean
+  highlight?: Animation; cursor?: HTMLElement; cancel?: () => void; received?: boolean
 }
 type Observation = {
   areas?: HitArea[]; elements?: BrowserElement[]; clipped?: boolean
@@ -21,6 +21,7 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
   const frame = world.__catFrame
   if (operation === 'clear' || operation === 'snapshot') {
     if (operation === 'clear' && frame?.id !== snapshotId) return
+    frame?.cursor?.remove()
     frame?.highlight?.cancel()
     frame?.cancel?.()
     delete world.__catFrame
@@ -188,12 +189,42 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
   const now = describe(node, target)
   if (!now || now.url !== entry.url || now.path !== entry.path || now.hit !== entry.hit ||
     JSON.stringify(now.item) !== JSON.stringify(item)) return
-  if (operation === 'preview') {
-    const outline = '3px solid Highlight'
-    frame.highlight = node.animate([{ outline, outlineOffset: '2px' }, { outline, outlineOffset: '2px' }], { duration: 61000 })
-  }
   const point = geometry(node)?.point
   if (!point) return
+  if (operation === 'preview') {
+    // A host React overlay would sit *under* the native guest. This purely
+    // decorative pointer has no events, page text, identifiers or privileges.
+    const cursor = document.createElement('div')
+    cursor.inert = true
+    cursor.setAttribute('aria-hidden', 'true')
+    cursor.style.cssText = 'all:initial;position:fixed;pointer-events:none!important;z-index:2147483647;width:24px;height:28px;contain:strict'
+    const flip = point.x > w - 25
+    const up = point.y > h - 29
+    cursor.style.left = (point.x - (flip ? 22 : 2)) + 'px'
+    cursor.style.top = (point.y - (up ? 26 : 2)) + 'px'
+    const shadow = cursor.attachShadow({ mode: 'closed' })
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    icon.setAttribute('viewBox', '0 0 24 28')
+    icon.style.cssText = 'width:24px;height:28px;pointer-events:none'
+    icon.style.transform = 'scale(' + (flip ? -1 : 1) + ',' + (up ? -1 : 1) + ')'
+    const arrow = document.createElementNS(icon.namespaceURI, 'path')
+    arrow.setAttribute('d', 'M2 2 L22 15 L13 16 L18 24 L13 26 L8 18 L3 24 Z')
+    arrow.setAttribute('fill', 'Highlight')
+    arrow.setAttribute('stroke', 'HighlightText')
+    arrow.setAttribute('stroke-width', '2')
+    arrow.setAttribute('stroke-linejoin', 'round')
+    icon.append(arrow)
+    shadow.append(icon)
+    frame.cursor = cursor
+    document.documentElement.append(cursor)
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const from = 'translate(' + Math.round((w / 2 - point.x) * .5) + 'px,' + Math.round((h / 2 - point.y) * .5) + 'px)'
+      cursor.animate([{ transform: from, opacity: .25 }, { transform: 'none', opacity: 1 }],
+        { duration: 320, easing: 'ease-out' })
+    }
+    const outline = '3px solid Highlight'
+    frame.highlight = node.animate([{ outline, outlineOffset: '2px' }, { outline, outlineOffset: '2px' }], { duration: 2000 })
+  }
   if (operation === 'arm') {
     // Electron takes integer view coordinates. Reject a rounded point hitting
     // a different element even if the original fractional centre still matches.

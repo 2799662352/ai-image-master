@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
 import { PageActions } from './pageActions'
@@ -74,7 +75,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     const { id, owner, error } = page
     if (!isVisible(page) || error || !page.ready) page.handoff.revoke()
     const share = page.handoff.state
-    if (share?.access !== 'click' || share.control !== 'active') page.actions.invalidate()
+    if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
     const status: PageStatus = {
       id, owner, error, revision: page.revision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
@@ -84,6 +85,22 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime, shotRefs: page.shotRefs,
     }
     host.send('agent-browser:status', status)
+  }
+
+  async function freezeSelection(page: Page, current: () => boolean) {
+    const wc = page.view.webContents
+    // The first select can arrive as the share bar resizes the native view.
+    // Let that resize settle before comparing the two maps around the bitmap.
+    await wait(80)
+    if (!current()) throw new Error('页面已变化，请重新框选')
+    const map = page.target.kind === 'web' ? webMap : proposalMap
+    const before = page.target.kind === 'file' ? undefined : await map(wc)
+    if (!current()) throw new Error('页面已变化，请重新框选')
+    const image = await wc.capturePage()
+    const after = before ? await map(wc) : undefined
+    if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
+    const targets = before && JSON.stringify(before) === JSON.stringify(after) ? before : undefined
+    return { selection: { image: image.toDataURL(), ...image.getSize(), targets } }
   }
 
   function hide(page: Page) {
@@ -291,18 +308,23 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         page.requestId === cmd.requestId && page.revision === cmd.revision
       if (cmd.action === 'share') {
         if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新确认。')
-        if (cmd.change === 'allowClick' && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
+        if (['allowFull', 'startFull'].includes(cmd.change) && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
         page.handoff.change(cmd)
         emit(page)
+        if (cmd.change === 'resume') return page.handoff.state?.viewId
         return
       }
       const native = page
       const { handoff, actions } = native
       try {
-        return await handoff.run(cmd, current, active => {
+        return await handoff.run(cmd, () => current() && win.isFocused(), active => {
           if (cmd.operation === 'snapshot') return actions.snapshot(cmd.viewId, active)
           if (cmd.operation === 'click') {
-            return actions.click(cmd, active, target => handoff.confirm(target, () => emit(native)))
+            return actions.click(cmd, active, target => handoff.previewClick(target, () => emit(native)))
+          }
+          if (cmd.operation === 'select') {
+            actions.invalidate()
+            return freezeSelection(native, active)
           }
           if (cmd.operation !== 'read') actions.invalidate()
           return sharedViewport(wc, cmd.operation)
@@ -311,7 +333,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         emit(page)
       }
     }
-    if (['back', 'forward', 'reload', 'navigate', 'capture'].includes(cmd.action) && page.handoff.state) {
+    const grant = page.handoff.state
+    const collaborate = cmd.action === 'capture' && grant?.access === 'full' && grant.control === 'active' &&
+      cmd.viewId === grant.viewId && page.revision === cmd.revision && page.requestId === cmd.requestId
+    if (['back', 'forward', 'reload', 'navigate', 'capture'].includes(cmd.action) && grant) {
       page.handoff.revoke()
       emit(page)
     }
@@ -351,23 +376,20 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         const current = () => visible === page && !wc.isDestroyed() && page.ready && !page.error
           && page.revision === cmd.revision && page.requestId === cmd.requestId && !wc.isLoadingMainFrame()
         if (!current()) throw new Error('页面正在变化，请稍后重试')
-        const map = page.target.kind === 'web' ? webMap : proposalMap
-        const before = cmd.action === 'capture' && page.target.kind !== 'file' ? await map(wc) : undefined
-        if (!current()) throw new Error('页面已变化，请重新框选')
-        const image = await wc.capturePage()
-        const after = before ? await map(wc) : undefined
-        if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
         if (cmd.action === 'thumbnail') {
+          const image = await wc.capturePage()
+          if (!current() || image.isEmpty()) throw new Error('页面已变化，请重新框选')
           const size = image.getSize()
           const width = Math.min(640, size.width, Math.max(1, Math.floor(size.width * 520 / size.height)))
           return 'data:image/jpeg;base64,' + image.resize({ width }).toJPEG(78).toString('base64')
         }
-        const targets = before && JSON.stringify(before) === JSON.stringify(after) ? before : undefined
+        const { selection } = await freezeSelection(page, current)
+        const { targets } = selection
         if (page.target.kind === 'html' && targets && !targets.clipped) {
           page.shotRefs = targets.refs
           emit(page)
         }
-        return { image: image.toDataURL(), targets }
+        return collaborate ? { ...selection, sessionId: randomUUID() } : selection
       }
     }
   })
@@ -377,6 +399,9 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     for (const p of pages.values()) close(p)
   }
   const updateVisibility = () => { if (visible) emit(visible) }
+  win.on('blur', () => {
+    if (visible?.handoff.state?.clicking && visible.handoff.takeOver()) emit(visible)
+  })
   win.on('show', updateVisibility)
   win.on('hide', updateVisibility)
   win.on('minimize', updateVisibility)

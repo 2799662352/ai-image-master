@@ -1,8 +1,9 @@
-import { isHtml, webAddress, type AssistCommand, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
+import { isHtml, webAddress, type AssistCommand, type PageStatus, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
 import { statWorkspaceFile, useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
 import { useBrowserNotes } from './drafts'
+import { annotateSelection, listSelection, openSelection, stopAnnotation } from './annotationAssist'
 import { purgeSnapshots } from './snapshots'
 import { beginDisplay, forgetDisplay, markDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
 
@@ -118,6 +119,7 @@ export function observePages() {
   const unsubscribe = useFileExplorerStore.subscribe((next, prev) => {
     if (next.activeTabId !== prev.activeTabId || (!next.fxOpen && prev.fxOpen) ||
       (next.fxCollapsed && !prev.fxCollapsed) || (next.fxViewerCollapsed && !prev.fxViewerCollapsed)) {
+      stopAnnotation()
       const previous = prev.tabs.find(t => t.id === prev.activeTabId)
       if (previous?.browser) stopSharing(previous.id, previous.browser.owner)
     }
@@ -146,13 +148,17 @@ export function observePages() {
   const stopTurn = (event: Event) => {
     const owner = (event as CustomEvent<string>).detail
     if (owner !== pageOwner()) return
+    stopAnnotation(owner)
     const page = sharedPage()
-    if (page?.share?.access === 'click' && page.share.control === 'active') stopSharing(page.id, owner)
+    if (page?.share && page.share.access === 'full' && page.share.control === 'active') stopSharing(page.id, owner)
   }
   window.addEventListener('catimation:browser-stop-turn', stopTurn)
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
-    if (prev.isOpen && !next.isOpen) stopSharing(useFileExplorerStore.getState().activeTabId, prev.threadId ?? 'new-chat')
+    if (prev.isOpen && !next.isOpen) {
+      stopAnnotation()
+      stopSharing(useFileExplorerStore.getState().activeTabId, prev.threadId ?? 'new-chat')
+    }
     const resetDraft = !prev.threadId && !next.threadId && prev.collabModeNavigationSequence !== next.collabModeNavigationSequence
     if (!resetDraft && prev.threadId === next.threadId) return
     const old = prev.threadId ?? 'new-chat'
@@ -161,6 +167,7 @@ export function observePages() {
     // unsent notes) while adopting this chat's real ID, or transfer it on switch.
     const adopt = !prev.threadId && !!next.threadId && prev.isRunning
       && next.messages.some(m => prev.messages.some(p => p.id === m.id && p.role === 'user'))
+    if (!adopt) stopAnnotation()
     if (!prev.threadId) {
       useBrowserNotes.setState(s => ({ notes: s.notes.flatMap(n => n.owner !== old ? [n] : adopt ? [{ ...n, owner }] : []) }))
     }
@@ -201,9 +208,29 @@ function sharedPage() {
   if (page?.share && page.owner === tab.browser.nativeOwner && page.requestId === tab.browser.requestId) return page
 }
 
+// Only the locally clicked hand-back control can send this fixed instruction.
+// Match both the old manual grant and the new native receipt before sending.
+export async function continueAfterResume(previous: PageStatus, owner: string, viewId: string) {
+  const chat = useAgentChatStore.getState()
+  const page = sharedPage()
+  const fx = useFileExplorerStore.getState()
+  if (!viewId || owner === 'new-chat' || chat.threadId !== owner || !chat.isOpen || !fx.fxOpen ||
+      fx.fxCollapsed || fx.fxViewerCollapsed || document.hidden || previous.share?.control !== 'manual' ||
+      previous.share.viewId === viewId || page?.id !== previous.id || page.state !== 'displayed' ||
+      page.owner !== previous.owner || page.revision !== previous.revision || page.requestId !== previous.requestId ||
+      page.share?.viewId !== viewId || page.share.control !== 'active') return false
+  let accepted = false
+  const submit = chat.isRunning ? chat.steer : chat.send
+  await submit({
+    resumeOnly: true, text: '我已交还当前网页，请重新读取页面并继续之前的任务。', images: [],
+    confirm: () => { accepted = true },
+  })
+  return accepted
+}
+
 /** The tool supplies no tab, owner or authority. Re-check foreground after IPC
  * too, as a thread switch can beat React's native-view cleanup. */
-export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click',
+export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
   params: Record<string, unknown>, threadId?: string) {
   const api = browserApi()
   const current = () => {
@@ -214,6 +241,19 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
     const page = sharedPage()
     return page?.state === 'displayed' ? page : undefined
   }
+  if (tool === 'browser_annotate' || tool === 'browser_select') {
+    const chat = useAgentChatStore.getState()
+    const fx = useFileExplorerStore.getState()
+    const id = fx.activeTabId
+    if (!id || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !chat.isRunning ||
+        !fx.fxOpen || fx.fxCollapsed || fx.fxViewerCollapsed || document.hidden ||
+        !fx.tabs.some(t => t.id === id && t.browser?.owner === threadId))
+      throw new Error('请先打开当前对话的浏览器并共享标注。')
+    if (tool === 'browser_annotate') return annotateSelection(threadId, id, params)
+    const selection = listSelection(threadId, id)
+    if (selection && params.viewId === undefined) return selection
+    if (!params.viewId) throw new Error('请用户允许 Agent 标注，或用全部权限共享网页并提供 viewId。')
+  }
   const page = current()
   if (!api || !threadId || !page?.share) throw new Error('本对话未共享可见网页。请用户在浏览器工具栏选择「共享」。')
   const { access, control, viewId } = page.share
@@ -223,8 +263,12 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
   let click: Pick<AssistCommand, 'target' | 'snapshotId'> | undefined
   if (tool === 'browser_read') operation = 'read'
   else if (tool === 'browser_handoff') operation = 'handoff'
+  else if (tool === 'browser_select') {
+    if (access !== 'full') throw new Error('请用户在共享栏开启「全部权限」，或在标注编辑器内允许 Agent 标注。')
+    operation = 'select'
+  }
   else if (tool === 'browser_snapshot' || tool === 'browser_click') {
-    if (access !== 'click') throw new Error('需要用户在共享栏选择「允许点击」。')
+    if (access !== 'full') throw new Error('需要用户在共享栏选择「全部权限」。')
     if (tool === 'browser_click') {
       if (!useAgentChatStore.getState().isRunning) throw new Error('当前回复已结束，无法请求点击。')
       const { target, snapshotId } = params
@@ -239,9 +283,9 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
     throw new Error('需要用户允许翻页，仅支持向上或向下。')
   }
   const { id, owner, revision, requestId } = page
-  // A terminal event can arrive before the native review is even on screen.
-  // Watch only while this click is outstanding, leaving ordinary turns shared.
-  const unsubscribe = operation === 'click' ? useAgentChatStore.subscribe((next, prev) => {
+  // A terminal event can arrive before the native preview is even on screen.
+  // Watch only during native dispatch or capture, leaving ordinary turns shared.
+  const unsubscribe = operation === 'click' || operation === 'select' ? useAgentChatStore.subscribe((next, prev) => {
     if (prev.isRunning && !next.isRunning && next.threadId === threadId && current()?.share?.viewId === viewId)
       stopSharing(id, threadId)
   }) : undefined
@@ -258,7 +302,20 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
     throw new Error('共享已结束或页面已切换。')
   }
   if (result.handedOff) return { handedOff: true }
-  return { ...result, viewId, access }
+  if (operation === 'select') {
+    const target = useFileExplorerStore.getState().tabs.find(t => t.id === id)?.browser?.target
+    const frozen = result.selection
+    if (!frozen || !target || !useAgentChatStore.getState().isRunning) throw new Error('无法进入标注。')
+    const { image, width, height, targets } = frozen
+    const source = target.kind === 'web' ? new URL(page.address || target.url).origin : nameOf(target.path)
+    return openSelection(threadId, { image, source, capture: {
+      tabId: id, revision, width, height, local: target.kind !== 'web', picking: false,
+      sessionId: crypto.randomUUID(), areas: targets?.clipped ? undefined : targets?.areas,
+    } })
+  }
+  // Never forward a host-only capture (even on an unexpected IPC response).
+  const { selection: _private, ...publicResult } = result
+  return { ...publicResult, viewId, access }
 }
 
 type FileBridge = { fs: { stat(path: string): Promise<{ ok: boolean; size: number; mtime: number }> } }

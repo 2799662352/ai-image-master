@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
-import { assistBrowser, openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
+import { assistBrowser, continueAfterResume, openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
 import { MarkdownContent } from '../../agent-chat/MarkdownContent'
 import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
@@ -88,29 +88,44 @@ describe('foreground shared browser', () => {
     expect(files.getState().tabs).toHaveLength(1)
   })
 
-  it('keeps click approval, arbitrary coordinates and ownership out of the tool arguments', async () => {
+  it('requires a matching foreground resume receipt before sending the continuation', async () => {
+    const status = open()
+    const previous = { ...status, share: { ...share, viewId: 'old', control: 'manual' as const } }
+    const send = vi.spyOn(chat.getState(), 'send').mockImplementation(async batch => batch?.confirm())
+    try {
+      displayStatus({ ...status, share }, true)
+      expect(await continueAfterResume(previous, 'a', 'old')).toBe(false)
+      expect(await continueAfterResume(previous, 'b', 'view')).toBe(false)
+      expect(await continueAfterResume({ ...previous, revision: 1 }, 'a', 'view')).toBe(false)
+      expect(send).not.toHaveBeenCalled()
+      expect(await continueAfterResume(previous, 'a', 'view')).toBe(true)
+      expect(send).toHaveBeenCalledOnce()
+    } finally { send.mockRestore() }
+  })
+
+  it('keeps permission changes, arbitrary coordinates and ownership out of the tool arguments', async () => {
     const status = open()
     const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
     displayStatus({ ...status, share }, true)
-    await expect(assistBrowser('browser_snapshot', args, 'a')).rejects.toThrow('允许点击')
-    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    await expect(assistBrowser('browser_snapshot', args, 'a')).rejects.toThrow('全部权限')
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
     await expect(assistBrowser('browser_click', args, 'a')).rejects.toThrow('回复已结束')
     chat.setState({ isRunning: true })
     await expect(assistBrowser('browser_click', { ...args, target: 'button' }, 'a')).rejects.toThrow()
     await expect(assistBrowser('browser_click', args, 'other')).rejects.toThrow()
     expect(assist).not.toHaveBeenCalled()
     assist.mockResolvedValueOnce({ status: 'verified', observedState: 'open=true' })
-    const pending = assistBrowser('browser_click', { ...args, x: 0.5, reviewId: 'fake', threadId: 'other' }, 'a')
+    const pending = assistBrowser('browser_click', { ...args, x: 0.5, access: 'full', threadId: 'other' }, 'a')
     expect(assist).toHaveBeenCalledWith({ action: 'assist', operation: 'click', ...args, id: status.id,
       owner: status.owner, requestId: status.requestId, revision: status.revision, threadId: 'a' })
     displayStatus({ ...status, revision: 3 }, true)
     await expect(pending).resolves.toEqual({ status: 'unverified' })
   })
 
-  it('withdraws a pending request on a terminal event, even before the approval UI renders', async () => {
+  it('withdraws a pending request on a terminal event, even before the click preview renders', async () => {
     const status = open()
     const args = { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }
-    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
     chat.setState({ isRunning: true })
     assist.mockResolvedValueOnce({ status: 'blocked' })
     const pending = assistBrowser('browser_click', args, 'a')
@@ -121,14 +136,14 @@ describe('foreground shared browser', () => {
 
   it('keeps sharing on ordinary turn completion and ignores a stop in another thread', async () => {
     const status = open()
-    displayStatus({ ...status, share: { ...share, access: 'click' } }, true)
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
     chat.setState({ isRunning: true })
     assist.mockResolvedValueOnce({ status: 'verified' })
     await assistBrowser('browser_click', { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }, 'a')
     window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'other' }))
     chat.setState({ isRunning: false })
     expect(request).not.toHaveBeenCalled()
-    expect(useReceipts.getState().pages[status.id].share?.access).toBe('click')
+    expect(useReceipts.getState().pages[status.id].share?.access).toBe('full')
   })
 
   it('ends sharing even when a rapid switch away and back is batched by React', async () => {

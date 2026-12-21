@@ -23,23 +23,23 @@ export type BrowserElement = {
   state?: string
 }
 export type ClickStatus = 'verified' | 'unverified' | 'blocked' | 'stale'
-export type ClickReview = { id: string; label: string; ref: string; destination?: string }
+export type ClickPreview = { label: string; ref: string; destination?: string }
 export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
-export type CaptureResult = { image: string; targets?: TargetMap }
+export type CaptureResult = { image: string; targets?: TargetMap; sessionId?: string }
 export type PageShare = {
   viewId: string
-  access: 'read' | 'scroll' | 'click'
+  access: 'read' | 'scroll' | 'full'
   control: 'active' | 'paused' | 'manual'
-  lastAction?: 'read' | 'up' | 'down' | 'snapshot' | 'click'
-  review?: ClickReview
-  clicking?: string
+  lastAction?: 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
+  waiting?: boolean
+  clicking?: ClickPreview
   outcome?: ClickStatus
 }
-export type ShareChange = 'start' | 'allowClick' | 'approveClick' | 'denyClick' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
+export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'
-  operation: 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click'
+  operation: 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
   snapshotId?: string
   target?: string
   viewId: string
@@ -61,10 +61,10 @@ type PreviewCommand = PageKey & (
   | { action: 'navigate'; url: string }
   | { action: 'locate'; requestId: string; revision: number; ref: ShotRef }
   | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
-  | { action: 'capture' | 'thumbnail'; revision: number; requestId: string }
+  | { action: 'capture' | 'thumbnail'; revision: number; requestId: string; viewId?: string }
 )
 export type PageCommand = PreviewCommand | AssistCommand
-  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string; reviewId?: string })
+  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string })
 export interface PageStatus extends PageKey {
   title: string
   url: string
@@ -80,8 +80,12 @@ export interface PageStatus extends PageKey {
   shotRefs?: ShotRef[]
   share?: PageShare
 }
+// The host alone handles the screenshot. No image is part of the model-facing result.
+export type BrowserAssistResult = ViewportResult & {
+  selection?: CaptureResult & { width: number; height: number }
+}
 export interface BrowserBridge {
-  assist(command: AssistCommand): Promise<ViewportResult>
+  assist(command: AssistCommand): Promise<BrowserAssistResult>
   request(command: Exclude<PageCommand, AssistCommand>): Promise<string | CaptureResult | void>
   subscribe(listener: (status: PageStatus) => void): () => void
 }

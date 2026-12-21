@@ -23,6 +23,7 @@ beforeEach(() => {
     value: { agent: { sendMessage, steer }, attachments: { listTree: vi.fn(async () => []) } },
   })
   chat.setState({ threadId: 'A', messages: [], threadSlices: {}, attachments: [], pendingReferences: [],
+    pendingCanvasContext: null, pendingWorkbenchNoticesByThread: {},
     input: '请按批注调整', isRunning: false, runningByThread: {}, failedSendSnapshots: {}, error: undefined })
   draft.setState({ notes: [note('n')] })
   stop = observePages()
@@ -37,6 +38,27 @@ afterEach(() => {
 })
 
 describe('browser draft admission', () => {
+  it.each(['send', 'steer'] as const)('isolates resume from unsent drafts on successful and rejected %s', async method => {
+    const api = method === 'steer' ? steer : sendMessage
+    const unsent = {
+      input: '保留输入', attachments: [{ name: 'private.png' } as never], pendingReferences: [{ path: 'private' } as never],
+      pendingCanvasContext: 'private canvas', pendingWorkbenchNoticesByThread: { A: ['private notice'] },
+    }
+    chat.setState({ ...unsent, isRunning: method === 'steer' })
+    const confirm = vi.fn()
+    const batch = { resumeOnly: true, text: '继续', images: [], confirm }
+    api.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ threadId: 'A' })
+    await chat.getState()[method](batch)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(chat.getState()).toMatchObject({ ...unsent, messages: [] })
+    await chat.getState()[method](batch)
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(notes()).toHaveLength(1)
+    expect(chat.getState()).toMatchObject(unsent)
+    for (const [params] of api.mock.calls)
+      expect(params).toMatchObject({ threadId: 'A', content: '继续', attachments: [], references: [] })
+  })
+
   it('keeps the original batch editable on failure, never attaches the original and retries once', async () => {
     sendMessage.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ threadId: 'A' })
     await submitNotes('A', [], 20, chat.getState().send)

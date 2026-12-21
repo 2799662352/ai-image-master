@@ -352,6 +352,8 @@ export class AgentToolExecutor {
         return this.openImageViewer(params as OpenImageViewerToolParams)
       case 'browser_read':
       case 'browser_snapshot':
+      case 'browser_select':
+      case 'browser_annotate':
       case 'browser_click':
       case 'browser_scroll':
       case 'browser_handoff':

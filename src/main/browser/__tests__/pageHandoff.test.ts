@@ -73,49 +73,56 @@ describe('per-page browser grants', () => {
       await expect(run()).resolves.toBeDefined()
     })
 
-  it('requires a distinct grant, consumes one answer and rejects concurrent work across resume', async () => {
-    const { page, change, cmd, run } = fixture()
-    change('start')
-    await expect(run(cmd('snapshot'))).rejects.toThrow()
-    change('allowScroll')
-    await expect(run(cmd('click'))).rejects.toThrow()
-    change('allowClick')
-    const action = cmd('click')
-    const review = () => page.confirm({ ref: 'e1', label: 'Expand' }, () => {})
-    const request = page.run(action, () => true, async () => ({ status: await review() ? 'verified' : 'blocked' }))
-    const answer = { ...action, action: 'share' as const, change: 'approveClick' as const, reviewId: page.state?.review?.id }
-    expect(answer.reviewId).toBeTruthy()
-    expect(() => page.change({ ...answer, reviewId: 'old' })).toThrow()
-    expect(() => page.change({ ...answer, threadId: 'another' })).toThrow()
-    page.change(answer)
-    expect(() => page.change(answer)).toThrow()
-    await expect(request).resolves.toMatchObject({ status: 'verified' })
-    const again = page.run(action, () => true, async () => ({ status: await review() ? 'verified' : 'blocked' }))
-    expect(() => page.change(answer)).toThrow()
-    page.takeOver()
-    change('resume')
-    const duplicate = run(cmd('snapshot'))
-    await expect(again).resolves.toEqual({ status: 'blocked' })
-    await expect(duplicate).rejects.toThrow('等待')
-    expect(page.state?.review).toBeUndefined()
-    await expect(run(action)).rejects.toThrow()
-    await expect(run(cmd('snapshot'))).resolves.toBeDefined()
-  })
-
-  it('expires a pending review without authorizing an action', async () => {
+  it('automatically previews successive clicks with a single full grant', async () => {
     vi.useFakeTimers()
     try {
-      const { page, change, cmd } = fixture()
+      const { page, change, cmd, run } = fixture()
       change('start')
-      change('allowClick')
-      const request = page.run(cmd('click'), () => true, async () => ({
-        status: await page.confirm({ ref: 'e1', label: 'test' }, () => {}) ? 'verified' : 'blocked',
-      }))
-      await vi.advanceTimersByTimeAsync(60_000)
-      await expect(request).resolves.toEqual({ status: 'blocked' })
-      expect(page.state?.review).toBeUndefined()
+      await expect(run(cmd('snapshot'))).rejects.toThrow()
+      change('allowScroll')
+      await expect(run(cmd('click'))).rejects.toThrow()
+      await expect(run(cmd('select'))).rejects.toThrow()
+      change('allowFull')
+      await expect(run(cmd('select'))).resolves.toBeDefined()
+      const action = cmd('click')
+      await expect(run({ ...action, threadId: 'other' })).rejects.toThrow()
+      for (const label of ['Expand', 'Next']) {
+        const target = { ref: 'e1', label }
+        const notify = vi.fn()
+        const request = page.run(action, () => true, async () => ({
+          status: await page.previewClick(target, notify) ? 'verified' : 'blocked',
+        }))
+        expect(notify).toHaveBeenCalledOnce()
+        expect(page.state?.clicking).toEqual(target)
+        await expect(run(cmd('snapshot'))).rejects.toThrow('等待')
+        await vi.advanceTimersByTimeAsync(850)
+        await expect(request).resolves.toEqual({ status: 'verified' })
+        expect(page.state?.clicking).toBeUndefined()
+      }
     } finally { vi.useRealTimers() }
   })
+
+  it.each(['pause', 'readOnly', 'stop', 'takeOver', 'handoff'] as const)(
+    'interrupts a click immediately across %s without leaking into the next grant', async mode => {
+      const { page, change, cmd, run } = fixture()
+      change('startFull')
+      const action = cmd('click')
+      const pending = page.run(action, () => true, async () => ({
+        status: await page.previewClick({ ref: 'e1', label: 'test' }, () => {}) ? 'verified' : 'blocked',
+      }))
+      if (mode === 'handoff') {
+        await run(cmd('handoff'))
+        expect(page.state?.waiting).toBe(true)
+      } else change(mode)
+      if (mode === 'readOnly') change('allowFull')
+      else if (mode === 'stop') change('startFull')
+      else change('resume')
+      await expect(pending).resolves.toEqual({ status: 'blocked' })
+      expect(page.state?.clicking).toBeUndefined()
+      expect(page.state?.waiting).toBeUndefined()
+      await expect(run(action)).rejects.toThrow()
+      await expect(run(cmd('snapshot'))).resolves.toBeDefined()
+    })
 
   it('discards results when the window is no longer visible', async () => {
     const { page, change, cmd, execute } = fixture()

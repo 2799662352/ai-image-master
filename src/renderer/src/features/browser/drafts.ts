@@ -8,7 +8,7 @@ import { previewAttachment } from './selectionImage'
 
 export type CaptureInfo = {
   tabId: string; revision: number; width: number; height: number
-  areas?: HitArea[]; local?: boolean; picking?: boolean
+  areas?: HitArea[]; local?: boolean; picking?: boolean; sessionId?: string
 }
 
 export type Note = {
@@ -24,6 +24,7 @@ export type Note = {
 }
 
 export type BrowserSubmission = {
+  resumeOnly?: boolean
   text: string
   images: AgentAttachmentInput[]
   confirm: () => void

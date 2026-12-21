@@ -1,23 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { MouseInputEvent, WebContents } from 'electron'
-import type { AssistCommand, ClickReview, ViewportResult } from '../../shared/agentBrowser'
+import type { AssistCommand, ClickPreview, ViewportResult } from '../../shared/agentBrowser'
 import { observeElements } from './webElements'
 
 type Point = { x: number; y: number }
-type Confirm = (target: Omit<ClickReview, 'id'>) => Promise<boolean>
+type Preview = (target: ClickPreview) => Promise<boolean>
 
 /** One instance per WebContentsView. Never use a global flag, focus change
  * or grace interval to suppress manual takeover. */
 export class PageActions {
   private frame?: { viewId: string; snapshotId: string }
+  private previewId?: string
   private sending?: Point
 
   constructor(private wc: WebContents) {}
 
   invalidate() {
-    const id = this.frame?.snapshotId
+    const id = this.frame?.snapshotId ?? this.previewId
     this.frame = undefined
+    this.previewId = undefined
     if (id) void observeElements(this.wc, { operation: 'clear', snapshotId: id })
   }
 
@@ -56,13 +58,14 @@ export class PageActions {
     return { snapshotId, elements: result.elements, truncated: result.clipped }
   }
 
-  async click(cmd: AssistCommand, active: () => boolean, confirm: Confirm): Promise<ViewportResult> {
+  async click(cmd: AssistCommand, active: () => boolean, showPreview: Preview): Promise<ViewportResult> {
     const { viewId, snapshotId, target } = cmd
     const stale = { status: 'stale' } as const
     const uncertain = { status: 'unverified' } as const
     if (!snapshotId || !target || !/^e[1-9]\d{0,2}$/.test(target) ||
       this.frame?.viewId !== viewId || this.frame.snapshotId !== snapshotId) return stale
     this.frame = undefined
+    this.previewId = snapshotId
     const wc = this.wc
     const read = (operation: 'preview' | 'check' | 'arm' | 'result' | 'clear', zoom?: number) =>
       observeElements(wc, { operation, snapshotId, target, zoom })
@@ -70,10 +73,9 @@ export class PageActions {
     try {
       const preview = await read('preview')
       if (!preview?.item || !active()) return stale
-      if (!await confirm({ label: preview.item.label, ref: target, destination: preview.destination }) || !active())
+      if (!await showPreview({ label: preview.item.label, ref: target, destination: preview.destination }) || !active())
         return { status: 'blocked' }
 
-      // The review is inline, so the viewport must keep its dimensions.
       // Move first: hover menus can cover or replace the original target.
       const before = await read('check')
       if (!before?.point || !active()) return stale
@@ -100,6 +102,7 @@ export class PageActions {
     } catch {
       return sent ? uncertain : stale
     } finally {
+      this.previewId = undefined
       void read('clear')
     }
   }

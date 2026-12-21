@@ -4,11 +4,11 @@ import { webAddress, MAX_LIVE_PAGES, type PageCommand, type PageStatus, type Sha
 import { useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { anchorAt, WorkspaceMenu, workspaceDialogVisible, type MenuAnchor } from '../file-explorer/WorkspaceMenu'
-import { browserApi, nameOf, pageOwner, patchTab, prefersExternal, setExternal } from './pages'
+import { browserApi, continueAfterResume, nameOf, pageOwner, patchTab, prefersExternal, setExternal } from './pages'
 import { displayStatus, markDisplay, useReceipts } from './receipts'
 import { ShareBar } from './ShareBar'
 import { AnnotationEditor } from './annotations'
-import type { CaptureInfo } from './drafts'
+import { bindOpener, type FrozenPage } from './annotationAssist'
 import { rememberSnapshot, snapshotFor, snapshotKey } from './snapshots'
 
 function PageLimit({ owner, current, retry }: { owner: string; current: string; retry: () => void }) {
@@ -79,7 +79,10 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const shareRow = useRef<HTMLDivElement>(null)
   const [frozenHeight, setFrozenHeight] = useState<number>()
   const capturing = frozenHeight !== undefined
-  const [shot, setShot] = useState<{ image: string; source: string; capture: CaptureInfo }>()
+  const [shot, setShot] = useState<FrozenPage>()
+  useLayoutEffect(() => {
+    if (!shot && !capturing) return bindOpener({ tabId: id, owner: conversation, open: setShot })
+  }, [id, conversation, shot, capturing])
   const viewport = useRef<HTMLDivElement>(null)
   const uncovered = useRef(false)
   const canShow = () => {
@@ -206,14 +209,16 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     confirmShare(undefined)
     shareButton.current?.focus()
   }
-  function changeShare(change: ShareChange) {
+  function changeShare(change: ShareChange, sendContinue = false) {
     if (!api || !status || pageOwner() !== conversation || (change !== 'stop' && !canShow())) return
     setError('')
     cancelShare()
     void api.request({ id, owner, action: 'share', change, requestId, revision: status.revision,
-      viewId: status.share?.viewId, reviewId: status.share?.review?.id, threadId: conversation }).catch(() => {
-      setError('页面已变化，请重新确认共享状态。')
-    })
+      viewId: status.share?.viewId, threadId: conversation }).then(async result => {
+      if (!sendContinue || change !== 'resume' || !canShow() || pageOwner() !== conversation) return
+      const accepted = typeof result === 'string' && await continueAfterResume(status, conversation, result)
+      if (!accepted && canShow() && pageOwner() === conversation) setError('继续指令未发送，请核对共享状态。')
+    }, () => setError('页面已变化，请重新确认共享状态。'))
   }
 
   function command(action: 'reload' | 'back' | 'forward') {
@@ -244,11 +249,12 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     confirmShare(undefined)
     setError('')
     try {
-      const result = await api.request({ id, owner, requestId, action: 'capture', revision: status.revision })
+      const result = await api.request({ id, owner, requestId, action: 'capture', revision: status.revision, viewId: status.share?.viewId })
       if (!result || typeof result === 'string' || !canShow()) return
       const capture = {
         tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
         areas: result.targets?.clipped ? undefined : result.targets?.areas, local: target.kind !== 'web', picking,
+        sessionId: result.sessionId,
       }
       setShot({ image: result.image, capture, source: target.kind !== 'web'
         ? nameOf(target.path) + ' · ' + new Date(status.mtime!).toLocaleString()
@@ -323,6 +329,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     </div>
     <div ref={shareRow} className="shrink-0" style={{ height: frozenHeight }}>
       {!capturing && (sharing || confirming) && <ShareBar canClick={target.kind !== 'file'} share={sharing} change={changeShare} cancel={cancelShare}
+        resumeAndContinue={conversation === 'new-chat' ? undefined : () => changeShare('resume', true)}
         source={target.kind === 'web' ? source ? new URL(source).origin : '当前网页' : nameOf(target.path)} />}
     </div>
     {(error || status?.error || !api) && <div role="alert" className="shrink-0 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
@@ -332,7 +339,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     </div>}
     {blank ? <div className="mx-auto mt-[min(14vh,128px)] flex w-full max-w-md flex-col items-start gap-4 overflow-auto px-6 pb-6">
       <OpenPages owner={conversation} current={id} />
-      <p className="text-xs text-zinc-400">浏览内容不会自动发给 Agent。「共享」可授权读取、翻页或逐次确认点击。「点选元素」和「标注」只创建草稿。</p>
+      <p className="text-xs text-zinc-400">选择「共享」可让 Agent 只读当前页，或授予全部权限自动翻页、点击和协作标注。你可以随时接管。</p>
       <label className="flex items-center gap-2 text-xs text-zinc-300">
         <input type="checkbox" checked={external} onChange={e => { setPreference(e.target.checked); setExternal(e.target.checked) }} />
         聊天中的网页链接默认用系统浏览器打开
