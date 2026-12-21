@@ -5,6 +5,18 @@ import { once } from 'node:events'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
+// Geometry and annotation pixels are asserted in CSS pixels. Windows runners
+// may start at 80% or 90% zoom depending on the virtual desktop.
+test.beforeEach(async ({ electronApp, page }) => {
+  await page.waitForLoadState('domcontentloaded')
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+    host.webContents.setZoomFactor(1)
+    host.setContentSize(1384, 861)
+  })
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1384)
+})
+
 test('Agent browser shares the rendered page with annotation, preserves tabs and releases guests', async ({ page, electronApp }) => {
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
