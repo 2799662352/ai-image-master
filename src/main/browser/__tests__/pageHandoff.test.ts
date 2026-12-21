@@ -1,0 +1,84 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { AssistCommand, ShareChange } from '../../../shared/agentBrowser'
+import { PageHandoff } from '../pageHandoff'
+
+function fixture() {
+  const page = new PageHandoff()
+  const scope = { id: 'tab', owner: 'native', revision: 3, requestId: 'request', threadId: 'chat' }
+  const change = (change: ShareChange, threadId = 'chat') => page.change({
+    ...scope, threadId, change, action: 'share', viewId: page.state?.viewId,
+  })
+  const cmd = (operation: AssistCommand['operation'] = 'read'): AssistCommand => ({
+    ...scope, operation, action: 'assist', viewId: page.state?.viewId ?? '',
+  })
+  const execute = vi.fn(async () => ({ untrustedText: 'Visible' }))
+  const run = (args = cmd()) => page.run(args, () => true, execute)
+  return { page, change, cmd, run, execute }
+}
+
+describe('per-page browser grants', () => {
+  it('starts private and rejects stale, unowned, hidden or unauthorized requests before reading', async () => {
+    const { page, change, cmd, run, execute } = fixture()
+    await expect(run()).rejects.toThrow()
+    expect(() => change('allowScroll')).toThrow()
+    change('start')
+    for (const bad of [{ threadId: '' }, { threadId: 'other' }, { revision: 4 }, { requestId: 'old' }, { viewId: 'old' }]) {
+      await expect(run({ ...cmd(), ...bad })).rejects.toThrow()
+    }
+    await expect(page.run(cmd(), () => false, execute)).rejects.toThrow()
+    await expect(run(cmd('down'))).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+    await expect(run()).resolves.toEqual({ untrustedText: 'Visible' })
+    change('allowScroll')
+    await expect(run(cmd('up'))).resolves.toBeDefined()
+    await expect(run({ ...cmd(), operation: 'resume' as never })).rejects.toThrow()
+    change('readOnly')
+    await expect(run(cmd('up'))).rejects.toThrow()
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
+
+  it('only promotes the new chat once and never accepts the placeholder caller', async () => {
+    const { change, cmd, run } = fixture()
+    change('start', 'new-chat')
+    await expect(run({ ...cmd(), threadId: 'new-chat' })).rejects.toThrow()
+    await expect(run()).rejects.toThrow()
+    change('adopt')
+    await expect(run()).resolves.toBeDefined()
+    expect(() => change('adopt', 'other')).toThrow()
+  })
+
+  it.each(['pause', 'takeOver', 'stop', 'hide', 'handoff', 'input'] as const)(
+    'drops an in-flight result across %s and even immediate re-grant', async mode => {
+      const { page, change, cmd, run, execute } = fixture()
+      change('start')
+      change('allowScroll')
+      const previous = cmd('down')
+      const pending = run()
+      const duplicate = run()
+      if (mode === 'hide') page.revoke()
+      else if (mode === 'handoff') void run(cmd('handoff'))
+      else if (mode === 'input') page.takeOver()
+      else change(mode)
+      const blocked = run()
+      if (page.state) {
+        expect(() => change('allowScroll')).toThrow()
+        change('resume')
+        expect(page.state?.access).toBe('scroll')
+      } else change('start')
+      await expect(pending).rejects.toThrow()
+      await expect(duplicate).rejects.toThrow()
+      await expect(blocked).rejects.toThrow()
+      await expect(run(previous)).rejects.toThrow()
+      expect(execute).toHaveBeenCalledTimes(1)
+      await expect(run()).resolves.toBeDefined()
+    })
+
+  it('discards results when the window is no longer visible', async () => {
+    const { page, change, cmd, execute } = fixture()
+    change('start')
+    let visible = true
+    const read = page.run(cmd(), () => visible, execute)
+    visible = false
+    await expect(read).rejects.toThrow()
+  })
+})

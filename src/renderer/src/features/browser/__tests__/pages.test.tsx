@@ -2,13 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileExplorerStore as files } from '../../file-explorer/store'
 import { useAgentChatStore as chat } from '../../agent-chat/store'
-import { openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
+import { assistBrowser, openBrowser, observePages, present, prefersExternal, setExternal } from '../pages'
 import { MarkdownContent } from '../../agent-chat/MarkdownContent'
 import { displayStatus, useReceipts } from '../receipts'
 import { DeliveryCards } from '../DeliveryCards'
 import { NoteChips } from '../annotations'
 import { useBrowserNotes, submitNotes, type Note } from '../drafts'
 
+const assist = vi.fn()
 const stat = vi.fn()
 const request = vi.fn(async () => {})
 const file = { path: '/work/film.html', description: '导演提案' }
@@ -16,7 +17,7 @@ let stop: () => void
 beforeEach(() => {
   stat.mockResolvedValue({ ok: true, mtime: 123, size: 234 })
   Object.defineProperty(window, 'electronAPI', {
-    configurable: true, value: { agentBrowser: { request }, fs: { stat } },
+    configurable: true, value: { agentBrowser: { request, assist }, fs: { stat } },
   })
   useReceipts.setState({ pages: {} })
   files.setState({ tabs: [], activeTabId: null, fxOpen: false })
@@ -56,6 +57,65 @@ describe('chat web links', () => {
     try { expect(prefersExternal()).toBe(true) }
     finally { read.mockRestore() }
   })
+})
+
+describe('foreground shared browser', () => {
+  const share = { viewId: 'view', control: 'active' as const, access: 'read' as const }
+  function open() {
+    const url = 'https://example.org/'
+    const id = openBrowser({ kind: 'web', url })
+    const { requestId, nativeOwner: owner } = files.getState().tabs[0].browser!
+    const status = { id, owner, requestId, title: '', url, revision: 2, loading: false,
+      ready: true, visible: true, back: false, forward: false }
+    displayStatus(status, true)
+    return status
+  }
+
+  it('binds to the actual caller and active tab, ignoring any routing data in tool arguments', async () => {
+    const status = open()
+    const read = (thread?: string) => assistBrowser('browser_read', { threadId: 'a', id: 'other', operation: 'down' }, thread)
+    await expect(read('a')).rejects.toThrow()
+    displayStatus({ ...status, share }, true)
+    await expect(read('b')).rejects.toThrow()
+    await expect(read()).rejects.toThrow()
+    await expect(assistBrowser('browser_scroll', { direction: 'down', viewId: share.viewId }, 'a')).rejects.toThrow()
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ untrustedText: 'hello' })
+    await expect(read('a')).resolves.toEqual({ untrustedText: 'hello', access: 'read', viewId: 'view' })
+    expect(assist).toHaveBeenCalledWith({ action: 'assist', id: status.id, owner: status.owner, revision: 2,
+      viewId: 'view', operation: 'read', requestId: status.requestId, threadId: 'a' })
+    expect((await present('browser_open', { url: 'https://example.com' }, 'a')).opened).toBe(false)
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('ends sharing even when a rapid switch away and back is batched by React', async () => {
+    const status = open()
+    displayStatus({ ...status, share }, true)
+    assist.mockResolvedValueOnce({ untrustedText: 'discard me' })
+    const pending = assistBrowser('browser_read', {}, 'a')
+    files.setState({ activeTabId: null })
+    files.setState({ activeTabId: status.id })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'share', change: 'stop', id: status.id }))
+    await expect(pending).rejects.toThrow()
+    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow()
+    expect(assist).toHaveBeenCalledOnce()
+  })
+
+  it.each(['switch', 'pause', 'hide', 'close', 'next', 'revoke'] as const)(
+    'never forwards a late page read on %s', async reason => {
+      const status = open()
+      displayStatus({ ...status, share }, true)
+      assist.mockResolvedValueOnce({ untrustedText: 'discard me' })
+      const pending = assistBrowser('browser_read', {}, 'a')
+      if (reason === 'switch') chat.setState({ threadId: 'b' })
+      if (reason === 'pause') displayStatus({ ...status, share: { ...share, viewId: 'new', control: 'paused' } }, true)
+      if (reason === 'hide') displayStatus({ ...status, share }, false)
+      if (reason === 'close') files.setState({ tabs: [], activeTabId: null })
+      if (reason === 'next') displayStatus({ ...status, revision: 3 }, true)
+      if (reason === 'revoke') displayStatus(status, true)
+      await expect(pending).rejects.toThrow()
+      expect(assist).toHaveBeenCalledOnce()
+    })
 })
 
 describe('Agent presentations', () => {

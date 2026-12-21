@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { PageHandoff } from './pageHandoff'
+import { sharedViewport } from './sharedViewport'
 import { proposalMap } from './shotTargets'
 import { localPreview } from './localPreview'
 import { filePreview } from './filePreview'
@@ -14,6 +16,7 @@ type Page = {
   id: string
   owner: string
   view: WebContentsView
+  handoff: PageHandoff
   target: PreviewTarget
   revision: number
   requestId: string
@@ -58,14 +61,19 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   let serial = 0
   let revision = 0
 
+  function isVisible(page: Page) {
+    return visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized()
+  }
+
   function emit(page: Page) {
     const wc = page.view.webContents
     if (host.isDestroyed() || wc.isDestroyed() || pages.get(page.id) !== page) return
     const { id, owner, error } = page
+    if (!isVisible(page) || error || !page.ready) page.handoff.revoke()
     const status: PageStatus = {
       id, owner, error, revision: page.revision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
-      visible: visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized(),
+      visible: isVisible(page), share: page.handoff.state,
       title: wc.getTitle().slice(0, 256), url: page.local ? '' : wc.getURL(),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
       loading: wc.isLoadingMainFrame(), mtime: page.local?.mtime, shotRefs: page.shotRefs,
@@ -75,6 +83,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function hide(page: Page) {
     if (visible !== page) return
+    page.handoff.revoke()
     visible = undefined
     page.view.setVisible(false)
     page.view.webContents.setAudioMuted(true)
@@ -104,11 +113,20 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
     } })
     const page: Page = {
-      id, owner, target, view, local, revision: 0, requestId: cmd.requestId,
+      id, owner, target, view, local, handoff: new PageHandoff(), revision: 0, requestId: cmd.requestId,
       ready: false, latestUrl: '', navigation: 0,
     }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
     const wc = view.webContents
+    // User input always wins, including when focus is inside the native view.
+    const takeOver = () => { if (page.handoff.takeOver()) emit(page) }
+    wc.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') takeOver() })
+    wc.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') takeOver()
+    })
+    wc.on('input-event', (_event, input) => {
+      if (['mouseWheel', 'gestureScrollBegin', 'touchStart', 'pointerDown'].includes(input.type)) takeOver()
+    })
     const allowed = (url: string) => local
       ? url.split('#')[0] === local.url
       : /^https?:\/\//i.test(url) && webAddress(url) !== null
@@ -121,6 +139,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     })
     wc.on('did-start-navigation', details => {
       if (!details.isMainFrame) return
+      page.handoff.revoke()
       if (!details.isSameDocument) {
         page.error = undefined
         page.ready = false
@@ -137,7 +156,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       emit(page)
     })
     wc.on('did-navigate-in-page', (_event, url, main) => {
-      if (main) page.latestUrl = url
+      if (main) {
+        page.handoff.revoke()
+        page.latestUrl = url
+      }
       emit(page)
     })
     wc.on('did-finish-load', () => {
@@ -173,6 +195,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function navigate(page: Page, url: string) {
     const wc = page.view.webContents
+    page.handoff.revoke()
     const navigation = ++page.navigation
     // loadURL may emit the show receipt before did-start-navigation. Reserve
     // one revision here, including on a reused view, and consume it exactly once.
@@ -225,6 +248,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       const update = cmd.target.kind !== 'web' && page.target.kind === cmd.target.kind
         && cmd.target.path === page.target.path && cmd.target.mtime !== undefined
         && cmd.target.mtime !== page.local?.mtime && cmd.target.mtime !== page.target.mtime
+      if (update || cmd.requestId !== page.requestId) page.handoff.revoke()
       if (update && cmd.target.kind !== 'web') {
         const previous = page
         const wc = page.view.webContents
@@ -256,6 +280,24 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     }
     if (!page || visible !== page) throw new Error('请先切回这个网页')
     const wc = page.view.webContents
+    if (cmd.action === 'share' || cmd.action === 'assist') {
+      const current = () => pages.get(cmd.id) === page && isVisible(page) && !wc.isDestroyed() &&
+        page.ready && !page.error && !wc.isCrashed() && !wc.isLoadingMainFrame() &&
+        page.requestId === cmd.requestId && page.revision === cmd.revision
+      if (cmd.action === 'share') {
+        if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新确认。')
+        page.handoff.change(cmd)
+        emit(page)
+        return
+      }
+      const result = await page.handoff.run(cmd, current, () => sharedViewport(wc, cmd.operation))
+      emit(page)
+      return result
+    }
+    if (['back', 'forward', 'reload', 'navigate', 'capture'].includes(cmd.action) && page.handoff.state) {
+      page.handoff.revoke()
+      emit(page)
+    }
     switch (cmd.action) {
       case 'navigate': {
         const url = webAddress(cmd.url)

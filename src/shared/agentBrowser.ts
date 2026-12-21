@@ -13,13 +13,36 @@ export type ShotRef = {
 export type HitArea = PageBounds & { ref?: ShotRef; field: ShotRef['field']; ambiguous?: boolean }
 export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
 export type CaptureResult = { image: string; targets?: TargetMap }
-export type PageCommand = PageKey & (
+export type PageShare = {
+  viewId: string
+  access: 'read' | 'scroll'
+  control: 'active' | 'paused' | 'manual'
+  lastAction?: 'read' | 'up' | 'down'
+}
+export type ShareChange = 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
+type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
+export type AssistCommand = ShareScope & {
+  action: 'assist'
+  operation: 'read' | 'up' | 'down' | 'handoff'
+  viewId: string
+}
+export type ViewportResult = {
+  atTop?: boolean
+  atBottom?: boolean
+  handedOff?: boolean
+  untrustedText?: string
+  truncated?: boolean
+  moved?: boolean
+}
+type PreviewCommand = PageKey & (
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
   | { action: 'navigate'; url: string }
   | { action: 'locate'; requestId: string; revision: number; ref: ShotRef }
   | { action: 'back' | 'forward' | 'reload' | 'hide' | 'close' }
   | { action: 'capture' | 'thumbnail'; revision: number; requestId: string }
 )
+export type PageCommand = PreviewCommand | AssistCommand
+  | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string })
 export interface PageStatus extends PageKey {
   title: string
   url: string
@@ -33,9 +56,11 @@ export interface PageStatus extends PageKey {
   error?: string
   mtime?: number
   shotRefs?: ShotRef[]
+  share?: PageShare
 }
 export interface BrowserBridge {
-  request(command: PageCommand): Promise<string | CaptureResult | void>
+  assist(command: AssistCommand): Promise<ViewportResult>
+  request(command: Exclude<PageCommand, AssistCommand>): Promise<string | CaptureResult | void>
   subscribe(listener: (status: PageStatus) => void): () => void
 }
 export type Delivery = { path: string; description?: string; mtime: number; size: number }

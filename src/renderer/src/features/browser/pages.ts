@@ -4,7 +4,7 @@ import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
 import { useBrowserNotes } from './drafts'
 import { purgeSnapshots } from './snapshots'
-import { beginDisplay, forgetDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
+import { beginDisplay, forgetDisplay, markDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
 
 export const browserApi = () => (window as Window & { electronAPI?: { agentBrowser?: BrowserBridge } }).electronAPI?.agentBrowser
 export const pageOwner = () => useAgentChatStore.getState().threadId ?? 'new-chat'
@@ -102,9 +102,25 @@ export function closeNative(tab: FileTab) {
   void browserApi()?.request({ id: tab.id, owner: tab.browser.nativeOwner, action: 'close' }).catch(() => {})
 }
 
+// React may batch a rapid switch away and back into one render. End the grant
+// on the store transition itself, even if BrowserPane never unmounts.
+function stopSharing(id: string | null, threadId: string) {
+  const page = id && useReceipts.getState().pages[id]
+  if (!page || !page.share) return
+  const { owner, requestId, revision } = page
+  markDisplay(page.id, requestId, 'hidden')
+  void browserApi()?.request({ action: 'share', change: 'stop', id: page.id, threadId, owner, requestId, revision })
+    .catch(() => {}) // Native hide/close may already have released it.
+}
+
 /** Release native surfaces even if the chat panel is currently unmounted. */
 export function observePages() {
   const unsubscribe = useFileExplorerStore.subscribe((next, prev) => {
+    if (next.activeTabId !== prev.activeTabId || (!next.fxOpen && prev.fxOpen) ||
+      (next.fxCollapsed && !prev.fxCollapsed) || (next.fxViewerCollapsed && !prev.fxViewerCollapsed)) {
+      const previous = prev.tabs.find(t => t.id === prev.activeTabId)
+      if (previous?.browser) stopSharing(previous.id, previous.browser.owner)
+    }
     if (next.tabs === prev.tabs) return
     const active = next.tabs.find(t => t.id === next.activeTabId)
     if (active?.browser && active.browser.owner !== pageOwner()) {
@@ -129,6 +145,7 @@ export function observePages() {
   }
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
+    if (prev.isOpen && !next.isOpen) stopSharing(useFileExplorerStore.getState().activeTabId, prev.threadId ?? 'new-chat')
     const resetDraft = !prev.threadId && !next.threadId && prev.collabModeNavigationSequence !== next.collabModeNavigationSequence
     if (!resetDraft && prev.threadId === next.threadId) return
     const old = prev.threadId ?? 'new-chat'
@@ -139,6 +156,17 @@ export function observePages() {
       && next.messages.some(m => prev.messages.some(p => p.id === m.id && p.role === 'user'))
     if (!prev.threadId) {
       useBrowserNotes.setState(s => ({ notes: s.notes.flatMap(n => n.owner !== old ? [n] : adopt ? [{ ...n, owner }] : []) }))
+    }
+    if (adopt) {
+      const id = useFileExplorerStore.getState().activeTabId
+      const page = id && useReceipts.getState().pages[id]
+      if (page && page.share && page.state === 'displayed') {
+        const { owner: nativeOwner, requestId, revision, share } = page
+        const scope = { id: page.id, owner: nativeOwner, action: 'share' as const, threadId: owner, requestId, revision }
+        void browserApi()?.request({ ...scope, change: 'adopt', viewId: share.viewId }).catch(() => {
+          void browserApi()?.request({ ...scope, change: 'stop' }).catch(() => {})
+        })
+      }
     }
     useFileExplorerStore.setState(s => {
       if (adopt) return { tabs: s.tabs.map(t => t.browser?.owner === old
@@ -157,6 +185,50 @@ export function observePages() {
   }
 }
 
+function sharedPage() {
+  const fx = useFileExplorerStore.getState()
+  const tab = fx.tabs.find(t => t.id === fx.activeTabId)
+  if (!tab?.browser || tab.browser.owner !== pageOwner()) return
+  const page = useReceipts.getState().pages[tab.id]
+  if (page?.share && page.owner === tab.browser.nativeOwner && page.requestId === tab.browser.requestId) return page
+}
+
+/** The tool supplies no tab, owner or authority. Re-check foreground after IPC
+ * too, as a thread switch can beat React's native-view cleanup. */
+export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff',
+  params: Record<string, unknown>, threadId?: string) {
+  const api = browserApi()
+  const current = () => {
+    const chat = useAgentChatStore.getState()
+    const fx = useFileExplorerStore.getState()
+    if (!threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !fx.fxOpen ||
+      fx.fxCollapsed || fx.fxViewerCollapsed || document.hidden || document.querySelector('[data-browser-editor="active"]')) return
+    const page = sharedPage()
+    return page?.state === 'displayed' ? page : undefined
+  }
+  const page = current()
+  if (!api || !threadId || !page?.share) throw new Error('本对话未共享可见网页。请用户在浏览器工具栏选择「共享」。')
+  const { access, control, viewId } = page.share
+  if (control !== 'active') throw new Error('用户已暂停或接管，请等待用户交还，不要重试。')
+  if (tool !== 'browser_read' && params.viewId !== viewId) throw new Error('共享已变化，请重新读取当前页。')
+  let operation: 'read' | 'handoff' | 'up' | 'down'
+  if (tool === 'browser_read') operation = 'read'
+  else if (tool === 'browser_handoff') operation = 'handoff'
+  else if (access === 'scroll' && (params.direction === 'up' || params.direction === 'down')) operation = params.direction
+  else {
+    throw new Error('需要用户允许翻页，仅支持向上或向下。')
+  }
+  const { id, owner, revision, requestId } = page
+  const result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId })
+  const next = current()
+  if (next?.id !== id || next.revision !== revision || next.requestId !== requestId ||
+    (next.share?.viewId !== viewId && !(result.handedOff && next.share?.control === 'manual'))) {
+    throw new Error('共享已结束或页面已切换。')
+  }
+  if (result.handedOff) return { handedOff: true }
+  return { ...result, viewId, access }
+}
+
 type FileBridge = { fs: { stat(path: string): Promise<{ ok: boolean; size: number; mtime: number }> } }
 
 /** Separate the recorded result from the foreground navigation. No DOM or page contents go to MCP. */
@@ -164,9 +236,9 @@ export async function present(tool: string, params: Record<string, unknown>, own
   if (!owner || !browserApi()) throw new Error('无法确认浏览器或对话归属')
   const foreground = () => {
     const chat = useAgentChatStore.getState()
-    // A tool finishing while the user annotates must not unmount the editor.
+    // Don't let delivery replace the user's annotation editor or shared page.
     return chat.isOpen && chat.threadId === owner && params.open !== false
-      && !document.querySelector('[data-browser-editor="active"]')
+      && !sharedPage() && !document.querySelector('[data-browser-editor="active"]')
   }
   async function report(target: PreviewTarget) {
     if (!foreground()) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }

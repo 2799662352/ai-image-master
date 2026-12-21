@@ -282,6 +282,23 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       const view = host.contentView.children.find((v: any) => v.getVisible() && v.webContents?.getTitle() === '分镜稿.md') as any
       return view?.webContents.executeJavaScript('document.querySelector("article h1")?.textContent')
     })).toBe('镜头草稿')
+    // A local file can also be shared. Never include the absolute workspace path.
+    await center.getByRole('button', { name: '共享当前页给 Agent' }).click()
+    await expect(center.getByRole('group', { name: '共享当前页' })).toContainText('分镜稿.md')
+    await center.getByRole('button', { name: '只读共享' }).click()
+    await expect(center.getByText('Agent 只读')).toBeVisible()
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.localRead = reply }
+    })
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.webContents.send('agent:tool-request', {
+        toolName: 'browser_read', threadId: 'browser-fixture', id: 'read-markdown', params: {},
+      })
+    })
+    await expect.poll(() => page.evaluate(() => (window as any).localRead?.result?.untrustedText)).toBe('镜头草稿')
+    expect(JSON.stringify(await page.evaluate(() => (window as any).localRead))).not.toContain('browser-test')
     await center.getByRole('button', { name: '在文件查看器中打开' }).click()
     await expect(fileTab).toHaveAttribute('aria-selected', 'true')
     await expect(center.getByRole('heading', { name: '镜头草稿' })).toBeVisible()
@@ -465,6 +482,148 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
     await expect.poll(async () => (await live())?.visible).toBe(false)
     await page.getByTestId('fx-collapsed-handle').click()
     await expect.poll(async () => (await live())?.visible).toBe(true)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('current page sharing is opt-in, interruptible and bound to the visible document', async ({ page, electronApp }) => {
+  const server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.end(`<title>Shared fixture</title><style>body{margin:0}p{margin:0;height:12vh}</style>
+      <p>Visible headline</p><form>Form secret<input type="password" value="Never send"></form>
+      <div contenteditable>Private draft</div><div hidden>Invisible</div><div style="opacity:0">Transparent</div>
+      <div style="position:absolute;top:104vh">Next paragraph</div><div style="height:210vh"></div>`)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing loopback port')
+    const url = 'http://127.0.0.1:' + address.port + '/'
+    const skip = page.locator('#cat-startup-root .dsu-skip')
+    if (await skip.isVisible()) await skip.click()
+    else await page.keyboard.press('Escape')
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
+    await page.keyboard.press('Control+Shift+A')
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendMessage = async () => ({ threadId: 'share-fixture' })
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.sharedReply = reply }
+    })
+    const tool = async (toolName: string, params = {}, threadId = 'share-fixture') => {
+      const id = crypto.randomUUID()
+      await electronApp.evaluate(({ BrowserWindow }, request) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        host.webContents.send('agent:tool-request', request)
+      }, { id, toolName, params, threadId })
+      await expect.poll(() => page.evaluate(() => (window as any).sharedReply?.id)).toBe(id)
+      return page.evaluate(() => (window as any).sharedReply)
+    }
+    const click = (name: string) => page.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
+    const share = async () => {
+      await click('共享当前页给 Agent')
+      await click('只读共享')
+      await expect(page.getByText('Agent 只读')).toBeVisible()
+    }
+    await click('浏览器')
+    const input = page.getByRole('textbox', { name: '网址' })
+    await input.fill(url)
+    await input.press('Enter')
+    await share()
+    await page.locator('[data-agent-composer]').fill('概括当前页面')
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect(page.locator('[data-agent-composer]')).toHaveValue('')
+    await expect(page.getByText('Agent 只读')).toBeVisible()
+    expect((await tool('browser_read', {}, 'other-chat')).ok).toBe(false)
+    const read = await tool('browser_read')
+    expect(read).toMatchObject({ ok: true, result: { untrustedText: 'Visible headline', access: 'read', atTop: true } })
+    expect((await tool('browser_scroll', { viewId: read.result.viewId, direction: 'down' })).ok).toBe(false)
+    await click('允许翻页')
+    const scrolling = (await tool('browser_read')).result
+    expect(scrolling.access).toBe('scroll')
+    const scroll = { viewId: scrolling.viewId, direction: 'down' }
+    expect(await tool('browser_scroll', scroll)).toMatchObject({ ok: true, result: { moved: true } })
+    expect((await tool('browser_read')).result.untrustedText).toBe('Next paragraph')
+    await click('暂停共享')
+    expect((await tool('browser_read')).ok).toBe(false)
+    await click('恢复共享 · 可翻页')
+    expect((await tool('browser_scroll', scroll)).ok).toBe(false)
+    await click('接管')
+    await expect(page.getByText('你已接管')).toBeVisible()
+    expect((await tool('browser_open', { url: url + 'later' })).result.opened).toBe(false)
+    await click('交还 Agent · 可翻页')
+    const { viewId } = (await tool('browser_read')).result
+    expect((await tool('browser_handoff', { viewId })).result).toEqual({ handedOff: true })
+    expect((await tool('browser_read')).ok).toBe(false)
+    for (const input of ['key', 'click', 'wheel']) {
+      await click('交还 Agent · 可翻页')
+      await electronApp.evaluate(({ BrowserWindow }, kind) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+        const wc = guest.webContents
+        wc.focus()
+        if (kind === 'key') {
+          wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' })
+          wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' })
+        } else if (kind === 'click') {
+          wc.sendInputEvent({ type: 'mouseDown', button: 'left', x: 12, y: 12, clickCount: 1 })
+          wc.sendInputEvent({ type: 'mouseUp', button: 'left', x: 12, y: 12, clickCount: 1 })
+        } else wc.sendInputEvent({ type: 'mouseWheel', x: 12, y: 12, deltaX: 0, deltaY: 100 })
+      }, input)
+      await expect(page.getByText('你已接管')).toBeVisible()
+      expect((await tool('browser_read')).ok).toBe(false)
+    }
+    await click('停止共享')
+    expect((await tool('browser_read')).ok).toBe(false)
+    await share()
+    await electronApp.evaluate(async ({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      await guest.webContents.executeJavaScript("history.pushState({}, '', '#section')")
+    })
+    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
+    expect((await tool('browser_read')).ok).toBe(false)
+    await share()
+    await click('刷新页面')
+    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
+    expect((await tool('browser_read')).ok).toBe(false)
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      host.setMinimumSize(320, 600)
+      host.setContentSize(390, 820)
+    })
+    await click('共享当前页给 Agent')
+    await expect(page.getByRole('group', { name: '共享当前页' })).toContainText(new URL(url).origin)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '只读共享' })).toHaveCount(0)
+    await share()
+    const bar = page.getByRole('group', { name: '网页共享控制' })
+    const viewport = page.getByTestId('browser-viewport')
+    const height = await viewport.evaluate(el => el.clientHeight)
+    expect((await tool('browser_read')).ok).toBe(true)
+    await expect.poll(() => viewport.evaluate(el => el.clientHeight)).toBe(height)
+    await expect(page.getByRole('button', { name: '停止共享' })).toContainText('停止')
+    for (const el of [bar, page.getByTestId('browser-toolbar')]) {
+      await expect.poll(() => el.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0)
+    }
+    await click('快速打开')
+    await page.getByRole('option', { name: '浏览器', exact: true }).click()
+    await page.getByRole('tab', { name: 'Shared fixture' }).click()
+    await expect(bar).toHaveCount(0)
+    await share()
+    const ratio = await viewport.evaluate(el => el.clientWidth / el.clientHeight)
+    await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture')!
+      return view.getBounds().width / view.getBounds().height
+    })).toBeCloseTo(ratio, 2)
+    await click('标注')
+    await expect(page.getByTestId('region-surface')).toBeVisible()
+    const image = page.getByRole('img', { name: '正在标注的可见页面' })
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth / el.naturalHeight)).toBeCloseTo(ratio, 2)
+    expect((await tool('browser_read')).ok).toBe(false)
   } finally {
     server.closeAllConnections()
     server.close()

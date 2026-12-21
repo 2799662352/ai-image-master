@@ -1107,6 +1107,7 @@ function safeOnWithCleanup<T>(
 const electronAPI: ElectronAPI = {
   agentBrowser: {
     request: command => safeInvoke('agent-browser:request', command),
+    assist: command => safeInvoke('agent-browser:request', command),
     subscribe: cb => safeOnWithCleanup('agent-browser:status', cb, ['agent-browser:status']),
   },
   isElectron: true,
