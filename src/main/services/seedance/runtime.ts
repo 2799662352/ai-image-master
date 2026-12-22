@@ -1024,7 +1024,7 @@ export function initSeedanceRuntime(opts: {
           ...(typeof payload?.firstFrame === 'string' && payload.firstFrame ? { firstFrame: payload.firstFrame } : {}),
           ...(typeof payload?.lastFrame === 'string' && payload.lastFrame ? { lastFrame: payload.lastFrame } : {}),
           ...(Number.isFinite(seedRaw) && seedRaw >= 0 ? { seed: Math.round(seedRaw) } : {}),
-          // 输出封装(mp4 / mov):按能力表丢弃 —— 只有 apihk 的 2.5 声明了 `outputFormats`;样片不带
+          // 输出封装(mp4 / mov):按能力表读取 `outputFormats`;样片不带
           // (它只是 480p 预览,「样片出成片」文档示例里也没有这个字段)。
           ...(() => {
             const format = coerceVideoOutputFormat(payload?.outputFormat)

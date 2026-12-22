@@ -50,14 +50,14 @@ qa_completed / generation_attempts`):有专属素材夹(见「角色片 / 多镜
 只问参数价格报错的也不载。
 
 > **底座同级,按 model 只载一个**(全读是浪费):
-> - `2.5`(**默认**,未知时按它)/ `2.5-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → `sd25-pe`
+> - `2.5`(**默认**,未知时按它)/ `2.5-flash` / `2.6` / `2.6-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → `sd25-pe`
 > - 2.0 家族(`2.0` / `2.0-fast` / `2.0-mini` 及其 `cn-seedance-2.0*` / `dreamina-seedance-2-0*`)→ `sd2-pe`
 > - `wan3` / `wan3-prime`(万相 3.0)与 `happywan` / `happywan-prime`(2–45s/-1、50/10/10、`21:9`、无文档槽)→ `wan3-cinematic-30s`(HappyWan 优先走其引出的 HappyWan 专属提示词技能)
 > - `kling4` / `kling4-omni` / `kling45`→ **无专属底座,都不载**:直接写自然语言提示词,
 >   覆盖主体/动作/镜头/光线/声音;复杂或多镜才按路径 B 载 cinematic-prompt-format,别套 Seedance 或万相语法。
 >
 > 之所以默认 2.5:支持编辑/延长、30s、50 份素材与样片。
-> **同名另两条线路**:Roneyun-cn(`cn-seedance-2.0/-2.0-fast/-2.0-mini/-2.5`)与 apihk(`dreamina-seedance-2-0/-2-0-fast/-2-0-mini/-2-5/-2-5-flash`),规格与底座跟同名模型,只收公网链接(`asset://` 自动换公网地址,失败则拦下);apihk 无联网,2.5 到 1080p、有 `outputFormat:"mov"`,样片两钱包都行、成片同钱包。apihk 审核相对宽松:**用户点名才选;反复被拦可先问再换,别擅自换线路。** 百度智能云 `bd-` 别名也是点名才选,只发公网 https;底座跟同名模型,仅 `bd-seedance-2.5` 有样片且成片同钱包。
+> Roneyun-cn 和 apihk 仅有 2.0 / 2.5 系列，沿用同名模型底座。仅用户点名或确认后换线路。只收公网链接，`asset://` 自动换公网地址，失败则拦下。apihk 无联网，2.5 支持 1080p、mov、两钱包样片，同钱包转成片。百度智能云 `bd-` 仅用户点名才选，只发公网 https，沿用同名底座，仅 `bd-seedance-2.5` 有样片且成片同钱包。
 >
 > 只在真要写 2.0 的八大要素公式时才去读那一份。三个都不占技法名额。
 >
@@ -128,8 +128,8 @@ cinematic-prompt-format。路径 B 条件优先于生成/编辑/延长/组合等
 ## 模式与素材规则(所有等级通用)
 
 **Default mode = 全能参考 (omni-reference)** — use it unless told otherwise.
-Caps 按 model:**2.5** = 图 30 / 视频 10 / 音频 10(合计 50),视频、音频各自合计 ≤30s;
-**2.5-flash** = 图 10 / 视频 5 / 音频 5(只有 480p / 720p,没有样片);
+Caps 按 model:**2.5 / 2.6** = 图 30 / 视频 10 / 音频 10(合计 50),视频、音频各自合计 ≤30s;
+**2.5-flash / 2.6-flash** = 图 10 / 视频 5 / 音频 5，视频、音频各自合计 ≤30s，均无样片。
 **2.0 家族** = 图 9 / 视频 3 / 音频 3,视频、音频各自合计 ≤15s;**wan3/prime** = 10/5/5;**happywan/prime** = 50/10/10;
 **kling4** = 只有文生 / 首帧 / 首尾帧(图 ≤2,**没有**参考图 / 参考视频 / 音频),要参考素材就换
 **kling4-omni** = 图 10 / 视频 5(合计 ≤15,视频合计 ≤30s)/ 音频 0。
@@ -228,7 +228,7 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 `as
   该接口价格,以账单为准)。产物是腾讯的临时存储(7 天),任务成功后 app 会自动下载并转存。
 - **拿它当运动参考喂下一次生成**:深度视频本身就是成片(进聊天、落历史页)。要用它,
   就作 `referenceVideos` 传给 Seedance,并遵守该模型的视频时长上限(2.0 家族合计 ≤15s、
-  `2.5` ≤30s)—— **所以源视频要先截到这个长度再做深度**,既合规也省钱。画面内容 / 角色
+  2.5 / 2.6 系列 ≤30s)—— **所以源视频要先截到这个长度再做深度**,既合规也省钱。画面内容 / 角色
   另用 `referenceImages` 与文字描述。
 
 ## 角色片 / 多镜(标准及以上):先备齐资产,再开生成
@@ -321,10 +321,9 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 `as
 1. Turn the request into one clear video prompt(subject, action, camera 运镜/景别,
    scene, lighting, mood;dialogue 与 `--style` 可后置)。
 2. **规格确认(spec_confirmed)**:用户没说规格时,发一张 `ask_user` 卡确认
-   分辨率(`480p` 草稿 / **`720p` 默认** / `1080p`)、时长(**2.5 / 2.5-flash 为 4–30s,2.0 家族 4–15s**,
+   分辨率(`480p` 草稿 / **`720p` 默认** / `1080p`)、时长(**2.5 / 2.6 系列含 Flash 为 4–30s,2.0 家族 4–15s**,
    默认 5)、比例(`16:9` / `9:16` / `4:3` / `3:4` / `1:1` / `21:9`),推荐默认项。
-   **不要静默升 1080p**;1080p 仅 `2.0`(与万相、可灵),`2.5` / `2.5-flash` 只到 720p —— 用户要 1080p 就意味着
-   model 改 `2.0`、底座改 `sd2-pe`;用户已给规格或本会话已确认过就跳过。
+   用户已给规格或本会话已确认过就跳过。不要静默升档或换模型。火山 `2.6` 和 `2.6-flash` 支持 720p / 1080p、mp4 / mov，无 480p 和样片。`2.6` 另有 4K，仅用户可在工作台二次确认提交。`2.5-flash` 只到 720p。
    **可灵(kling4 / kling4-omni)规格不同**:时长 **3–30s 整数,没有智能时长**(给 -1 会被拒);
    分辨率 `720p` / `1080p` / `2k` / `4k`(**没有 480p**);比例 `16:9` / `9:16` / `1:1` / `21:9` / `adaptive`
    (默认 `16:9`,**没有 4:3 / 3:4**);没有 seed、联网搜索、样片。按秒计费(`720p` ¥1.2/s,
@@ -342,14 +341,12 @@ app 提交前会把参考图和参考视频自动登记进人像库、改成 `as
    480p 样片(按 480p 计费)看构图和动作;用户满意就 `finalize_video_draft({ taskId })` 出
    1080p 成片 —— 沿用样片的提示词、素材、时长、比例、seed 与音频,改不了也不用重传,
    样片 7 天内有效(`kling45` 14 天)。长镜头、贵的片子、用户说「先看看效果」时推荐走这条;要改内容就重出样片。
-3. Call `generate_video`:`prompt`(必填)、`model`(**显式传,且与你载的底座一致**:
-   STEP 0 默认 `2.5` → 传 `"2.5"`;要 1080p / 4k 或用户点名满血画质 → `"2.0"` 并改载 `sd2-pe`;
-   用户明确要快/便宜才 `"2.0-fast"`;用户点名 Flash、或要 2.5 的编辑 / 延长而不需要 1080p /
-   样片又想省钱,才 `"2.5-flash"`(**别给它 1080p 或 draft**);用户点名 Roneyun-cn / apihk 才传 `cn-seedance-*` / `dreamina-seedance-*`。**别省略** —— 工具不传 model 时落到 `2.0`,一条按 2.5
-   模板写的提示词就会被送去 2.0 渲染)、`resolution` / `ratio` / `duration`、
+3. 调用 `generate_video` 时显式传 `prompt` 和 `model`，省略模型会落到 `2.0`。
+   点名 2.6 / 2.6 Flash 时沿用 sd25-pe 写法，保留 `2.6` / `2.6-flash`。未指定模型按 STEP 0。`2.0` 满血用 `sd2-pe`，明确要快或省钱才选 `2.0-fast`。`2.5-flash` 适合省钱的编辑 / 延长。按指定线路和规格传
+   `resolution` / `ratio` / `duration`、
    `referenceImages`(**用户给过的图必须传**;支持 `asset://assetId`)、
    `referenceVideos` / `referenceAudios`(上限按 model,见「模式与素材规则」)、或显式要求时的
-   `firstFrame` / `lastFrame`;2.5 / 2.5-flash 的编辑 / 延长走 `taskMode`(`edit` / `extend`),不靠提示词措辞。
+   `firstFrame` / `lastFrame`;2.5 / 2.6 系列含 Flash 的编辑 / 延长走 `taskMode`(`edit` / `extend`),不靠提示词措辞。
 4. Wait for the tool to return — it blocks until done. Do NOT resubmit or
    "check progress" in between.
 5. Read the result banner:

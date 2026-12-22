@@ -17,7 +17,7 @@ import {
 } from '../wan3/model'
 
 /**
- * 网关目录里的上游模型 ID。MCP 别名仍是 2.0 / 2.0-fast / 2.0-mini / 2.5 / 2.5-flash(火山方舟),
+ * 网关目录里的上游模型 ID。MCP 别名仍是 2.0 / 2.0-fast / 2.0-mini / 2.5 / 2.5-flash / 2.6 / 2.6-flash(火山方舟),
  * 以及 cn-seedance-*(Roneyun-cn)、dreamina-seedance-*(apihk),这两组别名与上游 id 同名。
  *
  * 万相 / 可灵 / 深度捕捉也登记在这里,是为了保住 `Record<VideoModelAlias, string>` 的穷尽性:
@@ -32,6 +32,8 @@ export const SEEDANCE_MODEL_IDS: Record<SeedanceModelAlias, string> = {
   '2.5': 'doubao-seedance-2-5-260628',
   // 带日期后缀才能调用;控制台页面 URL 里的 `doubao-seedance-2-5-flash` 不能直接调(会 404)。
   '2.5-flash': 'doubao-seedance-2-5-flash-261115',
+  '2.6': 'doubao-seedance-2-6-261215',
+  '2.6-flash': 'doubao-seedance-2-6-flash-261215',
   // Roneyun-cn 渠道:别名就是网关上的模型名(用户 2026-11-17 确认「模型名字就是这个」),原样发。
   // 没有日期后缀 —— 后缀是火山方舟自己的命名,这条渠道的名字由网关那边定。
   'cn-seedance-2.0': 'cn-seedance-2.0',

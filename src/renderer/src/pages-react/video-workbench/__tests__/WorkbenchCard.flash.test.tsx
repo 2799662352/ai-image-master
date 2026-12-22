@@ -55,6 +55,27 @@ async function pickModel(channel: string, model: string): Promise<void> {
   fireEvent.click(panel.querySelector<HTMLElement>(`[data-vw-mp-option][data-model="${model}"]`) as HTMLElement)
 }
 
+describe('Seedance 2.6 卡片', () => {
+  it('火山 2.5 样片切到 2.6 后落到 720p，切到 Flash 时不保留 4K', async () => {
+    useQuotaStore.setState({ billingSource: 'platform' })
+    renderCardWith({ model: '2.5', draft: true, resolution: '480p', duration: 30 })
+    await pickModel('volcengine', '2.6')
+    expect(screen.getByTestId('vw-model-picker').textContent).toContain('Seedance 2.6')
+    expect(screen.queryByTestId('vw-draft-toggle')).toBeNull()
+    expect(optionValues(screen.getByLabelText('分辨率'))).toEqual(['720p', '1080p', '4k'])
+    expect(optionValues(screen.getByLabelText('输出封装'))).toEqual(['mp4', 'mov'])
+    const card = () => useVideoWorkbenchStore.getState().cards[0]
+    expect(card()).toMatchObject({ model: '2.6', resolution: '720p', duration: 30 })
+    fireEvent.change(screen.getByLabelText('分辨率'), { target: { value: '4k' } })
+    expect(card().resolution).toBe('4k')
+    await pickModel('volcengine', '2.6-flash')
+    expect(screen.getByTestId('vw-model-picker').textContent).toContain('Seedance 2.6 Flash')
+    expect(optionValues(screen.getByLabelText('分辨率'))).toEqual(['720p', '1080p'])
+    expect(card()).toMatchObject({ model: '2.6-flash', resolution: '720p', duration: 30 })
+    expect(screen.queryByTestId('vw-draft-toggle')).toBeNull()
+  })
+})
+
 describe('Seedance 2.5 Flash 卡片', () => {
   it('模型选择器里有 Flash,叫「Seedance 2.5 Flash」,在火山方舟一栏里紧跟 2.5', async () => {
     renderCardWith({ model: '2.5-flash' })

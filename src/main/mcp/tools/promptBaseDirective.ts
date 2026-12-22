@@ -32,22 +32,27 @@ export const BAIDU_VIDEO_DIRECTIVE =
   '海螺 "bd-minimax-h3" (4–15s, 768p/2k, ≤5 images) / "bd-minimax-h3-max" (5–15s, 480p/768p, ≤2 images): ' +
   'text, frames OR reference images, never mix frames and references. "bd-magi-2": text only, 4–30s, 1080p only.'
 
-/** 视频出片面用：按 Seedance 档位二选一。 */
+/** 单条生成和工作台共用的 2.6 规格说明。 */
+export const SEEDANCE_26_DIRECTIVE =
+  'Volcengine "2.6" (30 images/10 videos/10 audios) and "2.6-flash" (10/5/5) support 720p or 1080p, ' +
+  '4–30s or -1, edit/extend and audio-only refs. Neither supports 480p or draft. ' +
+  'Only standard 2.6 also offers 4K via manual workbench confirmation. Keep the requested alias when using sd25-pe. '
+
 export const PROMPT_BASE_DIRECTIVE =
-  'PROMPT BASE for Seedance ONLY — load exactly ONE, keyed by `model`: "2.5" / "2.5-flash" / "bd-seedance-2.5" / ' +
+  'PROMPT BASE for Seedance ONLY — load exactly ONE, keyed by `model`: "2.6" / "2.6-flash" / "2.5" / "2.5-flash" / "bd-seedance-2.5" / ' +
   '"bd-seedance-2.5-flash" / "cn-seedance-2.5" / "dreamina-seedance-2-5" / ' +
   '"dreamina-seedance-2-5-flash" (also the default when the model is unknown) → skill `sd25-pe`; "2.0" / "2.0-fast" / ' +
   '"2.0-mini" / "bd-seedance-2.0*" / "cn-seedance-2.0*" / "dreamina-seedance-2-0*" → skill `sd2-pe` (the "bd-seedance-", "cn-" and "dreamina-" names are the ' +
   'same models on other channels — same base). Load it ONCE per task and reuse ' +
   'it across every card — re-reading it per shot is pure overhead. Never load both: they are ~40k characters ' +
   'combined and you can only follow one template anyway. The base owns the material reference syntax ' +
-  '(@ImageN / @VideoN / @AudioN, a space on each side, sent verbatim — the @ stays; every attached material MUST be named this way), the shot-structure formula, and, on the 2.5 family only, the edit / extend / keyframe / ' +
+  '(@ImageN / @VideoN / @AudioN, a space on each side, sent verbatim — the @ stays; every attached material MUST be named this way), the shot-structure formula, and, on the 2.5 and 2.6 families, the edit / extend / keyframe / ' +
   'grid-storyboard templates (its references/*.md load on demand by task). The base is a KNOWLEDGE ' +
   'source, not a new workflow: its "output only the prompt / never call the generator" wording describes ' +
   'the vendor skill running standalone — here the finished prompt goes into this tool\'s `prompt` field ' +
   'and the entry flow (spec ask_user, name the mode, deliver, tiered QA) continues. Always pass `model` ' +
-  'explicitly and keep it equal to the base you loaded: omitted `model` falls back to "2.0", which sends ' +
-  'a 2.5-template prompt to the wrong generation. LAYOUT: write the prompt as continuous prose — no blank ' +
+  'explicitly, preserving the requested alias (including 2.6 when using sd25-pe). An omitted `model` falls back to "2.0", which sends ' +
+  'an sd25-pe prompt to the wrong generation. LAYOUT: write the prompt as continuous prose — no blank ' +
   'lines, no one-sentence-per-line; consecutive actions / plot / character / setting / inner-state join ' +
   'with 、，；。—— and a newline appears only between shots (镜头N) or template blocks; the base templates\' ' +
   'spacing is for human reading, not the submission format, and the prompt is sent exactly as you write ' +

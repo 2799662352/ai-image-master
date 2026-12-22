@@ -61,7 +61,7 @@ function registry() {
 describe('分派：Seedance 两条钱包 + 万相,互不混淆', () => {
   it('自填 Key（缺省）下 Seedance 家族走自填 Key 那条网关通道', () => {
     const r = registry()
-    for (const alias of ['2.0', '2.0-fast', '2.0-mini', '2.5'] as const) {
+    for (const alias of ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.6', '2.6-flash'] as const) {
       expect(transportFor(r, alias), alias).toBe(r.seedanceOwnKey)
       expect(transportFor(r, alias, { billing: 'own-key' }), alias).toBe(r.seedanceOwnKey)
     }
@@ -69,7 +69,7 @@ describe('分派：Seedance 两条钱包 + 万相,互不混淆', () => {
 
   it('平台余额下 Seedance 家族走平台那条网关通道', () => {
     const r = registry()
-    for (const alias of ['2.0', '2.0-fast', '2.0-mini', '2.5'] as const) {
+    for (const alias of ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.6', '2.6-flash'] as const) {
       expect(transportFor(r, alias, { billing: 'platform' }), alias).toBe(r.seedanceGateway)
     }
   })
@@ -111,6 +111,34 @@ describe('分派：Seedance 两条钱包 + 万相,互不混淆', () => {
 })
 
 describe('createSeedanceGatewayTransport 组包', () => {
+  it.each([
+    ['2.6', 'doubao-seedance-2-6-261215'],
+    ['2.6-flash', 'doubao-seedance-2-6-flash-261215'],
+  ] as const)('%s 发带日期的方舟 ID，原样传素材和 MOV', async (model, upstream) => {
+    const client = gatewayClient()
+    const input = { prompt: 'test', model, outputFormat: 'mov' as const, webSearch: true, generateAudio: false }
+    const request = ctx({ input, model, resolution: '1080p', duration: 30 })
+    await createSeedanceGatewayTransport(client, platformToken).createTask(request)
+    expect(client.createTask).toHaveBeenCalledWith({
+      model: upstream,
+      prompt: '一只橘猫',
+      metadata: {
+        content: request.content, resolution: '1080p', duration: 30, ratio: '16:9',
+        generate_audio: false, output_format: 'mov', tools: [{ type: 'web_search' }],
+      },
+    }, 'shadow-1')
+  })
+
+  it('普通 2.5 不把切换前留下的 MOV 参数发给网关', async () => {
+    const client = gatewayClient()
+    await createSeedanceGatewayTransport(client, ownKeyToken).createTask(
+      ctx({ model: '2.5', input: { prompt: 'test', outputFormat: 'mov' } }),
+    )
+    expect(client.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.not.objectContaining({ output_format: 'mov' }) }), 'miau-key-1',
+    )
+  })
+
   it('提交的是网关信封（metadata 包裹 + 重复的顶层 prompt）', async () => {
     const client = gatewayClient()
     await createSeedanceGatewayTransport(client, platformToken).createTask(ctx())

@@ -33,6 +33,18 @@ function makeDeps(overrides: Partial<Parameters<typeof reconcileInFlightTasks>[1
 }
 
 describe('reconcileInFlightTasks', () => {
+  it('重启恢复保留 2.6 的模型和 MOV，旧模型忽略不支持的封装', async () => {
+    const { deps, adopted } = makeDeps()
+    await reconcileInFlightTasks([
+      { ...ITEM, model: '2.6', outputFormat: 'mov' },
+      { ...ITEM, taskId: 'task-2', model: '2.6-flash', outputFormat: 'mov' },
+      { ...ITEM, taskId: 'task-3', model: '2.0', outputFormat: 'mov' },
+    ], deps)
+    expect(adopted[0]).toMatchObject({ model: '2.6', outputFormat: 'mov' })
+    expect(adopted[1]).toMatchObject({ model: '2.6-flash', outputFormat: 'mov' })
+    expect(adopted[2]).not.toHaveProperty('outputFormat')
+  })
+
   it('主进程仍在跟踪的任务标记 tracked，不重复接管', async () => {
     const { deps } = makeDeps({ isTracked: vi.fn(() => true) })
     const results = await reconcileInFlightTasks([ITEM], deps)

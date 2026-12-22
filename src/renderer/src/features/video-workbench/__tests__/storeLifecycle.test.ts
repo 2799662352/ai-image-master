@@ -150,6 +150,18 @@ describe('取消', () => {
 })
 
 describe('重启对账 reconcileInFlight', () => {
+  it('2.6 Flash 进行中任务恢复时带回 MOV 格式', async () => {
+    const api = installApi({
+      reconcile: vi.fn(async () => [{ taskId: 'task-mov', outcome: 'adopted' as const }]),
+    })
+    const [id] = store().addCards([{ prompt: 'x', model: '2.6-flash', outputFormat: 'mov' }])
+    setCard(id, { status: 'running', taskId: 'task-mov' })
+    await store().reconcileInFlight()
+    expect(api.reconcile).toHaveBeenCalledWith([
+      expect.objectContaining({ taskId: 'task-mov', model: '2.6-flash', outputFormat: 'mov' }),
+    ])
+  })
+
   it('把进行中的卡片交给主进程重新接管,adopted 的保持进行中', async () => {
     const api = installApi({
       reconcile: vi.fn(async () => [{ taskId: 'task-1', outcome: 'adopted' as const }]),

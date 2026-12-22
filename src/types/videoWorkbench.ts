@@ -42,9 +42,9 @@ export interface VideoWorkbenchSpec {
   generateAudio: boolean
   /** 生成模式（缺省 multimodal_ref 全能参考,与旧卡片行为一致）。 */
   mode: VideoWorkbenchMode
-  /** 随机种子（0–4294967295;undefined=随机）。仅 Seedance 2.0。 */
+  /** 随机种子（0–4294967295;undefined=随机）。按模型能力表开放。 */
   seed?: number
-  /** 联网搜索增强（上游 tools: [{type:'web_search'}]）。仅 Seedance 2.0。 */
+  /** 联网搜索增强（上游 tools: [{type:'web_search'}]）。按模型能力表开放。 */
   webSearch: boolean
   /**
    * 样片模式(Seedance 2.5 + 平台余额):开着时出 480p 样片,满意后在卡上一键生成 1080p 成片。
@@ -53,7 +53,7 @@ export interface VideoWorkbenchSpec {
    */
   draft?: boolean
   /**
-   * 输出封装(`mp4` / `mov`)。仅能力表声明了 `outputFormats` 的模型(apihk 的 2.5)有这个入参;
+   * 输出封装(`mp4` / `mov`)。仅能力表声明了 `outputFormats` 的模型有这个入参;
    * 缺省 = 不带(上游走 mp4)。样片模式下不带。切到别的模型时保留值但不发。
    */
   outputFormat?: VideoOutputFormat
@@ -462,7 +462,7 @@ export interface VideoWorkbenchCardInput {
   webSearch?: boolean
   /** 样片模式(Seedance 2.5;缺省模型仅平台余额,apihk 的 2.5 两个钱包都行)。 */
   draft?: boolean
-  /** 输出封装(仅 apihk 的 2.5)。传 null = 清除(回到缺省 mp4)。 */
+  /** 输出封装(按模型能力表)。传 null = 清除(回到缺省 mp4)。 */
   outputFormat?: VideoOutputFormat | null
   /** 文档 / 网页链接槽（仅万相）。序列化 JSON；空串 = 清除。 */
   documentOrLink?: string
@@ -640,7 +640,7 @@ export interface WorkbenchIRCard {
   webSearch?: boolean
   /** 样片模式(Seedance 2.5;缺省模型仅平台余额,apihk 的 2.5 两个钱包都行)。声明式:没写 = 关。 */
   draft?: boolean
-  /** 输出封装(仅 apihk 的 2.5)。声明式:没写 = 缺省 mp4。 */
+  /** 输出封装(按模型能力表)。声明式:没写 = 缺省 mp4。 */
   outputFormat?: VideoOutputFormat
   documentOrLink?: string
   /** 分镜(仅可灵)。声明式:没写 = 单镜头。 */
@@ -864,6 +864,8 @@ export type VideoWorkbenchSubmitResult =
  */
 export interface VideoWorkbenchReconcileItem {
   taskId: string
+  /** 恢复后按原封装落盘。旧版任务缺省为 mp4。 */
+  outputFormat?: VideoOutputFormat
   clientId?: string
   prompt: string
   model: SeedanceModelAlias

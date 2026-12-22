@@ -109,7 +109,7 @@ describe('面板结构', () => {
     const list = within(panel).getByRole('tablist', { name: '视频渠道' })
     const tabs = within(list).getAllByRole('tab')
     expect(tabs.map((t) => [t.dataset.channel, t.querySelector('.vw-mp-tab__name')?.textContent, t.querySelector('.vw-mp-tab__count')?.textContent])).toEqual([
-      ['volcengine', '火山方舟', '5'],
+      ['volcengine', '火山方舟', '7'],
       ['roneyun-cn', 'Roneyun-cn', '4'],
       ['apihk', 'apihk', '5'],
       ['baidu', '百度智能云', '15'],
@@ -495,7 +495,7 @@ describe('键盘', () => {
     fireEvent.keyDown(first, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(row(panel, '2.0-fast'))
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'End' })
-    expect(document.activeElement).toBe(row(panel, '2.5-flash'))
+    expect(document.activeElement).toBe(row(panel, '2.6-flash'))
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' })
     expect(document.activeElement).toBe(first)
 
@@ -518,6 +518,6 @@ describe('键盘', () => {
     setup({ value: '2.0-mini' })
     const panel = openPanel()
     const indexes = Object.fromEntries(rows(panel).map((m) => [m, row(panel, m).getAttribute('tabindex')]))
-    expect(indexes).toEqual({ '2.0': '-1', '2.0-fast': '-1', '2.0-mini': '0', '2.5': '-1', '2.5-flash': '-1' })
+    expect(indexes).toEqual({ '2.0': '-1', '2.0-fast': '-1', '2.0-mini': '0', '2.5': '-1', '2.5-flash': '-1', '2.6': '-1', '2.6-flash': '-1' })
   })
 })

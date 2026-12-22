@@ -90,6 +90,20 @@ describe('Seedance 2.5 Flash 在工作台里的行为', () => {
   })
 })
 
+it.each(['2.6', '2.6-flash'] as const)('%s 工作台按 1080p / MOV 提交，忽略旧样片开关', async (model) => {
+  const submit = mockSubmit()
+  const store = useVideoWorkbenchStore.getState()
+  const [id] = store.addCards([{ prompt: 'x', model: '2.5', draft: true, resolution: '480p' }])
+  store.updateCard(id, { model, resolution: '1080p', outputFormat: 'mov', duration: 30 })
+  await store.startCards([id])
+  expect(submit).toHaveBeenCalledTimes(1)
+  const payload = submit.mock.calls[0][0] as Record<string, unknown>
+  expect(payload).toMatchObject({ model, duration: 30, resolution: '1080p', outputFormat: 'mov' })
+  expect(payload.draft).not.toBe(true)
+  expect(taskModeForCard(buildCard({ model, mode: 'edit_video' }, 0))).toBe('edit')
+  expect(taskModeForCard(buildCard({ model, mode: 'extend_video' }, 0))).toBe('extend')
+})
+
 describe('HappyWan 在工作台里的编辑 / 延长行为', () => {
   it('happywan / happywan-prime 派生出 edit / extend，wan3 / wan3-prime 不派生', () => {
     for (const model of ['happywan', 'happywan-prime'] as const) {

@@ -79,6 +79,9 @@ function normalizeAdoptParams(item: VideoWorkbenchReconcileItem): AdoptParams {
     ...(typeof raw.clientId === 'string' && raw.clientId ? { clientId: raw.clientId } : {}),
     prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
     model,
+    ...(raw.outputFormat === 'mov' && SEEDANCE_MODEL_CAPABILITIES[model].outputFormats?.includes('mov')
+      ? { outputFormat: 'mov' as const }
+      : {}),
     resolution: typeof raw.resolution === 'string' ? raw.resolution : defaultVideoResolution(model),
     ratio: typeof raw.ratio === 'string' ? raw.ratio : '16:9',
     duration: Number.isFinite(Number(raw.duration)) ? Number(raw.duration) : 5,

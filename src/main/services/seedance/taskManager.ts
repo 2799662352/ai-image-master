@@ -232,6 +232,7 @@ export interface SubmitParams {
  */
 export interface AdoptParams {
   taskId: string
+  outputFormat?: SeedanceTaskState['outputFormat']
   clientId?: string
   source?: 'workbench'
   threadId?: string
@@ -503,6 +504,7 @@ export class SeedanceTaskManager {
       prompt: params.prompt,
       model: params.model,
       resolution: params.resolution,
+      ...(params.outputFormat === 'mov' ? { outputFormat: 'mov' as const } : {}),
       ratio: params.ratio,
       duration: params.duration,
       // 真实状态由首轮轮询（≤6s）纠正；此处只需一个非终态起点。

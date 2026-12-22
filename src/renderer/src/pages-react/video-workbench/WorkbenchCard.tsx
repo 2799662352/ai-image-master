@@ -52,7 +52,7 @@ import {
 } from '../../../../shared/seedAudio15'
 import {
   estimateCostCny,
-  estimateCostUsd,
+  estimateTokenCost,
   estimateKlingCostCny,
   formatCostCny,
   formatCostUsd,
@@ -832,7 +832,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
     [card.id, card.mode, addMaterials],
   )
 
-  // ---- 高级编辑(仅收 `edit` taskMode 的模型:2.5 / 2.5 Flash 的「编辑视频」)----
+  // ---- 高级编辑(按模型的 edit 能力开放)----
   // 它解决的是「改哪儿说不清楚」:在参考视频的某一帧上圈一下、标个号,把这张带
   // 标注的图当参考图发出去,比任何措辞都准。入口只在**真能用**时出现:换模型/
   // 换模式/没视频素材时按钮消失,而不是点了才报错。
@@ -1312,9 +1312,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
             disabled={busy}
             onSelect={(model) => {
               const caps = capabilitiesFor(model)
-              // 换档可能让当前分辨率/时长越界(1080p 只有 2.0 满血有;2.5 上限 30s
-              // 而 2.0 家族 15s)。就地收敛到新模型的合法值,别把越界值留到提交时
-              // 才被上游或 validateSeedanceRequest 拒。
+              // 换模型时就地收敛越界的分辨率与时长，例如从 2.5 的 480p 换到 2.6。
               const legalResolutions = resolutionsFor(model, billingSource)
               // 非法档不能一律落到 720p：可灵 4.5 没有 720p，卡片默认又是 720p，
               // 换过去会把非法档再写回去，canStart 一直拦着。有 720p 的模型仍用 720p。
@@ -1473,7 +1471,7 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               🎞 样片
             </label>
           )}
-          {/* 输出封装(mp4 / mov)—— 仅能力表声明了 outputFormats 的模型(apihk 的 2.5)。
+          {/* 输出封装(mp4 / mov)—— 仅能力表声明了 outputFormats 的模型。
               样片固定 mp4:它只是 480p 预览,「样片出成片」请求里也不带这个字段。 */}
           {modelCaps.outputFormats && (
             <label
@@ -1648,16 +1646,18 @@ const resaveCard = useVideoWorkbenchStore((s) => s.resaveCard)
               )}
               {/* usage.completion_tokens + 按官方价目估算(文档 9) */}
               {card.completionTokens !== undefined && (
-                <span title="上游 usage.completion_tokens(计费口径)">
+                <span title="按上游 usage.completion_tokens 和刊例价估算，不含分组倍率，以账单为准">
                   {Math.round(card.completionTokens / 1000)}k tokens
                   {(() => {
-                    const cost = estimateCostUsd(
+                    const cost = estimateTokenCost(
                       card.model,
                       runResolution(card),
                       cardHasVideoInput(card),
                       card.completionTokens,
                     )
-                    return cost != null ? ` ≈ ${formatCostUsd(cost)}` : ''
+                    if (!cost) return ''
+                    const format = cost.currency === 'cny' ? formatCostCny : formatCostUsd
+                    return ` ≈ ${format(cost.amount)}`
                   })()}
                 </span>
               )}

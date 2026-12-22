@@ -38,6 +38,17 @@ describe('SeedanceTaskManager', () => {
     })
   }
 
+  it('重启后接管 2.6 MOV 任务，恢复原封装且不重新提交', () => {
+    const client = makeClient([{ id: 'task-1', status: 'running' }])
+    const mgr = makeManager(client)
+    const state = mgr.adopt({
+      taskId: 'task-1', model: '2.6', prompt: 'x', resolution: '1080p', ratio: '16:9', duration: 30, outputFormat: 'mov',
+    })
+    expect(state).toMatchObject({ model: '2.6', outputFormat: 'mov' })
+    expect(client.createTask).not.toHaveBeenCalled()
+    mgr.dispose()
+  })
+
   it('submit 立即返回 queued 并广播', async () => {
     const mgr = makeManager(makeClient([{ id: 'task-1', status: 'running' }]))
     const state = await mgr.submit({ input: INPUT, content: [{ type: 'text', text: INPUT.prompt }], threadId: 'th-1' })

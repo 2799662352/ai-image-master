@@ -245,9 +245,9 @@ export default function VideoWorkbenchPage() {
                   : null,
                 // 两种货币并列而不相加:换算要写死汇率,那等于把今天的汇率冻进代码。
                 boardCost.cny > 0 && boardCost.usd > 0
-                  ? '按 token 计费(¥)与按秒计费(¥)口径不同,分开显示、不做汇率换算'
+                  ? '美元与人民币按原币种分别汇总，不做汇率换算'
                   : null,
-                '按 usage.completion_tokens / 出片秒数 × 官方价目估算,非实际账单',
+                '按上游返回的 token 用量或出片秒数与刊例价估算，实际费用以账单为准',
               ].filter(Boolean).join('\n')}
             >
               · 已花费 ≈ {formatCostParts(boardCost.usd, boardCost.cny) ?? '—'}

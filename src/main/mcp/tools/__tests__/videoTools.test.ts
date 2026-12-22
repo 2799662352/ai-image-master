@@ -141,7 +141,7 @@ describe('registerVideoTools / schemas', () => {
     router.call.mockClear()
     for (const model of ['dreamina-seedance-2-0', 'dreamina-seedance-2-0-fast', 'dreamina-seedance-2-0-mini', 'dreamina-seedance-2-5-flash']) {
       const res = await tools.find((t) => t.name === 'generate_video')!.handler({ prompt: 'x', model, draft: true }, undefined)
-      expect(JSON.stringify(res), model).toContain('Seedance 2.5 only')
+      expect(JSON.stringify(res), model).toContain('draft (样片) is unavailable')
     }
     expect(router.call).not.toHaveBeenCalled()
   })
@@ -215,7 +215,7 @@ describe('registerVideoTools / schemas', () => {
     it('generate_video 要 4K(任何模型)→ 不调主进程,回执写明要用户确认', async () => {
       const { tools, server, router } = capture()
       registerVideoTools(server, router)
-      for (const model of ['2.0', '2.5']) {
+      for (const model of ['2.0', '2.5', '2.6']) {
         const res = await tools.find((t) => t.name === 'generate_video')!.handler(
           { prompt: 'x', model, resolution: '4k' },
           undefined,
@@ -283,7 +283,7 @@ describe('registerVideoTools / schemas', () => {
       { prompt: 'x', model: '2.0', draft: true },
       undefined,
     )
-    expect(JSON.stringify(res)).toContain('Seedance 2.5 only')
+    expect(JSON.stringify(res)).toContain('draft (样片) is unavailable')
     expect(router.call).not.toHaveBeenCalled()
   })
 
@@ -303,7 +303,7 @@ describe('registerVideoTools / schemas', () => {
         { prompt: 'x', model, draft: true },
         undefined,
       )
-      expect(JSON.stringify(res), model).toContain('Seedance 2.5 only')
+      expect(JSON.stringify(res), model).toContain('draft (样片) is unavailable')
     }
     expect(router.call).not.toHaveBeenCalled()
   })
@@ -491,6 +491,22 @@ describe('registerVideoTools / schemas', () => {
 
     await tools[0].handler({ prompt: 'x', model: '2.5', duration: 30 })
     expect(router.call).toHaveBeenCalled()
+  })
+
+  it.each(['2.6', '2.6-flash'])('%s 保留模型、1080p 和 mov，拒绝样片、480p 与超长任务', async (model) => {
+    const { tools, server, router } = capture()
+    registerVideoTools(server, router)
+    const tool = tools.find((t) => t.name === 'generate_video')!
+    const input = { prompt: 'x', model, duration: 30, resolution: '1080p', outputFormat: 'mov' }
+    expect(tool.config.inputSchema.safeParse(input).success).toBe(true)
+    await tool.handler(input)
+    expect(router.call).toHaveBeenCalledWith('generate_video', expect.objectContaining(input), undefined)
+    router.call.mockClear()
+    for (const patch of [{ draft: true }, { resolution: '480p' }, { duration: 31 }]) {
+      await tool.handler({ ...input, ...patch })
+    }
+    expect(router.call).not.toHaveBeenCalled()
+    expect(tools.find((t) => t.name === 'finalize_video_draft')!.config.inputSchema.safeParse({ model, taskId: 't' }).success).toBe(false)
   })
 
   // Seedance 2.5 Flash(2026-11-16):走同一个工具,数字按能力表(4-30 秒、480p/720p、10/5/5、无样片)。

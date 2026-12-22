@@ -1059,9 +1059,18 @@ function writeFailed(set: SetState, cardId: string, error: string): void {
   if (after) persistNow(after)
 }
 
+// 恢复轮询和重新保存都要沿用实际出片封装。样片、由样片生成的成片和不支持 MOV 的模型均为 mp4。
+function runOutputFormat(card: VideoWorkbenchCard): { outputFormat?: 'mov' } {
+  return card.outputFormat === 'mov' && !card.draftRun && !card.fromDraftTaskId
+    && capabilitiesFor(card.model).outputFormats?.includes('mov')
+    ? { outputFormat: 'mov' }
+    : {}
+}
+
 function toReconcileItem(card: VideoWorkbenchCard): VideoWorkbenchReconcileItem {
   return {
     taskId: card.taskId!,
+    ...runOutputFormat(card),
     ...(card.clientId ? { clientId: card.clientId } : {}),
     prompt: card.prompt,
     model: card.model,
@@ -1844,7 +1853,7 @@ export const useVideoWorkbenchStore = create<VideoWorkbenchState>()((set, get, a
       // 而这条路正是上游地址过期后唯一不用花钱的补救。
       ...(card.billing ? { billing: card.billing } : {}),
       // 请求过 mov 的普通任务:落盘按 mov 命名(样片 / 样片出成片不带这个字段,所以不传)。
-      ...(card.outputFormat === 'mov' && !card.draftRun && !card.fromDraftTaskId ? { outputFormat: 'mov' as const } : {}),
+      ...runOutputFormat(card),
     }).catch((e: unknown): Resaved => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
 
     set((s) => ({
