@@ -73,14 +73,14 @@ export interface CreateVideoTaskInput {
   generateAudio?: boolean
   firstFrame?: string
   lastFrame?: string
-  /** 全能参考模式：最多 9 张参考图（人物/风格一致性）。 */
+  /** 全能参考模式：参考图（人物/风格一致性），上限见模型能力表。 */
   referenceImages?: string[]
-  /** 全能参考模式：最多 3 段参考视频（运动/风格），总时长 ≤15s。 */
+  /** 全能参考模式：参考视频（运动/风格），上限按模型区分。 */
   referenceVideos?: string[]
-  /** 全能参考模式：最多 3 段参考音频（对口型/音色），总时长 ≤15s。 */
+  /** 全能参考模式：参考音频（对口型/音色），上限按模型区分。 */
   referenceAudios?: string[]
   /**
-   * 编辑 / 延长已有视频（仅 2.5）。上游会强制 `adaptive` 比例并要求带视频参考，
+   * 编辑 / 延长已有视频（见模型能力表）。上游会强制 `adaptive` 比例并要求带视频参考，
    * `edit` 另外锁死 `duration: -1` —— 这些都在提交前由 validateSeedanceRequest 兜住。
    */
   taskMode?: SeedanceTaskMode
@@ -115,7 +115,7 @@ export interface CreateVideoTaskInput {
    */
   draft?: boolean
   /**
-   * 输出封装(`mp4` / `mov`,仅能力表声明了 `outputFormats` 的模型 —— apihk 的 2.5)。
+   * 输出封装(`mp4` / `mov`,仅能力表声明了 `outputFormats` 的模型)。
    * runtime 在载荷入口按能力表收窄:别的模型带了会被丢掉。样片与「样片出成片」不带它。
    */
   outputFormat?: VideoOutputFormat

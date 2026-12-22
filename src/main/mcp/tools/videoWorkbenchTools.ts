@@ -35,7 +35,7 @@ import {
   WORKBENCH_STATUS_MAX_PAGE_SIZE,
   WORKBENCH_STATUS_PAGE_SIZE,
 } from '../../../types/videoWorkbench'
-import { BAIDU_VIDEO_DIRECTIVE, MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE } from './promptBaseDirective'
+import { BAIDU_VIDEO_DIRECTIVE, MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE, SEEDANCE_26_DIRECTIVE } from './promptBaseDirective'
 import { missingRequiredAtMentions, type AtMentionInput } from './requireAtMentions'
 import { zMultiShot } from './klingMultiShotSchema'
 import { DESTRUCTIVE, READ_ONLY, WRITE_ADDITIVE, WRITE_ADDITIVE_REMOTE, WRITE_IDEMPOTENT } from './annotations'
@@ -65,7 +65,7 @@ const zMode = () => z.enum([
   'audio_video', 'audio_av', 'audio_dub', 'audio_text', 'audio_ref', 'audio_image', 'audio_separate',
 ] satisfies readonly VideoWorkbenchMode[])
 const EDIT_MODE_DOC =
-  'edit_video / extend_video require Seedance 2.5 (including Flash) or HappyWan, including their bd- aliases, ' +
+  'edit_video / extend_video require Seedance 2.5 or 2.6 (including Flash) or HappyWan, including available bd- aliases, ' +
   'and ≥1 reference video. Both force adaptive ratio; edit_video forces duration -1. HappyWan extend takes videos only.'
 
 /**
@@ -94,6 +94,7 @@ const cardInputSchema = z.object({
     'Video model. Default "2.0" (full quality); "2.5" for长镜头 up to 30s, 30/10/10 materials and edit/extend '
     + '(720p cap with own key); "2.5-flash" = 2.5 Flash, same 4–30s and edit/extend as "2.5" but ONLY 480p/720p, '
     + 'NO draft, 10/5/5 materials, cheaper; "2.0-fast" cheaper draft; "2.0-mini" cheapest (480p/720p only). '
+    + SEEDANCE_26_DIRECTIVE
     + '"cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5" = the same four '
     + 'Seedance models on a second channel (Roneyun-cn); modes, durations, resolutions, materials and edit/extend '
     + 'follow "2.0" / "2.0-fast" / "2.0-mini" / "2.5" respectively. Differences: the channel takes PUBLIC URLs only '
@@ -156,7 +157,7 @@ const cardInputSchema = z.object({
   // 代价是 0–3 这段在 schema 层放行了，由 validateSeedanceRequest 拦（它本来就要按
   // 模型分档校验 4–15 / 4–30 / 2–45，schema 这层从来就管不全）。
   duration: z.number().int().min(-1).max(45).optional().describe(
-    'Seconds, default 5. Seedance 2.0: 4–15; 2.5 incl. Flash: 4–30; wan3: 2–30; HappyWan: 2–45. '
+    'Seconds, default 5. Seedance 2.0: 4–15; 2.5/2.6 incl. Flash: 4–30; wan3: 2–30; HappyWan: 2–45. '
     + 'These also allow -1 (smart). Kling 4.0: 3–30, kling45: 3–45; for bd- fixed durations see model. '
     + 'FORCED to -1 on mode edit_video: upstream taskMode="edit" accepts smart duration only, so the '
     + 'workbench COERCES instead of rejecting — the card reads -1 whatever you send, and the output '
@@ -165,7 +166,7 @@ const cardInputSchema = z.object({
   generateAudio: z.boolean().optional().describe('Generate soundtrack. Default true; ignored by bd-magi-2.'),
   webSearch: z.boolean().optional().describe('Web search, default true. Seedance only (including bd-seedance-*, excluding dreamina-seedance-*).'),
   outputFormat: z.enum(['mp4', 'mov']).optional().describe(
-    'Output container, "dreamina-seedance-2-5" ONLY: "mp4" (default) or "mov" (for post-production; some players cannot open it). Ignored by every other model and by 样片 cards.',
+    'Output container, "2.6", "2.6-flash" or "dreamina-seedance-2-5" ONLY: "mp4" (default) or "mov" (for post-production; some players cannot open it). Ignored by every other model and by 样片 cards.',
   ),
   draft: z.boolean().optional().describe(
     '样片 mode — model "2.5", "cn-seedance-2.5" (platform balance only) or "dreamina-seedance-2-5", "bd-seedance-2.5", "kling45" (either wallet; use the SAME wallet for the final). true = the card renders a 480p draft (billed as '
@@ -173,19 +174,19 @@ const cardInputSchema = z.object({
     + 'the 1080p final (valid 7 days; kling45 14 days; reuses the draft\'s prompt/materials/duration/ratio/seed/audio). Default false.',
   ),
   referenceImages: z.array(z.string()).max(50).optional().describe(
-    'Up to 9 reference images (30 with model "2.5", 10 with "2.5-flash"/wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL / wbref://<cardId>/referenceImages/<0-based-index> (reuse an image already on another card on this page). '
+    'Up to 9 reference images (30 with "2.5" / "2.6", 10 with "2.5-flash" / "2.6-flash" / wan3, 50 with "happywan"): local path / https URL / asset://assetId (portrait library) / data: URL / wbref://<cardId>/referenceImages/<0-based-index> (reuse an image already on another card on this page). '
     + 'LOOK BEFORE YOU WRITE: view_image ONE representative reference first and write the prompt from what '
     + 'you actually see (subject, framing, palette, wardrobe) — a prompt inferred from the filename '
     + 'contradicts the picture, and the model follows the picture. This does NOT conflict with the rule '
     + 'against batch-opening generated OUTPUTS: those the user is already looking at, this is your INPUT.',
   ),
   referenceVideos: z.array(z.string()).max(10).optional().describe(
-    'Up to 3 reference videos, combined ≤15s — model "2.5" raises this to 10 videos combined ≤30s ("2.5-flash": 5). '
+    'Up to 3 reference videos, combined ≤15s — models "2.5" / "2.6" raise this to 10 videos combined ≤30s ("2.5-flash" / "2.6-flash": 5). '
     + 'Accepts local path / https URL / asset://assetId / wbref://<cardId>/referenceVideos/<index>. Required for mode edit_video / extend_video.',
   ),
   referenceAudios: z.array(z.string()).max(10).optional().describe(
-    'Up to 3 reference audios, combined ≤15s — model "2.5" raises this to 10 audios combined ≤30s ("2.5-flash": 5) '
-    + 'and both "2.5" and "2.5-flash" accept audio-only references. Also accepts wbref://<cardId>/referenceAudios/<index>.',
+    'Up to 3 reference audios, combined ≤15s — models "2.5" / "2.6" raise this to 10 audios combined ≤30s ("2.5-flash" / "2.6-flash": 5) '
+    + 'and both series support audio-only references. Also accepts wbref://<cardId>/referenceAudios/<index>.',
   ),
   documentOrLink: zDocumentOrLink(),
   multiShot: zMultiShot(),
@@ -849,8 +850,8 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       '(快速/标准/专业/制片) and write the prompt with the same discipline as generate_video. ' +
       `${PROMPT_BASE_DIRECTIVE} ${MATERIAL_ROLE_DIRECTIVE} ` +
       'Per card the material caps are identical too: referenceImages ≤9, referenceVideos ≤3 and ' +
-      'referenceAudios ≤3, each type ≤15s in total — model "2.5" raises all three to 30/10/10 with ' +
-      '≤30s in total ("2.5-flash": 10/5/5). ' +
+      'referenceAudios ≤3, each type ≤15s in total — models "2.5" / "2.6" raise all three to 30/10/10 with ' +
+      '≤30s in total ("2.5-flash" / "2.6-flash": 10/5/5). ' +
       'Add one or more video task cards to the 「生成视频」 workbench page (the scroll-style concurrent ' +
       'video workbench the user sees). Cards land in THIS CONVERSATION\'S project (the one you chose with ' +
       'video_workbench_switch_project / video_workbench_create_project — several conversations can fill ' +
@@ -1059,7 +1060,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       'moved on, you get { ok:false, conflict, card } back with NO write — look at the card, decide again, ' +
       'retry with expectedRev = its current rev; if the same card conflicts twice in a row, stop and ask the user. ' +
       'Material caps per card: referenceImages ≤9, referenceVideos ≤3 and referenceAudios ≤3, each ' +
-      'type ≤15s in total — model "2.5" raises all three to 30/10/10 with ≤30s in total ("2.5-flash": 10/5/5). ' +
+      'type ≤15s in total — models "2.5" / "2.6" raise all three to 30/10/10 with ≤30s in total ("2.5-flash" / "2.6-flash": 10/5/5). ' +
       'ON AN edit_video CARD, when the user says WHERE to change something and words are not enough ' +
       '("把左边第二个人的外套换掉"), stop writing prose and tell them to click 「✎ 高级编辑」 on that card: ' +
       'it opens the reference video, lets them circle / arrow / label a frame, and drops the annotated ' +
@@ -1538,7 +1539,7 @@ export function registerVideoWorkbenchTools(server: McpServer, router: ToolRoute
       + 'old one. Always start from a fresh export and keep the fields you are not changing.\n'
       + '• `id` present = edit that existing card/board; `id` omitted = create a new one; unknown id = error.\n'
       + '• Material caps per card: referenceImages ≤9, referenceVideos ≤3 and referenceAudios ≤3, each '
-      + 'type ≤15s in total — model "2.5" raises all three to 30/10/10 with ≤30s in total ("2.5-flash": 10/5/5).\n'
+      + 'type ≤15s in total — models "2.5" / "2.6" raise all three to 30/10/10 with ≤30s in total ("2.5-flash" / "2.6-flash": 10/5/5).\n'
       + `• ${PROMPT_BASE_DIRECTIVE}\n`
       + `• ${MATERIAL_ROLE_DIRECTIVE}\n`
       + '• Array order is the order: reordering cards means reordering the array (there is no order field).\n'

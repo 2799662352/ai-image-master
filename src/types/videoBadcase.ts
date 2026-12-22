@@ -51,7 +51,9 @@ export const VIDEO_BADCASE_CONTACT_MAX_CHARS = 255
  * 显式列出而不是靠能力表的 `provider`:`provider` 说的是请求组包形状(vvdance / miau),
  * 不等于「上游是火山」;将来新增的 vvdance 模型是不是火山 2.x 要人看过再放进来。
  */
-export const VIDEO_BADCASE_MODELS: readonly VideoModelAlias[] = ['2.0', '2.0-fast', '2.0-mini', '2.5']
+export const VIDEO_BADCASE_MODELS: readonly VideoModelAlias[] = [
+  '2.0', '2.0-fast', '2.0-mini', '2.5', '2.6', '2.6-flash',
+]
 
 /** 网关签发的公开任务号前缀。自填 Key 直连时 taskId 是供应商那边的 `cgt-…`,网关不认。 */
 const GATEWAY_TASK_ID_PREFIX = 'task_'

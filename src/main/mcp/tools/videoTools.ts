@@ -52,7 +52,7 @@ import {
  */
 const zEnumOf = (values: readonly string[]) => z.enum(values as [string, ...string[]])
 const draftModels = ALL_VIDEO_MODEL_ALIASES.filter(supportsSeedanceDraft)
-import { BAIDU_VIDEO_DIRECTIVE, MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE } from './promptBaseDirective'
+import { BAIDU_VIDEO_DIRECTIVE, MATERIAL_ROLE_DIRECTIVE, PROMPT_BASE_DIRECTIVE, SEEDANCE_26_DIRECTIVE } from './promptBaseDirective'
 import { missingRequiredAtMentions } from './requireAtMentions'
 import { READ_ONLY_REMOTE, WRITE_ADDITIVE_REMOTE } from './annotations'
 import { coerceKlingMultiShot } from '../../../types/klingMultiShot'
@@ -364,8 +364,8 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       'consistent across videos. You can also pass an existing asset://assetId (from the 人像库 ' +
       'page) directly on those channels. 百度智能云 takes public URLs only upstream; use the exact model ID and observe its input limits below. Seedance DEFAULT MODE = 全能参考 (omni-reference): for almost every ' +
       'request, supply the user material via referenceImages (up to 9), referenceVideos (up to 3, total ' +
-      '≤15s) and referenceAudios (up to 3, total ≤15s; model "2.5" raises these to 30/10/10 with ≤30s ' +
-      'totals, "2.5-flash" to 10/5/5) — this keeps subject/motion/voice consistent and ' +
+      '≤15s) and referenceAudios (up to 3, total ≤15s; models "2.5" / "2.6" raise these to 30/10/10 with ≤30s ' +
+      'totals, "2.5-flash" / "2.6-flash" to 10/5/5) — this keeps subject/motion/voice consistent and ' +
       'is the recommended path. Only use firstFrame/lastFrame (strict first/last-frame mode) when the ' +
       'user explicitly asks for it or has a clear first/last-frame need. This ONE tool also covers ' +
       'VIDEO EDITING (替换/增删/修改元素 in an existing clip) and VIDEO EXTENSION (向前/向后延长 or ' +
@@ -394,6 +394,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         'Default "2.0" (full quality, complex motion, 1080p). "2.0-fast" for explicitly requested fast/cheap; "2.0-mini" cheapest (both 480p/720p). ' +
         '"2.5": up to 30s, 30/10/10 materials, edit/extend, audio-only refs, no subtitle erase; 720p cap with own key, 1080p on platform balance. ' +
         '"2.5-flash": cheaper 2.5, same duration and modes but 480p/720p only, 10/5/5 materials, no draft. ' +
+        SEEDANCE_26_DIRECTIVE +
         '"cn-seedance-2.0" / "cn-seedance-2.0-fast" / "cn-seedance-2.0-mini" / "cn-seedance-2.5": Roneyun-cn equivalents; only use when requested or already in use. ' +
         'PUBLIC URLs only (asset:// resolved to public URLs or rejected; no portrait registration); draft only on "cn-seedance-2.5". ' +
         '"dreamina-seedance-2-0" / "dreamina-seedance-2-0-fast" / "dreamina-seedance-2-0-mini" / "dreamina-seedance-2-5" / "dreamina-seedance-2-5-flash": apihk equivalents, PUBLIC URLs only, NO web search. ' +
@@ -419,16 +420,16 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       // 朴素整数区间而非 union:后者转成 JSON Schema 是 anyOf，客户端校验器对它支持参差，
       // 实测有客户端拿它校验 -1 直接判失败，按模型收窄交给 validateSeedanceRequest。
       duration: z.number().int().min(-1).max(45).optional().describe(
-        'Seconds, default 5. Seedance 2.0: 4–15; 2.5 incl. Flash: 4–30; wan3: 2–30; HappyWan: 2–45. These also allow -1 (smart). Kling 4.0: 3–30, kling45: 3–45; for bd- fixed durations see model.',
+        'Seconds, default 5. Seedance 2.0: 4–15; 2.5/2.6 incl. Flash: 4–30; wan3: 2–30; HappyWan: 2–45. These also allow -1 (smart). Kling 4.0: 3–30, kling45: 3–45; for bd- fixed durations see model.',
       ),
       taskMode: z.enum(['edit', 'extend']).optional().describe(
-        'Seedance 2.5 (including Flash) and HappyWan only, including their bd- aliases. "edit" rewrites a video, "extend" continues it (HappyWan extend takes videos only). Both require ≥1 referenceVideos and force adaptive ratio; "edit" forces duration -1.',
+        'Seedance 2.5 or 2.6 (including Flash) and HappyWan only, including available bd- aliases. "edit" rewrites a video, "extend" continues it (HappyWan extend takes videos only). Both require ≥1 referenceVideos and force adaptive ratio; "edit" forces duration -1.',
       ),
       generateAudio: z.boolean().optional().describe('Generate soundtrack/voice audio. Default true; ignored by bd-magi-2.'),
       firstFrame: z.string().optional().describe('STRICT first/last-frame mode only — use ONLY when the user explicitly wants a fixed first frame. First-frame image: local file path, data: URL, https URL, or asset://assetId (portrait library). No client-side size cap — large local files are relayed automatically; if a file exceeds what upstream accepts, upstream says so.'),
       lastFrame: z.string().optional().describe('Last-frame image (requires firstFrame except on bd-minimax-*). Same formats as firstFrame.'),
       referenceImages: z.array(z.string()).max(50).optional().describe(
-        '全能参考 (DEFAULT mode): up to 9 reference images (30 with model "2.5", 10 with "2.5-flash" / wan3, 50 with "happywan") for subject/style consistency (人物/角色一致性). ' +
+        '全能参考 (DEFAULT mode): up to 9 reference images (30 with "2.5" / "2.6", 10 with "2.5-flash" / "2.6-flash" / wan3, 50 with "happywan") for subject/style consistency (人物/角色一致性). ' +
         'Prefer this over firstFrame for almost every request. If the user attached image paths in the ' +
         'prompt, pass them here. asset://assetId from the portrait library also works. ' +
         'LOOK BEFORE YOU WRITE: view_image ONE representative reference first, then write the prompt from ' +
@@ -442,14 +443,14 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
       // 「模型 X 最多 N 段」这种可执行报错的地方。
       referenceVideos: z.array(z.string()).max(10).optional().describe(
         '全能参考: up to 3 reference videos (motion/style), local path / URL / asset://assetId. Each 4–15s, ' +
-        'COMBINED total duration ≤15s — model "2.5" raises this to 10 videos combined ≤30s ("2.5-flash": 5). ' +
+        'COMBINED total duration ≤15s — models "2.5" / "2.6" raise this to 10 videos combined ≤30s ("2.5-flash" / "2.6-flash": 5). ' +
         'No client-side size cap (large local files are relayed automatically). ' +
         'For model "depth" this is the ONE source video to convert (exactly 1 item; local files over 100 MB are rejected up front; asset:// is not accepted).',
       ),
       referenceAudios: z.array(z.string()).max(10).optional().describe(
         '全能参考: up to 3 reference audios (lip-sync/voice), local path / URL / asset://assetId. Each 4–15s, ' +
-        'COMBINED total duration ≤15s — model "2.5" raises this to 10 audios combined ≤30s ("2.5-flash": 5), and ' +
-        '"2.5" / "2.5-flash" accept audio-only references. No client-side size cap (large local files are relayed automatically).',
+        'COMBINED total duration ≤15s — models "2.5" / "2.6" raise this to 10 audios combined ≤30s ("2.5-flash" / "2.6-flash": 5), and ' +
+        '2.5 and 2.6 (including Flash) accept audio-only references. No client-side size cap (large local files are relayed automatically).',
       ),
       referenceVideo: z.string().optional().describe('Deprecated single alias for referenceVideos — prefer referenceVideos.'),
       referenceAudio: z.string().optional().describe('Deprecated single alias for referenceAudios — prefer referenceAudios.'),
@@ -460,7 +461,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         + 'Ignored by Seedance models.',
       ),
       outputFormat: z.enum(['mp4', 'mov']).optional().describe(
-        '"dreamina-seedance-2-5" ONLY: output container "mp4" (default) or "mov" (post-production; some players cannot open it). Ignored by other models and by draft.',
+        '"2.6", "2.6-flash" or "dreamina-seedance-2-5" ONLY: output container "mp4" (default) or "mov" (post-production; some players cannot open it). Ignored by other models and by draft.',
       ),
       draft: z.boolean().optional().describe(
         'Seedance "2.5" / "cn-seedance-2.5" (platform balance ONLY), or "dreamina-seedance-2-5" / "bd-seedance-2.5" / "kling45" (either wallet). true = render a 480p 样片 (draft preview, billed as normal '
@@ -476,7 +477,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
     // 这些上游都会 400，但那时用户已经等过一次往返、看到的是一张失败卡片。
     const p = params as Omit<CreateVideoTaskInput, 'multiShot'> & { multiShot?: unknown }
     if (p.draft && !supportsSeedanceDraft(p.model)) {
-      return textResult(buildErrorBanner('generate_video', new Error(`draft (样片) is Seedance 2.5 only — pass model ${draftModels.join(' / ')}.`)))
+      return textResult(buildErrorBanner('generate_video', new Error(`draft (样片) is unavailable for ${p.model ?? '2.0'}. Supported models: ${draftModels.join(' / ')}.`)))
     }
     // 分镜:{type:'off'} / 没带 shots 的 customize 都归一成「没有」,以后各层只认归一后的形状。
     // 但 customize 却没给镜头是明确的误用,不能悄悄退成单镜头(用户会拿到一条没分镜的片子)。

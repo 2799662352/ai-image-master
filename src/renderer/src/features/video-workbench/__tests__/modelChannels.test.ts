@@ -33,7 +33,7 @@ describe('groupModelsByChannel', () => {
       ['audio', '音频'],
     ])
     expect(groups.map((g) => g.models)).toEqual([
-      ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.5-flash'],
+      ['2.0', '2.0-fast', '2.0-mini', '2.5', '2.5-flash', '2.6', '2.6-flash'],
       ['cn-seedance-2.0', 'cn-seedance-2.0-fast', 'cn-seedance-2.0-mini', 'cn-seedance-2.5'],
       [
         'dreamina-seedance-2-0',

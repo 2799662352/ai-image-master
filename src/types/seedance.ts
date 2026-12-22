@@ -90,6 +90,8 @@ export type VideoModelAlias =
   | '2.0-mini'
   | '2.5'
   | '2.5-flash'
+  | '2.6'
+  | '2.6-flash'
   // Roneyun-cn 渠道的 Seedance(经 Miau 网关)。**别名就是网关上的模型名**,不另起短名:
   // 协作者 / 网关文档 / 价目表里叫的都是这几个字,少一层映射就少一处对不上。
   | 'cn-seedance-2.0'
@@ -180,7 +182,7 @@ export const VIDEO_MODEL_CHANNELS: readonly VideoModelChannelInfo[] = [
 export type AssetRefPolicy = 'library' | 'public-url' | 'none'
 
 /**
- * 2.5 独有的任务模式（文档 4.9）。两者都**必须带视频参考**、比例被上游强制
+ * 视频编辑与延长模式。两者都**必须带视频参考**、比例被上游强制
  * `adaptive`;`edit` 另外锁死 `durationSeconds: -1`。
  */
 export type SeedanceTaskMode = 'edit' | 'extend'
@@ -224,7 +226,7 @@ export interface SeedanceModelCapabilities {
    */
   omniTaskType?: boolean
   /**
-   * 输出封装(`output_format`:mp4 / mov,仅 Seedance 2.5)。缺省 = 这个模型没有这个入参。
+   * 输出封装(`output_format`:mp4 / mov)。缺省 = 这个模型没有这个入参。
    * 数组第一项是缺省值(不带字段时上游的行为)。
    */
   outputFormats?: readonly VideoOutputFormat[]
@@ -291,7 +293,7 @@ export interface SeedanceModelCapabilities {
    *   - `modes` 是**工作台 UI 模式**,决定这张卡收哪几类素材。「编辑视频 /
    *     延长视频」Seedance 全家都有 —— 在 2.5 之前它们只是素材组合预设
    *     (edit 带图+视频+音频、extend 只带视频),发出去是一次普通生成。
-   *   - `taskModes` 是**上游 API 参数**,2.5 独有(文档 4.9),由
+   *   - `taskModes` 是**上游 API 参数**,按模型声明,由
    *     `taskModeForCard` 按这张表派生,其余模型返回 undefined。
    *
    * 所以 Seedance 四个型号的 `modes` 都是全集;这个字段今天唯一真正收窄的是
@@ -402,6 +404,35 @@ const KLING45_RATIOS: readonly string[] = ['16:9', '9:16', '1:1', '21:9', '4:3',
  * 桌面端还没接。
  */
 const KLING_OMNI_MODES: readonly VideoWorkbenchMode[] = [...KLING_MODES, 'multimodal_ref'] as const
+
+// 方舟 2.6 系列。分辨率、时长按 Miau new-api 080707958，参考素材和封装按
+// sora-ui #371。两个钱包均走同一网关，无 480p 样片。编辑 / 延长沿用全能参考链路。
+const SEEDANCE_26: SeedanceModelCapabilities = {
+  provider: 'vvdance',
+  channel: 'volcengine',
+  assetRefs: 'library',
+  draft: false,
+  ratios: SEEDANCE_RATIOS,
+  seedMax: 4_294_967_295,
+  modes: ALL_VIDEO_WORKBENCH_MODES,
+  duration: { min: 4, max: 30 },
+  resolutions: ['720p', '1080p', '4k'],
+  outputFormats: ['mp4', 'mov'],
+  maxImages: 30,
+  maxVideos: 10,
+  maxAudios: 10,
+  maxMaterialsTotal: 50,
+  taskModes: ['edit', 'extend'],
+  subtitleErase: false,
+  audioOnlyReference: true,
+  sourceVideoTransform: false,
+  defaultRatio: '16:9',
+  smartDuration: true,
+  documentSlot: false,
+  publicUrlMediaOnly: false,
+  webSearch: true,
+  multiShot: false,
+}
 
 /**
  * 各模型的上游约束 —— 「9/3/3」「4-15」这类数字的**唯一**出处。
@@ -560,6 +591,15 @@ const BASE_VIDEO_CAPABILITIES: Record<
     publicUrlMediaOnly: false,
     webSearch: true,
     multiShot: false,
+  },
+  '2.6': SEEDANCE_26,
+  '2.6-flash': {
+    ...SEEDANCE_26,
+    resolutions: ['720p', '1080p'],
+    maxImages: 10,
+    maxVideos: 5,
+    maxAudios: 5,
+    maxMaterialsTotal: 20,
   },
   /**
    * Roneyun-cn 渠道的 Seedance(`cn-seedance-2.0` / `-2.0-fast` / `-2.0-mini` / `-2.5`),经 Miau 网关,

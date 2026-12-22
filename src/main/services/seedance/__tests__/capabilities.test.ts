@@ -62,6 +62,30 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
     }
   })
 
+  it.each([
+    ['2.6', 30, 10, 10],
+    ['2.6-flash', 10, 5, 5],
+  ] as const)('%s 支持多模态和编辑，限制素材数量、时长与分辨率', (model, images, videos, audios) => {
+    const caps = capabilitiesFor(model)
+    expect(caps).toMatchObject({
+      channel: 'volcengine', assetRefs: 'library', audioOnlyReference: true, webSearch: true,
+      maxMaterialsTotal: images + videos + audios, taskModes: ['edit', 'extend'], draft: false,
+      outputFormats: ['mp4', 'mov'], subtitleErase: false,
+    })
+    expect(validateSeedanceRequest(model, { duration: 30, images, videos, audios })).toEqual([])
+    for (const bad of [{ images: images + 1 }, { videos: videos + 1 }, { audios: audios + 1 }, { duration: 3 }, { duration: 31 }]) {
+      expect(validateSeedanceRequest(model, bad)).not.toEqual([])
+    }
+    expect(validateSeedanceRequest(model, { taskMode: 'edit', videos: 1, duration: -1 })).toEqual([])
+    expect(validateSeedanceRequest(model, { taskMode: 'extend', duration: 4 })[0]).toContain('视频')
+    for (const billing of ['platform', 'own-key'] as const) {
+      const accepted = (resolution: string) => !validateSeedanceRequest(model, { billing, resolution }).length
+      expect(['480p', '720p', '1080p', '2k', '4k'].filter(accepted)).toEqual(
+        model === '2.6' ? ['720p', '1080p', '4k'] : ['720p', '1080p'],
+      )
+    }
+  })
+
   it('每个别名都在表里(新增模型时漏填会在这里红)', () => {
     expect(Object.keys(SEEDANCE_MODEL_CAPABILITIES).sort()).toEqual([
       '2.0',
@@ -69,6 +93,8 @@ describe('SEEDANCE_MODEL_CAPABILITIES', () => {
       '2.0-mini',
       '2.5',
       '2.5-flash',
+      '2.6',
+      '2.6-flash',
       'bd-happywan',
       'bd-happywan-prime',
       'bd-kling-3.0-turbo',
@@ -662,9 +688,7 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
     }
   })
 
-  // 🧬 变异点:给别的行(Flash / 2.0 系 / 火山)加上 omniTaskType 或 outputFormats,这条必红 ——
-  // 官方文档把这两个入参写成「仅适用于 Seedance 2.5」,别的行多发未知字段只会换来一次 400。
-  it('omni_reference_task_type 与 output_format 只有 apihk 的 2.5 一行声明', () => {
+  it('omni_reference_task_type 仅 apihk 2.5，MOV 还支持火山 2.6 系列', () => {
     const withOmni = (Object.keys(SEEDANCE_MODEL_CAPABILITIES) as VideoModelAlias[]).filter(
       (alias) => capabilitiesFor(alias).omniTaskType === true,
     )
@@ -672,7 +696,7 @@ describe('apihk 渠道(dreamina-seedance-*)', () => {
       (alias) => capabilitiesFor(alias).outputFormats !== undefined,
     )
     expect(withOmni).toEqual(['dreamina-seedance-2-5'])
-    expect(withFormats).toEqual(['dreamina-seedance-2-5'])
+    expect(withFormats).toEqual(['2.6', '2.6-flash', 'dreamina-seedance-2-5'])
     expect(capabilitiesFor('dreamina-seedance-2-5').outputFormats).toEqual(['mp4', 'mov'])
   })
 

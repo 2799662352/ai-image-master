@@ -43,6 +43,20 @@ afterEach(() => {
 })
 
 describe('工具条已花费读数', () => {
+  it('2.6 的人民币费用与旧卡美元费用分开展示', async () => {
+    seed([
+      {
+        model: '2.6-flash', resolution: '1080p', completionTokens: 100_000,
+        remoteUrl: 'https://cdn.example/clip.mp4',
+      },
+      { model: '2.5', resolution: '720p', completionTokens: 100_000 },
+    ])
+    render(<VideoWorkbenchPage />)
+    await waitFor(() => expect(readout()?.textContent).toContain('$1.070 + ¥5.50'))
+    expect(readout()?.title).toContain('美元与人民币')
+    expect(await screen.findByText(/100k tokens.*¥5\.50/)).toBeTruthy()
+  })
+
   it('没有可估算的卡时整块不出现 —— 不给空看板挂 $0.000', async () => {
     render(<VideoWorkbenchPage />)
     await screen.findByText(/本段 \d+ 镜/)

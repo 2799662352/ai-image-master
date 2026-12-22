@@ -25,6 +25,8 @@ export const MODEL_LABELS: Record<SeedanceModelAlias, string> = {
   ...Object.fromEntries(BAIDU_VIDEO_ALIASES.map((id) => [
     id, `${BAIDU_VIDEO_MODELS[id].label} · ${videoModelChannelLabel(id)}`,
   ])) as Record<BaiduVideoModel, string>,
+  '2.6': 'Seedance 2.6',
+  '2.6-flash': 'Seedance 2.6 Flash',
   '2.5': 'Seedance 2.5',
   '2.5-flash': 'Seedance 2.5 Flash',
   '2.0': 'Seedance 2.0 满血',

@@ -23,10 +23,11 @@ catimation-video 入口负责,写提示词由**提示词底座**负责,单镜镜
 `director-orchestrator` 负责,**镜头表怎么切、几镜、每镜多长由 `shotlist-builder`
 负责** —— 本 skill 不重复它们,只在该交接的地方点名。
 
-> **底座按卡片的 `model` 选一个**(入口已经定过,这里只是提醒):`2.5` / `2.5-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → sd25-pe;
+> **底座按卡片的 `model` 选一个**(入口已经定过,这里只是提醒):`2.5` / `2.5-flash` / `2.6` / `2.6-flash` / `cn-seedance-2.5` / `dreamina-seedance-2-5(-flash)` → sd25-pe;
 > 2.0 家族(含 `cn-seedance-2.0*` 与 `dreamina-seedance-2-0*`)→ `sd2-pe`;`wan3` / `wan3-prime`(万相 3.0)→ wan3-cinematic-30s;`happywan` / `happywan-prime`(HappyWan)→ `feis-happywan-prompt`;`kling4` / `kling4-omni`
 > (可灵 4.0)与 `kling45`(可灵 4.5 Preview)**没有专属底座**,直接写自然语言提示词(入口 skill 里写明了)。
 >
+> 火山 `2.6` 和 `2.6-flash` 复用 sd25-pe 写法，保留实际模型别名。两者支持 720p / 1080p、mp4 / mov、编辑与延长，无 480p 和样片。图/视频/音频上限分别为 30/10/10 和 10/5/5。仅标准版可填 4K 卡，由用户在工作台二次确认。
 > **线路**:`cn-seedance-*`(Roneyun-cn)与 `dreamina-seedance-*`(apihk)是同名模型的另两条线路,规格 / 底座跟同名模型,只收公网链接;apihk 无联网、只有 `dreamina-seedance-2-5` 有样片(两个钱包都行,成片 1080P / 4K、同一钱包)和 mov 输出,审核相对宽松 —— 用户点名才选,或别的线路反复被审核拦下时先问再换,别替用户换线路。百度智能云是工作台里的「百度智能云」渠道,模型 id 为 `bd-seedance-*`、`bd-wan3.0-video(-prime)`、`bd-happywan(-prime)`、`bd-kling-*`、`bd-minimax-h3(-max)`、`bd-magi-2`;只发公网 https,不发 `asset://`。底座跟去掉 `bd-` 后的同名模型。只有 `bd-seedance-2.5` 有样片,两个钱包都能出,成片必须同一钱包。`bd-magi-2` 仅文生、1080p。可灵 4.0 Flash 仅 720p;海螺 H3 默认 768p。
 >
 > **本文说「底座」时,指的就是当前这张卡的 model 对应的那一个。** 工作台的纪律
@@ -126,7 +127,7 @@ digraph when_to_use {
 ## 一张卡 = 一次生成 = 一个连续节拍
 
 **一张卡是一次上游调用,出一段几秒到几十秒的片子。** 具体区间**按 model 来**,别写死:
-2.0 家族 4–15s、2.5 是 4–30s(Roneyun-cn 的 `cn-seedance-*`、apihk 的 `dreamina-seedance-*` 跟同名模型)、万相 3.0 是 2–30s、`happywan` / `happywan-prime` 是 2–45s(万相均支持 `-1` 智能时长,由模型自己
+2.0 家族 4–15s、2.5 / 2.6 系列含 Flash 为 4–30s(Roneyun-cn 的 `cn-seedance-*`、apihk 的 `dreamina-seedance-*` 跟同名模型)、万相 3.0 是 2–30s、`happywan` / `happywan-prime` 是 2–45s(万相均支持 `-1` 智能时长,由模型自己
 定长度)、可灵 3–30s(**没有智能时长**,`-1` 会被拒)。拿不准就读能力表,别按记忆填 —— 填超了要等一次网络往返才被上游拒。
 
 这一段里可以只有一个镜头,也可以是一小段镜头流程 —— 那正是 `sd2-pe` 路径 B 的

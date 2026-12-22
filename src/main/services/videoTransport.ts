@@ -59,7 +59,6 @@ import { assertPublicUrlMediaOnly } from './seedance/assetPublicUrl'
 import {
   capabilitiesFor,
   isBaiduContentVideoModel,
-  isBaiduSeedanceModel,
   isBaiduVideoModel,
   supportsSeedanceDraft,
   type VideoModelAlias,
@@ -306,7 +305,7 @@ export function createSeedanceGatewayTransport(
         // seed / 联网搜索:放进 metadata,网关的方舟适配器会解进上游请求体。
         ...(typeof ctx.input.seed === 'number' ? { seed: ctx.input.seed } : {}),
         ...(ctx.input.webSearch ? { webSearch: true } : {}),
-        ...(isBaiduSeedanceModel(ctx.model) && capabilitiesFor(ctx.model).outputFormats?.includes('mov')
+        ...(capabilitiesFor(ctx.model).outputFormats?.includes('mov')
           ? { outputFormat: ctx.input.outputFormat }
           : {}),
       })
@@ -553,6 +552,8 @@ const DEFAULT_TRANSPORT_BY_ALIAS: Record<VideoModelAlias, VideoTransportKey> = {
   '2.0-mini': 'seedance',
   '2.5': 'seedance',
   '2.5-flash': 'seedance',
+  '2.6': 'seedance',
+  '2.6-flash': 'seedance',
   // Roneyun-cn 渠道的 Seedance:同一个网关、同一种请求体、同样按任务钉死钱包(平台余额 / 自填 Key),
   // 所以走同一对 transport。渠道之分只落在模型名与素材规则上(能力表的 `assetRefs`)。
   'cn-seedance-2.0': 'seedance',

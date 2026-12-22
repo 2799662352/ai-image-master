@@ -5,12 +5,36 @@ import {
   type CostCardLike,
   estimateCostCny,
   estimateCostUsd,
+  estimateTokenCost,
   formatCostParts,
   formatCostUsd,
   summarizeCostUsd,
   unitPriceCnyPerSecond,
   unitPriceUsd,
 } from '../pricing'
+
+describe('Seedance 2.6 按人民币刊例估算', () => {
+  it.each([
+    ['2.6', '720p', 70, 42], ['2.6', '1080p', 77, 46], ['2.6', '4k', 31, 19],
+    ['2.6-flash', '720p', 49, 30], ['2.6-flash', '1080p', 55, 13],
+  ] as const)('%s %s 有无参考视频分别计价', (model, resolution, noVideo, withVideo) => {
+    expect(estimateTokenCost(model, resolution, false, 1_000_000)).toEqual({ currency: 'cny', amount: noVideo })
+    expect(estimateTokenCost(model, resolution, true, 500_000)).toEqual({ currency: 'cny', amount: withVideo / 2 })
+    expect(unitPriceUsd(model, resolution, false)).toBeNull()
+  })
+
+  it('人民币和美元分开汇总，未定价组合计入缺失数', () => {
+    const task = { status: 'succeeded', completionTokens: 1_000_000, resolution: '720p' }
+    const cards: CostCardLike[] = [
+      { ...task, model: '2.5' }, { ...task, model: '2.6' },
+      { ...task, model: '2.6-flash', resolution: '1080p' },
+      { ...task, model: '2.6-flash', resolution: '4k' }, { ...task, model: '2.6', resolution: '480p' },
+    ]
+    expect(summarizeCostUsd(cards, (card) => card.model === '2.6-flash')).toEqual({
+      usd: 10.7, cny: 83, counted: 3, unpriced: 2,
+    })
+  })
+})
 
 describe('unitPriceUsd(文档 9.2 价格表)', () => {
   it('2.0:标准档/1080p × 是否含视频', () => {

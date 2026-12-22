@@ -198,6 +198,17 @@ describe('uniqueProjectName', () => {
 })
 
 describe('planImport', () => {
+  it.each(['2.6', '2.6-flash'] as const)('%s 工程导出再导入保留 30 秒、1080p 和 MOV', (model) => {
+    const input = { prompt: 'x', model, duration: 30, resolution: '1080p', outputFormat: 'mov' } as const
+    const result = buildProjectFile({
+      project, boards, cards: [buildCard(input, 0, 'b1')], app, now: NOW, resolve: () => null,
+    })
+    if (!result.ok) throw new Error('export failed')
+    const parsed = parseProjectFile(JSON.stringify(result.file))
+    if (!parsed.ok) throw new Error('parse failed')
+    expect(planImport(parsed.file).boards[0].cards[0].input).toMatchObject(input)
+  })
+
   it('把文件展开成 store 能吃的分段/卡片输入;结果与摘要跟着走', () => {
     const r = buildProjectFile({
       project, boards, cards: cards(), app, now: NOW,

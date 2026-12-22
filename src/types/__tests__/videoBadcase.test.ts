@@ -16,7 +16,14 @@ describe('canReportVideoBadcase', () => {
     expect(canReportVideoBadcase(base)).toBe(true)
   })
 
-  it('Seedance 2.x 全家都认', () => {
+  it.each(['2.6', '2.6-flash'] as const)('火山 %s 仅对已完成的网关任务开放反馈，沿用钱包限制', (model) => {
+    expect(canReportVideoBadcase({ ...base, model })).toBe(true)
+    expect(canReportVideoBadcase({ ...base, model, billing: 'own-key' })).toBe(false)
+    expect(canReportVideoBadcase({ ...base, model, status: 'running' })).toBe(false)
+    expect(canReportVideoBadcase({ ...base, model, taskId: 'cgt-abc' })).toBe(false)
+  })
+
+  it('继续支持已有的火山 Seedance 任务', () => {
     for (const model of ['2.0', '2.0-fast', '2.0-mini', '2.5'] as const) {
       expect(canReportVideoBadcase({ ...base, model })).toBe(true)
     }

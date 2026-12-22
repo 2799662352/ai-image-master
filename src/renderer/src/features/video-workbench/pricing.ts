@@ -3,7 +3,7 @@
 
 import {
   isBaiduContentVideoModel, isBaiduVideoModel,
-  type BaiduContentVideoModel, type BaiduVideoModel, type SeedanceDraftFinalResolution, type SeedanceModelAlias,
+  type BaiduContentVideoModel, type BaiduVideoModel, type SeedanceDraftFinalResolution, type SeedanceModelAlias, type VideoResolution,
 } from '../../../../types/seedance'
 import { runResolution } from './seedanceDraft'
 
@@ -20,9 +20,12 @@ import { runResolution } from './seedanceDraft'
 const NOT_TOKEN_BILLED = 'not-token-billed' as const
 
 type TokenPriceTier = { noVideo: number; withVideo: number }
-type TokenPriceEntry = { standard: TokenPriceTier; fhd?: TokenPriceTier } | typeof NOT_TOKEN_BILLED
+type TokenPriceEntry =
+  | { standard: TokenPriceTier; fhd?: TokenPriceTier }
+  | { cny: Partial<Record<VideoResolution, TokenPriceTier>> }
+  | typeof NOT_TOKEN_BILLED
 
-/** $ / 1M tokens。standard = 480p/720p;fhd = 1080p(仅 2.0 满血有此档)。 */
+/** 每百万 token 刊例。旧表用美元，2.6 按网关人民币原价分档，汇总时保留币种。 */
 const PRICE_TABLE: Record<Exclude<SeedanceModelAlias, BaiduVideoModel>, TokenPriceEntry> = {
   '2.0': {
     standard: { noVideo: 7.0, withVideo: 4.3 },
@@ -47,6 +50,20 @@ const PRICE_TABLE: Record<Exclude<SeedanceModelAlias, BaiduVideoModel>, TokenPri
   // 这和上面各行一样是**估算**,不是账单:网关按 `ModelRatio` 结算,以网关扣费为准。
   '2.5-flash': {
     standard: { noVideo: 7.0, withVideo: 4.3 },
+  },
+  // new-api 080707958, relay/channel/task/doubao/constants.go。Flash 1080p 含视频为 13。
+  '2.6': {
+    cny: {
+      '720p': { noVideo: 70, withVideo: 42 },
+      '1080p': { noVideo: 77, withVideo: 46 },
+      '4k': { noVideo: 31, withVideo: 19 },
+    },
+  },
+  '2.6-flash': {
+    cny: {
+      '720p': { noVideo: 49, withVideo: 30 },
+      '1080p': { noVideo: 55, withVideo: 13 },
+    },
   },
   // Roneyun-cn 渠道:按 token 计费,单价与方舟刊例相同,所以逐行照同名火山模型填。
   // 出处(2026-11-17):
@@ -244,7 +261,7 @@ export function unitPriceUsd(
   // 百度 Seedance 的网关价格不是美元 token 刊例，不能套用火山估价。
   if (isBaiduVideoModel(model)) return null
   const entry = PRICE_TABLE[model]
-  if (!entry || entry === NOT_TOKEN_BILLED) return null
+  if (!entry || entry === NOT_TOKEN_BILLED || 'cny' in entry) return null
   const res = resolution.toLowerCase()
   const tier = res === '480p' || res === '720p' ? entry.standard : res === '1080p' ? entry.fhd : undefined
   if (!tier) return null
@@ -275,6 +292,25 @@ export function estimateCostUsd(
   const price = unitPriceUsd(model, resolution, hasVideoInput)
   if (price == null) return null
   return (completionTokens / 1_000_000) * price
+}
+
+// 单卡和工作台汇总共用同一口径。按分辨率精确匹配，缺档时不借用其他档位。
+export function estimateTokenCost(
+  model: SeedanceModelAlias,
+  resolution: string,
+  hasVideoInput: boolean,
+  completionTokens: number | undefined,
+): { currency: 'usd' | 'cny'; amount: number } | null {
+  if (!hasUsableTokens(completionTokens) || isBaiduVideoModel(model)) return null
+  const entry = PRICE_TABLE[model]
+  if (!entry || entry === NOT_TOKEN_BILLED) return null
+  if ('cny' in entry) {
+    const tier = entry.cny[resolution.toLowerCase() as VideoResolution]
+    const price = hasVideoInput ? tier?.withVideo : tier?.noVideo
+    return price == null ? null : { currency: 'cny', amount: (completionTokens / 1_000_000) * price }
+  }
+  const amount = estimateCostUsd(model, resolution, hasVideoInput, completionTokens)
+  return amount == null ? null : { currency: 'usd', amount }
 }
 
 /** 按实际出片秒数估算本次费用(CNY)。无法估算返回 null。 */
@@ -334,7 +370,7 @@ export interface WorkbenchCostSummary {
   /** 能算出单价的卡片费用合计(USD)。 */
   usd: number
   /**
-   * 按秒计费部分的合计(CNY)。**与 `usd` 并列，不相加** —— 换算要写死汇率，
+   * 人民币合计(按秒计费与 2.6 token 估价)。**与 `usd` 并列，不相加** —— 换算要写死汇率，
    * 那等于把今天的汇率冻进代码，而没有任何东西会提醒它过期。
    */
   cny: number
@@ -408,9 +444,10 @@ export function summarizeCostUsd<T extends CostCardLike>(
       if (card.status === 'succeeded' || typeof card.completionTokens === 'number') unpriced += 1
       continue
     }
-    const cost = estimateCostUsd(card.model, runResolution(card), hasVideoInput(card), card.completionTokens)
+    const cost = estimateTokenCost(card.model, runResolution(card), hasVideoInput(card), card.completionTokens)
     if (cost != null) {
-      usd += cost
+      if (cost.currency === 'cny') cny += cost.amount
+      else usd += cost.amount
       counted += 1
       continue
     }
