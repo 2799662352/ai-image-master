@@ -92,6 +92,15 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (refresh) view.webContents.invalidate()
   }
 
+  // Windows can throttle an attached guest as occluded even though its
+  // BrowserWindow and the workspace slot are in the foreground. Only opt
+  // that guest out, only after detecting this mismatch, and release the
+  // override on blur, stop, tab changes, minimize, navigation or close.
+  function releasePaint(page: Page) {
+    const wc = page.view.webContents
+    if (!wc.isDestroyed() && !wc.getBackgroundThrottling()) wc.setBackgroundThrottling(true)
+  }
+
   async function syncGuest(page: Page, current: () => boolean) {
     const { view } = page
     const wc = view.webContents
@@ -100,7 +109,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       current,
       attached: () => isVisible(page) && sameBounds(view.getBounds(), expected()),
       mount: () => mount(page),
-      refresh: () => mount(page, true),
+      refresh: () => {
+        mount(page, true)
+        if (current() && isVisible(page) && win.isFocused()) wc.setBackgroundThrottling(false)
+      },
       measure: async () => {
         const size = expected()
         const zoom = wc.getZoomFactor()
@@ -125,7 +137,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (error) page.handoff.revoke()
     const share = page.handoff.state
     if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
-    if (!share || share.control !== 'active' || !isVisible(page) || !page.ready) page.activity.set(false)
+    if (!share || share.control !== 'active' || !isVisible(page) || !page.ready) {
+      releasePaint(page)
+      page.activity.set(false)
+    }
     const status: PageStatus = {
       id, owner, error, revision: page.revision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
@@ -155,6 +170,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function hide(page: Page) {
     if (visible !== page) return
+    releasePaint(page)
     if (!page.actions.hasDispatched()) page.handoff.interrupt()
     visible = undefined
     page.activity.set(false)
@@ -413,7 +429,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新读取当前页面。')
         if (['allowFull', 'startFull'].includes(cmd.change) && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
         page.handoff.change(cmd)
-        if (cmd.change === 'interrupt') page.activity.set(false)
+        if (cmd.change === 'interrupt') {
+          releasePaint(page)
+          page.activity.set(false)
+        }
         emit(page)
         if (cmd.change === 'resume') return page.handoff.state?.viewId
         return
@@ -531,6 +550,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   win.on('unmaximize', updateVisibility)
   win.on('maximize', updateVisibility)
   win.on('blur', () => {
+    if (visible) releasePaint(visible)
     if (visible && visible.handoff.interrupt()) {
       visible.actions.invalidate()
       emit(visible)

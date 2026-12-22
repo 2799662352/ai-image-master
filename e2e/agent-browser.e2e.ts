@@ -627,11 +627,36 @@ test('current page sharing defaults to full access, stays continuous and remains
     const controls = await tool('browser_snapshot', { viewId: beforeRecovery })
     expect(controls.ok, controls.error).toBe(true)
     expect(controls.result.elements[0].label).toBe('Details')
+    // Simulate the Windows occlusion race deterministically. Until the native
+    // paint scheduler wakes this guest, the document probe reports hidden.
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      const wc = guest.webContents
+      const original = wc.executeJavaScriptInIsolatedWorld.bind(wc)
+      wc.setBackgroundThrottling(true)
+      wc.executeJavaScriptInIsolatedWorld = (id: number, scripts: Array<{code: string}>) => {
+        if (id === 1043 && scripts[0].code.startsWith('document.visibilityState')) {
+          if (wc.getBackgroundThrottling()) return Promise.resolve(false)
+          wc.executeJavaScriptInIsolatedWorld = original
+        }
+        return original(id, scripts)
+      }
+    })
+    const paintThrottled = () => electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
+      return view.webContents.getBackgroundThrottling()
+    })
+    expect(await tool('browser_read')).toMatchObject({ ok: true, result: { viewId: beforeRecovery } })
+    expect(await paintThrottled()).toBe(false)
+    await expect.poll(() => guest('[document.hidden, window.retained]')).toEqual([false, 123])
     const old = await snapshot()
     expect((await tool('browser_click', old, 'other-chat')).ok).toBe(false)
     const paused = tool('browser_click', old)
     await expect(preview).toBeVisible()
     await click('暂停共享')
+    expect(await paintThrottled()).toBe(true)
     expect((await paused).result.status).toBe('blocked')
     await click('恢复共享 · 全部权限')
     expect((await tool('browser_click', old)).ok).toBe(false)
