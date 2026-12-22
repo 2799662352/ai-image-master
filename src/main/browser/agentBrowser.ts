@@ -73,7 +73,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     const wc = page.view.webContents
     if (host.isDestroyed() || wc.isDestroyed() || pages.get(page.id) !== page) return
     const { id, owner, error } = page
-    if (!isVisible(page) || error || !page.ready) page.handoff.revoke()
+    // Visibility is checked again for every read/click. Temporarily hiding a
+    // page (another tab, another conversation, a dialog or window minimize)
+    // suspends access without throwing away the user's grant. Errors, a new
+    // request, capture, explicit stop or closing the page still revoke.
+    if (error) page.handoff.revoke()
     const share = page.handoff.state
     if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
     const status: PageStatus = {
@@ -105,7 +109,6 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function hide(page: Page) {
     if (visible !== page) return
-    page.handoff.revoke()
     visible = undefined
     page.view.setVisible(false)
     page.view.webContents.setAudioMuted(true)
@@ -140,14 +143,20 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
     const wc = view.webContents
-    // User input always wins, including when focus is inside the native view.
-    const takeOver = () => { if (page.handoff.takeOver()) emit(page) }
-    wc.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') takeOver() })
+    // A real user gesture always wins the current race. It cancels only an
+    // overlapping Agent action and keeps the page's default full grant intact,
+    // so ordinary browsing never flips the sharing state or asks for consent.
+    const interrupt = () => {
+      if (!page.handoff.interrupt()) return
+      page.actions.invalidate()
+      emit(page)
+    }
+    wc.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') interrupt() })
     wc.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseWheel' || (mouse.type === 'mouseDown' && !page.actions.ownPress(mouse))) takeOver()
+      if (mouse.type === 'mouseWheel' || (mouse.type === 'mouseDown' && !page.actions.ownPress(mouse))) interrupt()
     })
     wc.on('input-event', (_event, input) => {
-      if (['mouseWheel', 'gestureScrollBegin', 'touchStart', 'pointerDown'].includes(input.type)) takeOver()
+      if (['mouseWheel', 'gestureScrollBegin', 'touchStart', 'pointerDown'].includes(input.type)) interrupt()
     })
     const allowed = (url: string) => local
       ? url.split('#')[0] === local.url
@@ -161,14 +170,16 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     })
     wc.on('did-start-navigation', details => {
       if (!details.isMainFrame) return
-      page.handoff.revoke()
       if (!details.isSameDocument) {
         page.error = undefined
         page.ready = false
         page.shotRefs = undefined
         page.latestUrl = details.url
       }
-      if (!page.starting) page.revision = ++revision
+      if (!page.starting) {
+        page.revision = ++revision
+        page.handoff.carry(page.revision, page.requestId)
+      }
       page.starting = false
       emit(page)
     })
@@ -179,8 +190,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     })
     wc.on('did-navigate-in-page', (_event, url, main) => {
       if (main) {
-        page.handoff.revoke()
         page.latestUrl = url
+        page.handoff.carry(page.revision, page.requestId)
       }
       emit(page)
     })
@@ -217,12 +228,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function navigate(page: Page, url: string) {
     const wc = page.view.webContents
-    page.handoff.revoke()
     const navigation = ++page.navigation
     // loadURL may emit the show receipt before did-start-navigation. Reserve
     // one revision here, including on a reused view, and consume it exactly once.
     page.revision = ++revision
     page.starting = true
+    page.handoff.carry(page.revision, page.requestId)
     page.shotRefs = undefined
     page.error = undefined
     page.ready = false
@@ -307,7 +318,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         page.ready && !page.error && !wc.isCrashed() && !wc.isLoadingMainFrame() &&
         page.requestId === cmd.requestId && page.revision === cmd.revision
       if (cmd.action === 'share') {
-        if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新确认。')
+        if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新读取当前页面。')
         if (['allowFull', 'startFull'].includes(cmd.change) && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
         page.handoff.change(cmd)
         emit(page)
@@ -336,7 +347,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     const grant = page.handoff.state
     const collaborate = cmd.action === 'capture' && grant?.access === 'full' && grant.control === 'active' &&
       cmd.viewId === grant.viewId && page.revision === cmd.revision && page.requestId === cmd.requestId
-    if (['back', 'forward', 'reload', 'navigate', 'capture'].includes(cmd.action) && grant) {
+    if (cmd.action === 'capture' && grant) {
       page.handoff.revoke()
       emit(page)
     }
@@ -400,7 +411,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   }
   const updateVisibility = () => { if (visible) emit(visible) }
   win.on('blur', () => {
-    if (visible?.handoff.state?.clicking && visible.handoff.takeOver()) emit(visible)
+    if (visible?.handoff.state?.clicking && visible.handoff.interrupt()) {
+      visible.actions.invalidate()
+      emit(visible)
+    }
   })
   win.on('show', updateVisibility)
   win.on('hide', updateVisibility)

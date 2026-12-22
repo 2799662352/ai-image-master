@@ -633,6 +633,7 @@ export function PetOverlay() {
         ? createPortal(
             <div
               data-testid="agent-pet-overlay-root"
+              data-browser-passive-overlay="pet"
               className="pointer-events-none fixed z-[40001]"
               style={{ left: rect.left, top: rect.top, width: rect.width }}
             >

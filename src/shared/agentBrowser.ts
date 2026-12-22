@@ -35,7 +35,7 @@ export type PageShare = {
   clicking?: ClickPreview
   outcome?: ClickStatus
 }
-export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt'
+export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 'readOnly' | 'pause' | 'takeOver' | 'resume' | 'stop' | 'adopt' | 'interrupt'
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'

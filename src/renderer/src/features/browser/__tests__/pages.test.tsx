@@ -84,7 +84,7 @@ describe('foreground shared browser', () => {
     await expect(read('a')).resolves.toEqual({ untrustedText: 'hello', access: 'read', viewId: 'view' })
     expect(assist).toHaveBeenCalledWith({ action: 'assist', id: status.id, owner: status.owner, revision: 2,
       viewId: 'view', operation: 'read', requestId: status.requestId, threadId: 'a' })
-    expect((await present('browser_open', { url: 'https://example.com' }, 'a')).opened).toBe(false)
+    expect((await present('browser_open', { url: 'https://example.com' }, 'b')).opened).toBe(false)
     expect(files.getState().tabs).toHaveLength(1)
   })
 
@@ -130,8 +130,9 @@ describe('foreground shared browser', () => {
     assist.mockResolvedValueOnce({ status: 'blocked' })
     const pending = assistBrowser('browser_click', args, 'a')
     chat.setState({ isRunning: false })
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'stop', id: status.id }))
-    await expect(pending).resolves.toEqual({ status: 'blocked' })
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'interrupt', id: status.id, viewId: share.viewId }))
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ change: 'stop' }))
+    await expect(pending).resolves.toMatchObject({ status: 'blocked', access: 'full', viewId: share.viewId })
   })
 
   it('keeps sharing on ordinary turn completion and ignores a stop in another thread', async () => {
@@ -144,19 +145,24 @@ describe('foreground shared browser', () => {
     chat.setState({ isRunning: false })
     expect(request).not.toHaveBeenCalled()
     expect(useReceipts.getState().pages[status.id].share?.access).toBe('full')
+    window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'a' }))
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'interrupt', id: status.id }))
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ change: 'stop' }))
+    expect(useReceipts.getState().pages[status.id].share?.access).toBe('full')
   })
 
-  it('ends sharing even when a rapid switch away and back is batched by React', async () => {
+  it('suspends in-flight access across a rapid switch while keeping the grant', async () => {
     const status = open()
     displayStatus({ ...status, share }, true)
     assist.mockResolvedValueOnce({ untrustedText: 'discard me' })
     const pending = assistBrowser('browser_read', {}, 'a')
     files.setState({ activeTabId: null })
     files.setState({ activeTabId: status.id })
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({ action: 'share', change: 'stop', id: status.id }))
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'share', change: 'stop' }))
     await expect(pending).rejects.toThrow()
-    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow()
-    expect(assist).toHaveBeenCalledOnce()
+    assist.mockResolvedValueOnce({ untrustedText: 'kept' })
+    await expect(assistBrowser('browser_read', {}, 'a')).resolves.toMatchObject({ untrustedText: 'kept' })
+    expect(assist).toHaveBeenCalledTimes(2)
   })
 
   it.each(['switch', 'pause', 'hide', 'close', 'next', 'revoke'] as const)(
@@ -177,6 +183,59 @@ describe('foreground shared browser', () => {
 })
 
 describe('Agent presentations', () => {
+  it('can present a web destination while the current page remains shared', async () => {
+    const url = 'https://example.org/shared'
+    const id = openBrowser({ kind: 'web', url })
+    const browser = files.getState().tabs.find(t => t.id === id)!.browser!
+    const status = { id, owner: browser.nativeOwner, requestId: browser.requestId, title: '', url,
+      revision: 2, loading: false, ready: true, visible: true, back: false, forward: false }
+    displayStatus(status, true)
+    displayStatus({ ...status, share: { viewId: 'view', access: 'full', control: 'active' } }, true)
+    const delivered = await present('browser_open', { url: status.url }, 'a')
+    expect(delivered).toMatchObject({ opened: true, display: { state: 'displayed' } })
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('does not let a redirected page claim delivery for its final URL', () => {
+    const originalUrl = 'https://example.org/start'
+    const finalUrl = 'https://example.org/redirected'
+    const first = openBrowser({ kind: 'web', url: originalUrl })
+    const browser = files.getState().tabs.find(t => t.id === first)!.browser!
+    displayStatus({ id: first, owner: browser.nativeOwner, requestId: browser.requestId, title: '', url: finalUrl,
+      revision: 2, loading: false, ready: true, visible: true, back: false, forward: false }, true)
+    expect(openBrowser({ kind: 'web', url: originalUrl })).toBe(first)
+    expect(openBrowser({ kind: 'web', url: finalUrl })).not.toBe(first)
+    expect(files.getState().tabs).toHaveLength(2)
+  })
+
+  it('restores a hidden web tab without rotating its native display request', async () => {
+    const url = 'https://example.org/hidden'
+    const id = openBrowser({ kind: 'web', url })
+    const browser = files.getState().tabs.find(t => t.id === id)!.browser!
+    const status = { id, owner: browser.nativeOwner, requestId: browser.requestId, title: '', url,
+      revision: 2, loading: false, ready: true, visible: true, back: false, forward: false }
+    displayStatus(status, true)
+    displayStatus(status, false)
+    const delivered = present('browser_open', { url }, 'a')
+    expect(useReceipts.getState().pages[id]).toMatchObject({ requestId: browser.requestId, state: 'requested' })
+    displayStatus(status, true)
+    await expect(delivered).resolves.toMatchObject({ opened: true, display: { state: 'displayed' } })
+    expect(files.getState().tabs.find(t => t.id === id)?.browser?.requestId).toBe(browser.requestId)
+  })
+
+  it('can deliver an HTML preview while automatic full sharing is active', async () => {
+    const id = openBrowser({ kind: 'html', path: file.path, mtime: 123 })
+    const browser = files.getState().tabs.find(t => t.id === id)!.browser!
+    const status = { id, owner: browser.nativeOwner, requestId: browser.requestId, title: '', url: '',
+      revision: 2, loading: false, ready: true, visible: true, back: false, forward: false,
+      mtime: 123, share: { viewId: 'view', access: 'full' as const, control: 'active' as const } }
+    displayStatus(status, true)
+    const delivered = await present('present', { files: [file], open: true }, 'a')
+    expect(delivered).toMatchObject({ opened: true, display: { state: 'displayed' } })
+    expect(files.getState().tabs).toHaveLength(1)
+    expect(useReceipts.getState().pages[id].share).toEqual(status.share)
+  })
+
   it('keeps background calls and unowned calls from touching the screen', async () => {
     const id = openBrowser()
     await expect(present('present', { files: [file], open: true })).rejects.toThrow('归属')

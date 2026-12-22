@@ -54,6 +54,18 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
         ({ title: view.webContents?.getTitle(), width: view.getBounds().width, visible: view.getVisible() }))))
     const live = async () => (await tabs()).find(t => t.title === 'Preview fixture')
     await expect.poll(async () => (await live())?.visible, { timeout: 12000 }).toBe(true)
+    // Decorative overlays such as the desktop pet may cover a sample point,
+    // but must not make the whole native browser disappear.
+    await page.evaluate(() => {
+      const overlay = document.createElement('div')
+      overlay.id = 'passive-browser-overlay-test'
+      overlay.dataset.browserPassiveOverlay = 'true'
+      overlay.style.cssText = 'position:fixed;inset:45%;z-index:99999;pointer-events:auto'
+      document.body.appendChild(overlay)
+    })
+    await page.waitForTimeout(350)
+    await expect.poll(async () => (await live())?.visible).toBe(true)
+    await page.evaluate(() => document.getElementById('passive-browser-overlay-test')?.remove())
     const root = page.getByRole('region', { name: 'File Explorer' })
     const panel = page.getByTestId('agent-chat-panel')
     const tree = root.locator('[data-workspace-tree]')
@@ -282,10 +294,7 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
       const view = host.contentView.children.find((v: any) => v.getVisible() && v.webContents?.getTitle() === '分镜稿.md') as any
       return view?.webContents.executeJavaScript('document.querySelector("article h1")?.textContent')
     })).toBe('镜头草稿')
-    // A local file can also be shared. Never include the absolute workspace path.
-    await center.getByRole('button', { name: '共享当前页给 Agent' }).click()
-    await expect(center.getByRole('group', { name: '共享当前页' })).toContainText('分镜稿.md')
-    await center.getByRole('button', { name: '只读共享' }).click()
+    // A local file is shared read-only by default. Never include its absolute path.
     await expect(center.getByText('Agent 只读')).toBeVisible()
     await page.evaluate(() => {
       const w = window as any
@@ -488,7 +497,7 @@ test('Agent browser shares the rendered page with annotation, preserves tabs and
   }
 })
 
-test('current page sharing is opt-in, interruptible and bound to the visible document', async ({ page, electronApp }) => {
+test('current page sharing defaults to full access, stays continuous and remains bound to the visible document', async ({ page, electronApp }) => {
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(`<title>Shared fixture</title><style>body{margin:0}p{margin:0;height:12vh}</style>
@@ -531,9 +540,26 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
       return page.evaluate(() => (window as any).sharedReply)
     }
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
+    const full = async () => {
+      const stop = page.getByRole('button', { name: '停止共享', exact: true })
+      if (await stop.count() === 0) {
+        // An opened page shares automatically. Give that request a beat before
+        // falling back to the explicit control used after the user pressed Stop.
+        try { await stop.waitFor({ state: 'visible', timeout: 500 }) }
+        catch { await click('共享当前页给 Agent') }
+      }
+      if (await page.getByRole('button', { name: '交还 Agent · 全部权限', exact: true }).count()) {
+        await click('交还 Agent · 全部权限')
+      } else if (await page.getByRole('button', { name: '恢复共享 · 全部权限', exact: true }).count()) {
+        await click('恢复共享 · 全部权限')
+      } else if (await page.getByRole('button', { name: '全部权限', exact: true }).count()) {
+        await click('全部权限')
+      }
+      await expect(page.getByText('Agent 全部权限')).toBeVisible()
+    }
     const share = async () => {
-      await click('共享当前页给 Agent')
-      await click('只读共享')
+      await full()
+      if (await page.getByRole('button', { name: '改为只读', exact: true }).count()) await click('改为只读')
       await expect(page.getByText('Agent 只读')).toBeVisible()
     }
     await click('浏览器')
@@ -551,7 +577,7 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
     expect((await tool('browser_scroll', { viewId: read.result.viewId, direction: 'down' })).ok).toBe(false)
     expect((await tool('browser_snapshot', { viewId: read.result.viewId })).ok).toBe(false)
     await click('全部权限')
-    await expect(page.getByText('自动点击已开启，可随时接管')).toBeVisible()
+    await expect(page.getByText('Agent 全部权限')).toBeVisible()
     const guest = (script: string) => electronApp.evaluate(({ BrowserWindow }, code) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
@@ -603,7 +629,7 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
     })
     await expect(page.locator('[data-agent-composer]')).toHaveValue('不要发送这段草稿')
     await page.locator('[data-agent-composer]').fill('')
-    await expect(page.getByText('自动点击已开启，可随时接管')).toBeVisible()
+    await expect(page.getByText('Agent 全部权限')).toBeVisible()
     expect(await guest('hits')).toEqual([])
     const viewportSize = () => page.getByTestId('browser-viewport').evaluate(el => [el.clientWidth, el.clientHeight])
     await expect.poll(() => guest('[innerWidth,innerHeight]')).toEqual(await viewportSize())
@@ -656,8 +682,7 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
 
     // Agent opens the editor. Human input and a second batch coexist without
     // another grant or any side effect on the live guest.
-    await click('共享当前页给 Agent')
-    await click('全部权限')
+    await full()
     const live = (await tool('browser_read')).result
     const selected = await tool('browser_select', { viewId: live.viewId })
     expect(selected).toMatchObject({ ok: true, result: { mode: 'annotation', remaining: 9 } })
@@ -686,8 +711,7 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
     await click('放弃修改')
     expect(await guest('hits.length')).toBe(4)
     expect((await tool('browser_annotate', { selectionId, marks: [{ region }] })).ok).toBe(false)
-    await click('共享当前页给 Agent')
-    await click('全部权限')
+    await full()
     const userTarget = await snapshot()
     const beforePress = await viewportSize()
     const competing = tool('browser_click', userTarget)
@@ -699,20 +723,18 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
       view.webContents.sendInputEvent({ type, button: 'left', x: 22, y: Math.round(view.getBounds().height * .12) + 10, clickCount: 1 })
     }, type)
     await userPress('mouseDown')
-    await expect(page.getByText('你已接管')).toBeVisible()
+    await expect(page.getByText('Agent 全部权限')).toBeVisible()
+    await expect(page.getByText('你已接管')).toHaveCount(0)
     expect(await viewportSize()).toEqual(beforePress)
     await userPress('mouseUp')
     expect((await competing).result.status).toBe('blocked')
     await expect.poll(() => guest('hits.length')).toBe(5)
     expect((await guest('hits'))[4].slice(0, 2)).toEqual([0, true])
-    await click('交还 Agent · 全部权限')
     await click('标注')
     await expect(page.getByRole('button', { name: '停止协作' })).toBeVisible()
     await expect.poll(async () => (await tool('browser_select')).ok).toBe(true)
     await page.locator('[data-browser-editor]').getByRole('button', { name: '取消', exact: true }).click()
     await share()
-    await click('全部权限')
-    await click('改为只读')
     await click('允许翻页')
     const scrolling = (await tool('browser_read')).result
     expect(scrolling.access).toBe('scroll')
@@ -725,14 +747,16 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
     expect((await tool('browser_scroll', scroll)).ok).toBe(false)
     await click('接管')
     await expect(page.getByText('你已接管')).toBeVisible()
-    expect((await tool('browser_open', { url: url + 'later' })).result.opened).toBe(false)
+    expect((await tool('browser_open', { url })).result.opened).toBe(true)
     await click('交还 Agent · 可翻页')
     const { viewId } = (await tool('browser_read')).result
     expect((await tool('browser_handoff', { viewId })).result).toEqual({ handedOff: true })
     await expect(page.getByText('等待你操作')).toBeVisible()
     expect((await tool('browser_read')).ok).toBe(false)
     for (const input of ['key', 'click', 'wheel']) {
-      await click('交还 Agent · 可翻页')
+      if (await page.getByRole('button', { name: '交还 Agent · 可翻页', exact: true }).count()) {
+        await click('交还 Agent · 可翻页')
+      }
       await electronApp.evaluate(({ BrowserWindow }, kind) => {
         const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
         const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
@@ -746,8 +770,9 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
           wc.sendInputEvent({ type: 'mouseUp', button: 'left', x: 12, y: 12, clickCount: 1 })
         } else wc.sendInputEvent({ type: 'mouseWheel', x: 12, y: 12, deltaX: 0, deltaY: 100 })
       }, input)
-      await expect(page.getByText('你已接管')).toBeVisible()
-      expect((await tool('browser_read')).ok).toBe(false)
+      await expect(page.getByText('Agent 可翻页')).toBeVisible()
+      await expect(page.getByText('你已接管')).toHaveCount(0)
+      expect((await tool('browser_read')).ok).toBe(true)
     }
     await click('停止共享')
     expect((await tool('browser_read')).ok).toBe(false)
@@ -757,21 +782,16 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
       const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
       await guest.webContents.executeJavaScript("history.pushState({}, '', '#section')")
     })
-    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
-    expect((await tool('browser_read')).ok).toBe(false)
-    await share()
+    await expect(page.getByText('Agent 只读')).toBeVisible()
+    await expect.poll(async () => (await tool('browser_read')).ok).toBe(true)
     await click('刷新页面')
-    await expect(page.getByRole('button', { name: '共享当前页给 Agent' })).toBeEnabled()
-    expect((await tool('browser_read')).ok).toBe(false)
+    await expect(page.getByText('Agent 只读')).toBeVisible()
+    await expect.poll(async () => (await tool('browser_read')).ok).toBe(true)
     await electronApp.evaluate(({ BrowserWindow }) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       host.setMinimumSize(320, 600)
       host.setContentSize(390, 820)
     })
-    await click('共享当前页给 Agent')
-    await expect(page.getByRole('group', { name: '共享当前页' })).toContainText(new URL(url).origin)
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: '只读共享' })).toHaveCount(0)
     await share()
     const bar = page.getByRole('group', { name: '网页共享控制' })
     const viewport = page.getByTestId('browser-viewport')
@@ -785,8 +805,10 @@ test('current page sharing is opt-in, interruptible and bound to the visible doc
     await click('快速打开')
     await page.getByRole('option', { name: '浏览器', exact: true }).click()
     await page.getByRole('tab', { name: 'Shared fixture' }).click()
-    await expect(bar).toHaveCount(0)
-    await share()
+    // Switching away and back is only a visibility change. The same full grant
+    // must still be available without another confirmation or share request.
+    await expect(bar).toBeVisible()
+    expect((await tool('browser_read')).ok).toBe(true)
     // Reload above resets the fixture counters but Chromium restores the scroll offset.
     await guest('window.scrollTo(0, 0)')
     await expect.poll(() => guest('window.scrollY')).toBe(0)
