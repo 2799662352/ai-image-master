@@ -967,6 +967,7 @@ test('video links open inside the workspace and return to their still-shared ope
     res.end('<title>List</title><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
       '<button onclick="window.open(\'/two\')">第二条</button>' +
       '<a href="/three">第三条</a><a target="_blank" href="/manual">手动</a>' +
+      '<button style="position:fixed;bottom:11px;left:calc(50% + 36px);width:48px" aria-pressed="false" onclick="this.setAttribute(\'aria-pressed\',\'true\')">底部</button>' +
       '<p><span style="cursor:pointer" onclick="document.querySelector(\'#fields\').hidden=false">短信登录</span></p>' +
       '<section id="fields" hidden><input placeholder="普通输入"><textarea placeholder="多行"></textarea>' +
       '<div contenteditable="true" style="min-height:36px" aria-placeholder="编辑器"></div></section>')
@@ -1058,6 +1059,9 @@ test('video links open inside the workspace and return to their still-shared ope
       })
       await writeFile(process.env.CATIMATION_BROWSER_PREVIEW, Buffer.from(png, 'base64'))
     }
+    // At this width the stop hit area overlaps this page control. The
+    // status pill must move out of the way before native dispatch.
+    expect(await perform('底部')).toMatchObject({ status: 'verified', observedState: 'aria-pressed=true' })
     expect(await perform('短信登录')).toMatchObject({ status: 'verified', observedState: 'fields=changed' })
     for (const [label, text] of [['普通输入', ' 中文  & café 🐱 '], ['多行', '一\n二'], ['编辑器', '三\n四']]) {
       expect(await perform(label, text)).toMatchObject({ status: 'verified', observedState: 'value=matched' })

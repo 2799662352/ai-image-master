@@ -19,8 +19,12 @@ type Observation = {
 export function inspectElements({ operation, snapshotId, target, zoom, text: inputText }: Input): Observation | undefined {
   const world = globalThis as typeof globalThis & {
     __catFrame?: Frame
-    __catActivity?: { move(x: number, y: number, label: string): void; press(): void }
+    __catActivity?: { hit(x: number, y: number): Element | null; move(x: number, y: number, label: string): void; press(): void }
   }
+  // Discovery ignores only our own transient stop affordance. The final
+  // physical hit test below still checks the actual topmost target.
+  const hitAt = (x: number, y: number) => world.__catActivity
+    ? world.__catActivity.hit(x, y) : document.elementFromPoint(x, y)
   const frame = world.__catFrame
   if (operation === 'clear' || operation === 'snapshot') {
     if (operation === 'clear' && frame?.id !== snapshotId) return
@@ -85,7 +89,7 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
           return
         }
         const x = b.left + b.width / 2, y = b.top + b.height / 2
-        if (x >= 0 && x < w && y >= 0 && y < h && document.elementFromPoint(x, y) === parent)
+        if (x >= 0 && x < w && y >= 0 && y < h && hitAt(x, y) === parent)
           run += text.data[start]
       }
       collect(0, text.length)
@@ -128,7 +132,7 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
       const right = Math.min(w, line.right), bottom = Math.min(h, line.bottom)
       if (right - left < 5 || bottom - top < 5) continue
       const point = { x: (left + right) / 2, y: (top + bottom) / 2 }
-      const hit = document.elementFromPoint(point.x, point.y)
+      const hit = hitAt(point.x, point.y)
       if (!hit || !node.contains(hit) || hit.closest(field ? fieldExclusions : excluded)) continue
       const bounds = { x: x / w, y: y / h, width: width / w, height: height / h }
       return { b, bounds, hit, point }
