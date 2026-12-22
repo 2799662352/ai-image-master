@@ -356,6 +356,8 @@ export class AgentToolExecutor {
       case 'browser_annotate':
       case 'browser_click':
       case 'browser_scroll':
+      case 'browser_fill':
+      case 'browser_back':
       case 'browser_handoff':
         return assistBrowser(toolName, params, threadId)
       case 'present':

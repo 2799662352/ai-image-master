@@ -1,12 +1,12 @@
 import type { WebContents } from 'electron'
 import type { BrowserElement, HitArea, TargetMap } from '../../shared/agentBrowser'
 
-type Operation = 'annotate' | 'snapshot' | 'preview' | 'check' | 'arm' | 'result' | 'clear'
-type Input = { operation: Operation; snapshotId?: string; target?: string; zoom?: number }
-type Entry = { node: HTMLElement; item: BrowserElement; url?: string; path: string; hit: Element }
+type Operation = 'annotate' | 'snapshot' | 'preview' | 'check' | 'arm' | 'fill' | 'result' | 'clear'
+type Input = { operation: Operation; snapshotId?: string; target?: string; zoom?: number; text?: string }
+type Entry = { node: HTMLElement; item: BrowserElement; url?: string; linkTarget?: string; path: string; hit: Element; point: { x: number; y: number }; initial?: string; custom?: boolean }
 type Frame = {
   id: string; viewport: string; entries: Map<string, Entry>
-  highlight?: Animation; cursor?: HTMLElement; cancel?: () => void; received?: boolean
+  cancel?: () => void; received?: boolean
 }
 type Observation = {
   areas?: HitArea[]; elements?: BrowserElement[]; clipped?: boolean
@@ -16,13 +16,14 @@ type Observation = {
 
 // Runs as a standalone function. Only the isolated world retains actual DOM
 // references. Neither the page nor the model supplies code or a selector.
-export function inspectElements({ operation, snapshotId, target, zoom }: Input): Observation | undefined {
-  const world = globalThis as typeof globalThis & { __catFrame?: Frame }
+export function inspectElements({ operation, snapshotId, target, zoom, text: inputText }: Input): Observation | undefined {
+  const world = globalThis as typeof globalThis & {
+    __catFrame?: Frame
+    __catActivity?: { move(x: number, y: number): void; press(): void }
+  }
   const frame = world.__catFrame
   if (operation === 'clear' || operation === 'snapshot') {
     if (operation === 'clear' && frame?.id !== snapshotId) return
-    frame?.cursor?.remove()
-    frame?.highlight?.cancel()
     frame?.cancel?.()
     delete world.__catFrame
     if (operation === 'clear') return
@@ -93,16 +94,45 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
     }
     return label.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\s]+/g, ' ').trim().slice(0, 80)
   }
-  const geometry = (node: HTMLElement) => {
+  const fields = 'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]'
+  const fieldExclusions = '[hidden],[inert],[data-private],[aria-hidden="true" i],[aria-readonly="true" i],[aria-disabled="true" i],:disabled'
+  const editable = (node: HTMLElement) => {
+    if (!node.matches(fields) || node.closest(fieldExclusions) ||
+      node.parentElement?.closest('[contenteditable]') || node.querySelector('input,textarea,[data-private]')) return
+    const native = node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
+    if (node instanceof HTMLInputElement && !['text', 'search', 'tel', 'email', 'url'].includes(node.type)) return
+    if (native ? node.readOnly : !node.isContentEditable) return
+    const css = getComputedStyle(node)
+    if (css.getPropertyValue('-webkit-text-security').match(/disc|circle|square/) ||
+      (node.checkVisibility && !node.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return
+    const placeholder = (node.getAttribute('placeholder') || node.getAttribute('aria-placeholder') || '').trim()
+    if (node instanceof HTMLInputElement && node.maxLength > 0 && node.maxLength <= 8 &&
+      /numeric|decimal/.test(node.inputMode)) return
+    const hint = [placeholder, node.id, node.getAttribute('name'), node.getAttribute('autocomplete'),
+      node.getAttribute('aria-label'), native ? node.labels?.[0]?.textContent : ''].join(' ')
+    if (/password|passcode|passwd|pwd|otp|one.time|verification|verify|auth.code|sms.code|pin\b|captcha|security.code|cc-|cvc|cvv|secret|token|密[码鑰钥]|口令|验证码|校验码|安全码|动态码|短信码|信用卡/i.test(hint)) return
+    return { label: placeholder.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\s]+/g, ' ').slice(0, 80) ||
+      (node instanceof HTMLInputElement ? (node.type === 'search' ? '搜索框' : '文本框') : '多行文本框') }
+  }
+  const geometry = (node: HTMLElement, field = false) => {
     const b = node.getBoundingClientRect()
     const x = Math.max(b.left, 0), y = Math.max(b.top, 0)
     const width = Math.min(w, b.right) - x, height = Math.min(h, b.bottom) - y
-    if (width < 5 || height < 5 || !visible(node)) return
-    const point = { x: x + width / 2, y: y + height / 2 }
-    const hit = document.elementFromPoint(point.x, point.y)
-    if (!hit || !node.contains(hit) || hit.closest(excluded)) return
-    const bounds = { x: x / w, y: y / h, width: width / w, height: height / h }
-    return { b, bounds, hit, point }
+    if (width < 5 || height < 5 || (!field && !visible(node))) return
+    // A wrapped title can have its bounding-box centre in the whitespace
+    // between lines. Use a real line box and re-check the same point on dispatch.
+    const lines = node instanceof HTMLAnchorElement && operation !== 'annotate' ? node.getClientRects() : undefined
+    const rects = lines && lines.length > 1 ? Array.from(lines).slice(0, 8) : [b]
+    for (const line of rects) {
+      const left = Math.max(line.left, 0), top = Math.max(line.top, 0)
+      const right = Math.min(w, line.right), bottom = Math.min(h, line.bottom)
+      if (right - left < 5 || bottom - top < 5) continue
+      const point = { x: (left + right) / 2, y: (top + bottom) / 2 }
+      const hit = document.elementFromPoint(point.x, point.y)
+      if (!hit || !node.contains(hit) || hit.closest(field ? fieldExclusions : excluded)) continue
+      const bounds = { x: x / w, y: y / h, width: width / w, height: height / h }
+      return { b, bounds, hit, point }
+    }
   }
   const stateOf = (node: HTMLElement) => {
     if (node.localName === 'summary' && node.parentElement instanceof HTMLDetailsElement)
@@ -112,16 +142,32 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
       if (value === 'true' || value === 'false') return attr + '=' + value
     }
   }
+  const customSelector = 'span,div,li,p,strong,b'
   const describe = (node: HTMLElement, ref: string): Entry | undefined => {
-    if (!node.isConnected || !node.matches(control) || node.closest(':disabled,[aria-disabled="true" i],[download]') ||
+    if (!node.isConnected) return
+    if (node.matches(fields)) {
+      const field = editable(node)
+      if (!field) return
+      const rect = geometry(node, true)
+      if (!rect || (rect.hit !== node && rect.hit.closest(control))) return
+      const role = node instanceof HTMLInputElement && node.type === 'search' ? 'searchbox' : 'textbox'
+      const item: BrowserElement = { ref, role, label: field.label, bounds: rect.bounds }
+      return { node, item, path: pathOf(node), hit: rect.hit, point: rect.point }
+    }
+    // Framework tabs often use a text span with a pointer cursor, no ARIA
+    // and no native button. Prefer semantic controls and never wrap a form.
+    const custom = !node.matches(control)
+    if (custom && (!node.matches(customSelector) || node.childElementCount ||
+      !node.textContent?.trim() || node.textContent.length > 100 || getComputedStyle(node).cursor !== 'pointer')) return
+    if (node.closest(':disabled,[aria-disabled="true" i],[download]') ||
       node.querySelector(excluded) || node.parentElement?.closest(control) ||
       (node instanceof HTMLButtonElement && (node.form || node.hasAttribute('form') || node.hasAttribute('formaction')))) return
     const rect = geometry(node)
-    if (!rect || rect.hit.closest(control) !== node) return
-    let url: string | undefined
+    if (!rect || (!custom && rect.hit.closest(control) !== node)) return
+    let url: string | undefined, linkTarget: string | undefined
     if (node instanceof HTMLAnchorElement) {
-      if (!/^https?:$/.test(node.protocol) || node.username || node.password || node.href.length > 8192 ||
-        (node.target && node.target !== '_self')) return
+      if (!/^https?:$/.test(node.protocol) || !node.hostname || node.username || node.password || node.href.length > 8192) return
+      linkTarget = node.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? ''
       url = node.href
     }
     const role = url ? 'link' : node.localName === 'summary' ? 'summary' :
@@ -129,7 +175,9 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
     const label = labelOf(node)
     if (!label) return
     const item: BrowserElement = { ref, role, label, bounds: rect.bounds, state: stateOf(node) }
-    return { node, item, url, path: pathOf(node), hit: rect.hit }
+    if (linkTarget?.toLowerCase() === '_blank') item.opensNewTab = true
+    if (custom && /^(短信|密码|扫码|簡訊|密碼)(登录|登錄)$/.test(label)) item.role = 'tab'
+    return { node, item, url, linkTarget, path: pathOf(node), hit: rect.hit, point: rect.point, custom }
   }
 
   if (operation === 'annotate') {
@@ -159,17 +207,35 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
     }
     return { areas }
   }
+  const isField = (item: BrowserElement) => item.role === 'textbox' || item.role === 'searchbox'
+  const fieldText = (node: HTMLElement) =>
+    node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node.value : node.innerText
+  const fieldSet = () => Array.from(document.querySelectorAll<HTMLElement>(fields)).slice(0, 32)
+    .filter(el => el.getClientRects().length && el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }))
+    .map(el => [el.localName, el.getAttribute('type'), el.getAttribute('placeholder')])
   if (!snapshotId) return
   if (operation === 'snapshot') {
     const entries = new Map<string, Entry>()
-    const nodes = document.querySelectorAll<HTMLElement>(control)
+    const nodes = document.querySelectorAll<HTMLElement>(control + ',' + fields)
     let clipped = false, count = 0
     for (const node of nodes) {
       if (++count > 1200 || entries.size >= 100) { clipped = true; break }
       if (!(node instanceof HTMLElement)) continue
       const entry = describe(node, 'e' + (entries.size + 1))
       if (checks > budget) { clipped = true; break }
-      if (entry) entries.set(entry.item.ref, entry)
+      if (entry) {
+        if (isField(entry.item)) entry.initial = fieldText(entry.node)
+        entries.set(entry.item.ref, entry)
+      }
+    }
+    if (!clipped) {
+      let scanned = 0
+      for (const node of document.querySelectorAll<HTMLElement>(customSelector)) {
+        if (++scanned > 4000 || entries.size >= 100 || checks > budget) { clipped = true; break }
+        if (node.matches(fields) || node.closest(control + ',' + excluded) || node.childElementCount) continue
+        const entry = describe(node, 'e' + (entries.size + 1))
+        if (entry) entries.set(entry.item.ref, entry)
+      }
     }
     world.__catFrame = { id: snapshotId, viewport, entries }
     return { elements: Array.from(entries.values(), entry => entry.item), clipped }
@@ -179,7 +245,9 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
   if (!entry) return
   const { node, item } = entry
   if (operation === 'result') {
-    if (!frame.received || !node.isConnected) return
+    if (!frame.received) return
+    if (entry.custom && entry.initial && entry.initial !== JSON.stringify(fieldSet())) return { observedState: 'fields=changed' }
+    if (!node.isConnected) return
     const after = stateOf(node)
     if (after && item.state && after.split('=')[0] === item.state.split('=')[0] && after !== item.state)
       return { observedState: after }
@@ -187,50 +255,45 @@ export function inspectElements({ operation, snapshotId, target, zoom }: Input):
   }
   if (viewport !== frame.viewport) return
   const now = describe(node, target)
-  if (!now || now.url !== entry.url || now.path !== entry.path || now.hit !== entry.hit ||
+  if (!now || now.url !== entry.url || now.linkTarget !== entry.linkTarget || now.path !== entry.path || now.hit !== entry.hit ||
     JSON.stringify(now.item) !== JSON.stringify(item)) return
-  const point = geometry(node)?.point
-  if (!point) return
-  if (operation === 'preview') {
-    // A host React overlay would sit *under* the native guest. This purely
-    // decorative pointer has no events, page text, identifiers or privileges.
-    const cursor = document.createElement('div')
-    cursor.inert = true
-    cursor.setAttribute('aria-hidden', 'true')
-    cursor.style.cssText = 'all:initial;position:fixed;pointer-events:none!important;z-index:2147483647;width:24px;height:28px;contain:strict'
-    const flip = point.x > w - 25
-    const up = point.y > h - 29
-    cursor.style.left = (point.x - (flip ? 22 : 2)) + 'px'
-    cursor.style.top = (point.y - (up ? 26 : 2)) + 'px'
-    const shadow = cursor.attachShadow({ mode: 'closed' })
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    icon.setAttribute('viewBox', '0 0 24 28')
-    icon.style.cssText = 'width:24px;height:28px;pointer-events:none'
-    icon.style.transform = 'scale(' + (flip ? -1 : 1) + ',' + (up ? -1 : 1) + ')'
-    const arrow = document.createElementNS(icon.namespaceURI, 'path')
-    arrow.setAttribute('d', 'M2 2 L22 15 L13 16 L18 24 L13 26 L8 18 L3 24 Z')
-    arrow.setAttribute('fill', 'Highlight')
-    arrow.setAttribute('stroke', 'HighlightText')
-    arrow.setAttribute('stroke-width', '2')
-    arrow.setAttribute('stroke-linejoin', 'round')
-    icon.append(arrow)
-    shadow.append(icon)
-    frame.cursor = cursor
-    document.documentElement.append(cursor)
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const from = 'translate(' + Math.round((w / 2 - point.x) * .5) + 'px,' + Math.round((h / 2 - point.y) * .5) + 'px)'
-      cursor.animate([{ transform: from, opacity: .25 }, { transform: 'none', opacity: 1 }],
-        { duration: 320, easing: 'ease-out' })
+  const point = now.point
+  if (point.x !== entry.point.x || point.y !== entry.point.y) return
+  if (isField(item) && fieldText(node) !== entry.initial) return
+  if (operation === 'fill') {
+    if (!isField(item) || typeof inputText !== 'string' || inputText.length > 50000) return
+    const text = inputText.replace(/\r\n?/g, '\n')
+    if (node instanceof HTMLInputElement && text.includes('\n')) return { observedState: 'singleLine' }
+    if ((node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+      node.maxLength >= 0 && text.length > node.maxLength) return { observedState: 'tooLong' }
+    node.focus({ preventScroll: true })
+    if (document.activeElement !== node || !editable(node) || fieldText(node) !== entry.initial) return
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+      const proto = node instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(node, text)
+      node.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' }))
+      node.dispatchEvent(new Event('change', { bubbles: true }))
+    } else {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const selection = window.getSelection()
+      if (!selection) return
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.execCommand(text ? 'insertText' : 'delete', false, text)
     }
-    const outline = '3px solid Highlight'
-    frame.highlight = node.animate([{ outline, outlineOffset: '2px' }, { outline, outlineOffset: '2px' }], { duration: 2000 })
+    if (node.isConnected && fieldText(node) === text) return { observedState: 'value=matched' }
+    return
   }
+  if (operation === 'preview') world.__catActivity?.move(point.x, point.y)
   if (operation === 'arm') {
     // Electron takes integer view coordinates. Reject a rounded point hitting
     // a different element even if the original fractional centre still matches.
     if (!zoom || zoom <= 0 || document.elementFromPoint(
       Math.round(point.x * zoom) / zoom, Math.round(point.y * zoom) / zoom,
     ) !== entry.hit) return
+    world.__catActivity?.press()
+    if (entry.custom) entry.initial = JSON.stringify(fieldSet())
     const observe = (e: MouseEvent) => { frame.received = e.isTrusted && e.composedPath().includes(node) }
     window.addEventListener('click', observe, { capture: true, once: true })
     frame.cancel = () => window.removeEventListener('click', observe, true)

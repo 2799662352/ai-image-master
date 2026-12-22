@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import { ipcMain, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
-import { MAX_LIVE_PAGES, webAddress, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { ipcMain, session, WebContentsView, type BrowserWindow, type Session, type WebContents } from 'electron'
+import { MAX_LIVE_PAGES, webAddress, type BrowserTabEvent, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { BrowserActivity } from './browserActivity'
 import { PageActions } from './pageActions'
 import { webMap } from './webElements'
 import { PageHandoff } from './pageHandoff'
@@ -21,12 +22,14 @@ type Page = {
   view: WebContentsView
   handoff: PageHandoff
   actions: PageActions
+  activity: BrowserActivity
   target: PreviewTarget
   revision: number
   requestId: string
   ready: boolean
   latestUrl: string
   shotRefs?: PageStatus['shotRefs']
+  openerId?: string
   navigation: number
   starting?: boolean
   local?: Awaited<ReturnType<typeof localPreview>>
@@ -80,6 +83,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (error) page.handoff.revoke()
     const share = page.handoff.state
     if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
+    if (!share || share.control !== 'active' || !isVisible(page) || !page.ready) page.activity.set(false)
     const status: PageStatus = {
       id, owner, error, revision: page.revision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
@@ -109,7 +113,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function hide(page: Page) {
     if (visible !== page) return
+    if (page.handoff.state?.clicking && !page.actions.hasDispatched()) page.handoff.interrupt()
     visible = undefined
+    page.activity.set(false)
+    page.actions.invalidate()
     page.view.setVisible(false)
     page.view.webContents.setAudioMuted(true)
     emit(page)
@@ -127,19 +134,31 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (![...pages.values()].some(p => p.owner === page.owner && !p.local)) sessions.delete(page.owner)
   }
 
-  function create(cmd: Extract<PageCommand, { action: 'show' }>, local?: Page['local']) {
+  function notifyTab(event: BrowserTabEvent) {
+    if (!host.isDestroyed()) host.send('agent-browser:tab', event)
+  }
+
+  function create(cmd: Pick<Extract<PageCommand, { action: 'show' }>, 'id' | 'owner' | 'target' | 'requestId'>,
+    local?: Page['local'], guest?: WebContents): Page {
     const { id, target, owner } = cmd
     const pdf = target.kind === 'file' && /\.pdf$/i.test(target.path)
     const ses = local ? partition(true, pdf) : sessions.get(owner) ?? partition(false)
     if (!local) sessions.set(owner, ses)
-    const view = new WebContentsView({ webPreferences: {
+    const webPreferences = {
       session: ses, sandbox: true, nodeIntegration: false, contextIsolation: true,
       ...(pdf ? { plugins: true } : {}),
       webSecurity: true, webviewTag: false, disableDialogs: true, devTools: false,
-    } })
+    }
+    const view = new WebContentsView({ webPreferences, ...(guest && { webContents: guest }) })
     const page: Page = {
       id, owner, target, view, local, actions: new PageActions(view.webContents), handoff: new PageHandoff(), revision: 0, requestId: cmd.requestId,
       ready: false, latestUrl: '', navigation: 0,
+      activity: new BrowserActivity(view.webContents, () => {
+        if (isVisible(page) && page.handoff.takeOver()) {
+          page.actions.invalidate()
+          emit(page)
+        }
+      }),
     }
     if (local) ses.protocol.handle('cat-preview', req => page.local!.read(req))
     const wc = view.webContents
@@ -163,13 +182,43 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       : /^https?:\/\//i.test(url) && webAddress(url) !== null
     wc.on('will-navigate', (event, url) => { if (!allowed(url)) event.preventDefault() })
     wc.on('will-redirect', (event, url) => { if (!allowed(url)) event.preventDefault() })
-    wc.setWindowOpenHandler(() => {
-      page.error = '新窗口已拦截，请用系统浏览器打开。'
-      emit(page)
-      return { action: 'deny' }
+    wc.setWindowOpenHandler(({ url, disposition }) => {
+      // Keep the Chromium-created guest. Replaying its URL would lose POST,
+      // referrer, opener and window.open() followed by location assignment.
+      if (local || pages.get(id) !== page || host.isDestroyed() || pages.size >= MAX_LIVE_PAGES ||
+        (url !== 'about:blank' && !allowed(url))) return { action: 'deny' }
+      return {
+        action: 'allow', outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences },
+        createWindow: options => {
+          // Electron 45 supplies this at runtime but its public type omits it.
+          const contents = (options as { webContents: WebContents }).webContents
+          const child = create({ id: 'browser-' + randomUUID(), requestId: randomUUID(), owner,
+            target: { kind: 'web', url } }, undefined, contents)
+          child.openerId = id
+          child.latestUrl = url
+          child.revision = ++revision
+          child.handoff.inherit(page.handoff, child.revision, child.requestId)
+          contents.setAudioMuted(true)
+          const background = disposition === 'background-tab' || !isVisible(page)
+          page.actions.navigated(child.id)
+          notifyTab({ action: 'opened', id: child.id, owner, requestId: child.requestId, url,
+            openerId: id, openerRequestId: page.requestId, background, autoShare: !!child.handoff.state })
+          return contents
+        },
+      }
+    })
+    wc.once('destroyed', () => {
+      if (pages.get(id) !== page) return
+      if (visible === page) visible = undefined
+      pages.delete(id)
+      if (!win.isDestroyed()) win.contentView.removeChildView(view)
+      if (!local && ![...pages.values()].some(p => p.owner === owner && !p.local)) sessions.delete(owner)
+      notifyTab({ action: 'closed', id, owner, requestId: page.requestId })
     })
     wc.on('did-start-navigation', details => {
       if (!details.isMainFrame) return
+      page.actions.navigated()
       if (!details.isSameDocument) {
         page.error = undefined
         page.ready = false
@@ -191,6 +240,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     wc.on('did-navigate-in-page', (_event, url, main) => {
       if (main) {
         page.latestUrl = url
+        page.actions.navigated()
         page.handoff.carry(page.revision, page.requestId)
       }
       emit(page)
@@ -321,6 +371,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         if (!current() && cmd.change !== 'stop') throw new Error('页面已变化，请重新读取当前页面。')
         if (['allowFull', 'startFull'].includes(cmd.change) && page.target.kind === 'file') throw new Error('仅网页及 HTML 支持点击。')
         page.handoff.change(cmd)
+        if (cmd.change === 'interrupt') page.activity.set(false)
         emit(page)
         if (cmd.change === 'resume') return page.handoff.state?.viewId
         return
@@ -328,9 +379,20 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       const native = page
       const { handoff, actions } = native
       try {
+        if (!win.isFocused()) throw new Error('请将 CATIMATION 窗口切到前台，再重新读取网页。')
         return await handoff.run(cmd, () => current() && win.isFocused(), active => {
+          native.activity.set(cmd.operation !== 'select' && cmd.operation !== 'back' && !native.local)
+          if (cmd.operation === 'back') {
+            if (native.local || !active()) throw new Error('当前页无法返回。')
+            actions.invalidate()
+            const opener = native.openerId && pages.get(native.openerId)
+            if (opener && opener.owner === native.owner) return Promise.resolve({ returnToOpener: true })
+            if (!wc.navigationHistory.canGoBack()) throw new Error('没有可返回的网页。')
+            wc.navigationHistory.goBack()
+            return Promise.resolve({ status: 'navigated' as const, navigation: 'sameTab' as const })
+          }
           if (cmd.operation === 'snapshot') return actions.snapshot(cmd.viewId, active)
-          if (cmd.operation === 'click') {
+          if (cmd.operation === 'click' || cmd.operation === 'fill') {
             return actions.click(cmd, active, target => handoff.previewClick(target, () => emit(native)))
           }
           if (cmd.operation === 'select') {
@@ -344,6 +406,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
         emit(page)
       }
     }
+    if (cmd.action === 'capture') page.activity.set(false)
     const grant = page.handoff.state
     const collaborate = cmd.action === 'capture' && grant?.access === 'full' && grant.control === 'active' &&
       cmd.viewId === grant.viewId && page.revision === cmd.revision && page.requestId === cmd.requestId

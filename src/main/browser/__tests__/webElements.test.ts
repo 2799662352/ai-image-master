@@ -78,6 +78,69 @@ describe('visible web objects', () => {
     }
   })
 
+  it('discovers a pointer-styled tab and edits ordinary fields without returning their contents', () => {
+    document.body.innerHTML = '<span style="cursor:pointer">短信登录</span>'
+    expect(snapshot()?.elements).toMatchObject([{ label: '短信登录', role: 'tab' }])
+    const fill = (text: string) => inspectElements({ operation: 'fill', target: 'e1', snapshotId, text })
+    for (const html of ['<textarea placeholder="简介">original</textarea>', '<input type="search" value="original">']) {
+      document.body.innerHTML = html
+      const node = document.body.firstElementChild as HTMLInputElement | HTMLTextAreaElement
+      const input = vi.fn()
+      node.addEventListener('input', input)
+      const data = snapshot()
+      expect(data?.elements).toHaveLength(1)
+      expect(JSON.stringify(data)).not.toContain('original')
+      const text = node instanceof HTMLInputElement ? '  早安 café 🙂 !  ' : '第一行\n第二行 🐦'
+      expect(fill(text)).toEqual({ observedState: 'value=matched' })
+      expect(node.value).toBe(text)
+      expect(input).toHaveBeenCalledOnce()
+      expect(fill('stale')).toBeUndefined()
+    }
+  })
+
+  it('rejects non-editable and authentication fields and does not write after replacement', () => {
+    for (const attributes of ['type="password"', 'autocomplete="one-time-code"', 'placeholder="短信验证码"',
+      'readonly', 'disabled', 'hidden', 'data-private', 'type="file"']) {
+      document.body.innerHTML = '<input ' + attributes + '>'
+      expect(snapshot()?.elements).toEqual([])
+    }
+    document.body.innerHTML = '<input>'
+    snapshot()
+    const field = document.querySelector('input')!
+    field.type = 'password'
+    expect(inspectElements({ operation: 'fill', snapshotId, target: 'e1', text: 'x' })).toBeUndefined()
+    expect(field.value).toBe('')
+  })
+
+  it('exposes new-tab video titles without exposing URLs and rechecks target identity', () => {
+    document.body.innerHTML = '<a href="https://example.org/video/1?query=private" target="_BLANK">第一条视频</a>'
+    expect(snapshot()?.elements).toMatchObject([{ label: '第一条视频', opensNewTab: true }])
+    expect(JSON.stringify(snapshot())).not.toContain('private')
+    expect(check()?.destination).toBe('https://example.org')
+    document.querySelector('a')!.target = '_self'
+    expect(check()).toBeUndefined()
+    document.querySelector('a')!.removeAttribute('target')
+    const base = document.createElement('base')
+    base.target = '_blank'
+    document.body.append(base)
+    expect(snapshot()?.elements?.[0].opensNewTab).toBe(true)
+    base.target = 'other'
+    expect(check()).toBeUndefined()
+  })
+
+  it('uses a visible line for wrapped links with whitespace between lines', () => {
+    document.body.innerHTML = '<a href="https://example.org/video/1" target="_blank">Heading</a>'
+    const link = document.querySelector('a')!
+    const lines = [new DOMRect(0, 0, 100, 10), new DOMRect(0, 18, 30, 10)]
+    Object.defineProperty(link, 'getClientRects', { value: () => lines })
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => lines[0] })
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true, value: (_x: number, y: number) => y < 10 ? link : document.body,
+    })
+    expect(snapshot()?.elements).toHaveLength(1)
+    expect(check()?.point).toEqual({ x: 50, y: 5 })
+  })
+
   it('invalidates replacements, relabeling, link destination changes, overlay and stale frames', () => {
     document.body.innerHTML = '<a href="https://example.org/path?q=private">Open</a><p>Mask</p>'
     expect(JSON.stringify(snapshot())).not.toContain('private')

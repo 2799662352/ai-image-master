@@ -1,4 +1,4 @@
-import { isHtml, webAddress, type AssistCommand, type PageStatus, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
+import { isHtml, webAddress, type AssistCommand, type BrowserTabEvent, type PageStatus, type BrowserBridge, type PreviewTarget, type Presentation } from '../../../../shared/agentBrowser'
 import { statWorkspaceFile, useFileExplorerStore } from '../file-explorer/store'
 import type { FileTab } from '../file-explorer/types'
 import { useAgentChatStore } from '../agent-chat/store'
@@ -56,18 +56,25 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
     fx.requestScrollActiveTabIntoView()
     return old.id
   }
-  const id = 'browser-' + crypto.randomUUID()
-  const nativeOwner = fx.tabs.find(t => t.browser?.owner === owner)?.browser?.nativeOwner ?? crypto.randomUUID()
+  return addBrowserTab(target, owner, fx.tabs.find(t => t.browser?.owner === owner)?.browser?.nativeOwner ?? crypto.randomUUID())
+}
+
+function addBrowserTab(target: PreviewTarget, owner: string, nativeOwner: string, child?: Extract<BrowserTabEvent, { action: 'opened' }>) {
+  const id = child?.id ?? 'browser-' + crypto.randomUUID()
+  const active = !child || (!child.background && owner === pageOwner() &&
+    useFileExplorerStore.getState().activeTabId === child.openerId && !document.hidden &&
+    !document.querySelector('[data-browser-editor="active"]'))
   const name = target.kind === 'web'
     ? (target.url && webAddress(target.url) ? new URL(webAddress(target.url)!).hostname : '浏览器')
     : nameOf(target.path) + (target.kind === 'file' ? ' · 预览' : '')
-  const requestId = beginDisplay(id, nativeOwner)
+  const requestId = beginDisplay(id, nativeOwner, child?.requestId, child?.autoShare)
   const tab: FileTab = {
     kind: 'browser', id, name, path: '', source: 'workspace', diskContent: '', diskMtime: 0,
-    state: null, dirty: false, browser: { owner, nativeOwner, requestId, target },
+    state: null, dirty: false, browser: { owner, nativeOwner, requestId, target, openerId: child?.openerId },
   }
   useFileExplorerStore.setState(s => ({
-    tabs: [...s.tabs, tab], activeTabId: id, openError: null, scrollActiveTabToken: s.scrollActiveTabToken + 1,
+    tabs: [...s.tabs, tab],
+    ...(active && { activeTabId: id, openError: null, scrollActiveTabToken: s.scrollActiveTabToken + 1 }),
   }))
   return id
 }
@@ -119,8 +126,26 @@ function interruptSharing(id: string | null, threadId: string) {
     threadId, owner, requestId, revision }).catch(() => {})
 }
 
+function handleNativeTab(event: BrowserTabEvent) {
+  const fx = useFileExplorerStore.getState()
+  if (event.action === 'closed') {
+    const tab = fx.tabs.find(t => t.id === event.id)?.browser
+    if (tab?.nativeOwner === event.owner && tab.requestId === event.requestId) void fx.closeTab(event.id)
+    return
+  }
+  const parent = fx.tabs.find(t => t.id === event.openerId)?.browser
+  if (fx.tabs.some(t => t.id === event.id)) return
+  if (!parent || parent.nativeOwner !== event.owner || parent.requestId !== event.openerRequestId ||
+    (event.url !== 'about:blank' && webAddress(event.url) !== event.url)) {
+    void browserApi()?.request({ action: 'close', id: event.id, owner: event.owner }).catch(() => {})
+    return
+  }
+  addBrowserTab({ kind: 'web', url: event.url }, parent.owner, parent.nativeOwner, event)
+}
+
 /** Release native surfaces even if the chat panel is currently unmounted. */
 export function observePages() {
+  const offTab = browserApi()?.onTab?.(handleNativeTab)
   const unsubscribe = useFileExplorerStore.subscribe((next, prev) => {
     if (next.activeTabId !== prev.activeTabId || (!next.fxOpen && prev.fxOpen) ||
       (next.fxCollapsed && !prev.fxCollapsed) || (next.fxViewerCollapsed && !prev.fxViewerCollapsed)) {
@@ -159,6 +184,10 @@ export function observePages() {
   window.addEventListener('catimation:browser-stop-turn', stopTurn)
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
+    if (prev.isRunning && !next.isRunning && next.threadId && next.threadId === prev.threadId) {
+      const page = sharedPage()
+      if (page?.share?.lastAction && page.share.control === 'active') interruptSharing(page.id, next.threadId)
+    }
     if (prev.isOpen && !next.isOpen) {
       stopAnnotation()
     }
@@ -197,6 +226,7 @@ export function observePages() {
     })
   })
   return () => {
+    offTab?.()
     unsubscribe()
     chat()
     window.removeEventListener('catimation:browser-stop-turn', stopTurn)
@@ -204,12 +234,36 @@ export function observePages() {
   }
 }
 
-function sharedPage() {
+function foregroundPage() {
   const fx = useFileExplorerStore.getState()
   const tab = fx.tabs.find(t => t.id === fx.activeTabId)
   if (!tab?.browser || tab.browser.owner !== pageOwner()) return
   const page = useReceipts.getState().pages[tab.id]
-  if (page?.share && page.owner === tab.browser.nativeOwner && page.requestId === tab.browser.requestId) return page
+  if (page && page.owner === tab.browser.nativeOwner && page.requestId === tab.browser.requestId) return page
+}
+
+function sharedPage() {
+  const page = foregroundPage()
+  if (page?.share) return page
+}
+
+// A display receipt can precede the auto-share IPC. Wait only for this exact
+// tab and request. Never follow focus changes or try to start a new grant.
+async function waitForAccess(threadId: string, epoch: number) {
+  const start = foregroundPage()
+  if (!start || start.share || !start.autoShare || pageOwner() !== threadId) return
+  await new Promise<void>(resolve => {
+    const done = () => { clearTimeout(timer); unsubscribe(); resolve() }
+    const check = () => {
+      const page = foregroundPage()
+      if (foregroundEpoch !== epoch || pageOwner() !== threadId || page?.id !== start.id ||
+        page.requestId !== start.requestId || page.share || !page.autoShare ||
+        page.state === 'failed' || page.state === 'hidden') done()
+    }
+    const timer = setTimeout(done, start.state === 'displayed' ? 650 : 5000)
+    const unsubscribe = useReceipts.subscribe(check)
+    check()
+  })
 }
 
 // Only the locally clicked hand-back control can send this fixed instruction.
@@ -234,7 +288,7 @@ export async function continueAfterResume(previous: PageStatus, owner: string, v
 
 /** The tool supplies no tab, owner or authority. Re-check foreground after IPC
  * too, as a thread switch can beat React's native-view cleanup. */
-export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
+export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'browser_back' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
   params: Record<string, unknown>, threadId?: string) {
   const api = browserApi()
   const epoch = foregroundEpoch
@@ -259,38 +313,54 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
     if (selection && params.viewId === undefined) return selection
     if (!params.viewId) throw new Error('请用户允许 Agent 标注，或用全部权限共享网页并提供 viewId。')
   }
+  if (tool === 'browser_read' && threadId && !sharedPage()) await waitForAccess(threadId, epoch)
   const page = current()
-  if (!api || !threadId || !page?.share) throw new Error('本对话未共享可见网页。请用户在浏览器工具栏选择「共享」。')
+  if (!api || !threadId || !page?.share) {
+    const tab = threadId === pageOwner() && epoch === foregroundEpoch && foregroundPage()
+    if (!tab || tab.state === 'hidden' || document.hidden) throw new Error('当前对话的网页不可见，请切回网页。')
+    if (tab.state === 'failed') throw new Error('网页加载失败，请检查页面提示。')
+    if (tab.state !== 'displayed' || (tab.autoShare && !tab.share)) throw new Error('网页正在加载或同步共享，请稍后重新读取。')
+    if (tab.share) throw new Error('当前对话的网页暂不可操作，请恢复可见窗口。')
+    throw new Error('当前标签已停止共享，请等待用户重新开启。')
+  }
   const { access, control, viewId } = page.share
   if (control !== 'active') throw new Error('用户已暂停或接管，请等待用户交还，不要重试。')
   if (tool !== 'browser_read' && params.viewId !== viewId) throw new Error('共享已变化，请重新读取当前页。')
   let operation: AssistCommand['operation']
-  let click: Pick<AssistCommand, 'target' | 'snapshotId'> | undefined
+  let click: Pick<AssistCommand, 'target' | 'snapshotId' | 'text'> | undefined
   if (tool === 'browser_read') operation = 'read'
+  else if (tool === 'browser_back') {
+    if (access !== 'full' || !useAgentChatStore.getState().isRunning) throw new Error('返回需要当前回复和全部权限。')
+    operation = 'back'
+  }
   else if (tool === 'browser_handoff') operation = 'handoff'
   else if (tool === 'browser_select') {
     if (access !== 'full') throw new Error('请用户在共享栏开启「全部权限」，或在标注编辑器内允许 Agent 标注。')
     operation = 'select'
   }
-  else if (tool === 'browser_snapshot' || tool === 'browser_click') {
+  else if (tool === 'browser_snapshot' || tool === 'browser_click' || tool === 'browser_fill') {
     if (access !== 'full') throw new Error('需要用户在共享栏选择「全部权限」。')
-    if (tool === 'browser_click') {
+    if (tool === 'browser_click' || tool === 'browser_fill') {
       if (!useAgentChatStore.getState().isRunning) throw new Error('当前回复已结束，无法请求点击。')
       const { target, snapshotId } = params
       if (typeof target !== 'string' || !/^e[1-9]\d{0,2}$/.test(target) || typeof snapshotId !== 'string' || !snapshotId)
         throw new Error('请先获取当前网页的控件快照。')
       click = { target, snapshotId }
-      operation = 'click'
+      if (tool === 'browser_fill') {
+        if (typeof params.text !== 'string' || params.text.length > 50000) throw new Error('请输入不超过50000字符的文字。')
+        click.text = params.text
+        operation = 'fill'
+      } else operation = 'click'
     } else operation = 'snapshot'
   }
-  else if (tool === 'browser_scroll' && access !== 'read' && (params.direction === 'up' || params.direction === 'down')) operation = params.direction
+  else if (tool === 'browser_scroll' && access !== 'read' && (params.direction === 'up' || params.direction === 'down' || params.direction === 'left' || params.direction === 'right')) operation = params.direction
   else {
-    throw new Error('需要用户允许翻页，仅支持向上或向下。')
+    throw new Error('需要用户允许翻页，可向上、下、左、右翻页。')
   }
   const { id, owner, revision, requestId } = page
   // A terminal event can arrive before the native preview is even on screen.
   // Watch only during native dispatch or capture, leaving ordinary turns shared.
-  const unsubscribe = operation === 'click' || operation === 'select' ? useAgentChatStore.subscribe((next, prev) => {
+  const unsubscribe = operation === 'click' || operation === 'fill' || operation === 'select' ? useAgentChatStore.subscribe((next, prev) => {
     if (prev.isRunning && !next.isRunning && next.threadId === threadId && current()?.share?.viewId === viewId)
       interruptSharing(id, threadId)
   }) : undefined
@@ -300,11 +370,34 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
   } finally {
     unsubscribe?.()
   }
+  if ((operation === 'click' || operation === 'back') && result.status === 'navigated') {
+    const dest = foregroundPage()
+    const child = useFileExplorerStore.getState().tabs.find(t => t.id === dest?.id)?.browser
+    const expected = result.navigation === 'newTab'
+      ? dest?.id === result.destinationId && child?.openerId === id && foregroundEpoch === epoch + 1
+      : dest?.id === id && dest.requestId === requestId && foregroundEpoch === epoch
+    if (expected && dest && dest.owner === owner && pageOwner() === threadId && !document.hidden &&
+      dest.state !== 'hidden' && dest.autoShare && (!dest.share || dest.share.control === 'active')) {
+      return { status: 'navigated', navigation: result.navigation }
+    }
+    return { status: 'unverified' }
+  }
   const next = current()
   if (next?.id !== id || next.revision !== revision || next.requestId !== requestId ||
     (next.share?.viewId !== viewId && !(result.handedOff && next.share?.control === 'manual'))) {
-    if (operation === 'click') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
+    if (operation === 'click' || operation === 'fill') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
     throw new Error('共享已结束或页面已切换。')
+  }
+  if (operation === 'back' && result.returnToOpener) {
+    const fx = useFileExplorerStore.getState()
+    const openerId = fx.tabs.find(t => t.id === id)?.browser?.openerId
+    const opener = fx.tabs.find(t => t.id === openerId)
+    if (!opener?.browser || opener.browser.owner !== threadId || opener.browser.nativeOwner !== owner ||
+      !useAgentChatStore.getState().isRunning) throw new Error('来源页面已关闭或切换。')
+    resumeDisplay(opener.id)
+    fx.setActiveTab(opener.id)
+    fx.requestScrollActiveTabIntoView()
+    return { status: 'navigated', navigation: 'opener' }
   }
   if (result.handedOff) return { handedOff: true }
   if (operation === 'select') {
@@ -319,7 +412,7 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
     } })
   }
   // Never forward a host-only capture (even on an unexpected IPC response).
-  const { selection: _private, ...publicResult } = result
+  const { selection: _private, destinationId: _tab, returnToOpener: _opener, ...publicResult } = result
   return { ...publicResult, viewId, access }
 }
 

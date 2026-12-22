@@ -17,20 +17,25 @@ export type HitArea = PageBounds & (
 )
 export type BrowserElement = {
   ref: string
-  role: 'button' | 'link' | 'tab' | 'summary'
+  role: 'button' | 'link' | 'tab' | 'summary' | 'textbox' | 'searchbox'
   label: string
   bounds: PageBounds
   state?: string
+  opensNewTab?: boolean
 }
-export type ClickStatus = 'verified' | 'unverified' | 'blocked' | 'stale'
-export type ClickPreview = { label: string; ref: string; destination?: string }
+export type ClickStatus = 'navigated' | 'verified' | 'unverified' | 'blocked' | 'stale'
+export type ClickPreview = { filling?: boolean; label: string; ref: string; destination?: string }
+export type BrowserTabEvent = PageKey & { requestId: string } & (
+  | { action: 'opened'; url: string; openerId: string; openerRequestId: string; background: boolean; autoShare: boolean }
+  | { action: 'closed' }
+)
 export type TargetMap = { areas: HitArea[]; refs: ShotRef[]; clipped: boolean }
 export type CaptureResult = { image: string; targets?: TargetMap; sessionId?: string }
 export type PageShare = {
   viewId: string
   access: 'read' | 'scroll' | 'full'
   control: 'active' | 'paused' | 'manual'
-  lastAction?: 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
+  lastAction?: 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
   waiting?: boolean
   clicking?: ClickPreview
   outcome?: ClickStatus
@@ -39,12 +44,15 @@ export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'
-  operation: 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
+  text?: string
+  operation: 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
   snapshotId?: string
   target?: string
   viewId: string
 }
 export type ViewportResult = {
+  atLeft?: boolean
+  atRight?: boolean
   atTop?: boolean
   atBottom?: boolean
   handedOff?: boolean
@@ -55,6 +63,8 @@ export type ViewportResult = {
   elements?: BrowserElement[]
   status?: ClickStatus
   observedState?: string
+  navigation?: 'newTab' | 'sameTab'
+  media?: { paused: boolean; currentTime: number; ended: boolean }
 }
 type PreviewCommand = PageKey & (
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
@@ -82,11 +92,15 @@ export interface PageStatus extends PageKey {
 }
 // The host alone handles the screenshot. No image is part of the model-facing result.
 export type BrowserAssistResult = ViewportResult & {
+  // Native tab identity is used only for routing the navigation receipt.
+  destinationId?: string
+  returnToOpener?: boolean
   selection?: CaptureResult & { width: number; height: number }
 }
 export interface BrowserBridge {
   assist(command: AssistCommand): Promise<BrowserAssistResult>
   request(command: Exclude<PageCommand, AssistCommand>): Promise<string | CaptureResult | void>
+  onTab(listener: (event: BrowserTabEvent) => void): () => void
   subscribe(listener: (status: PageStatus) => void): () => void
 }
 export type Delivery = { path: string; description?: string; mtime: number; size: number }

@@ -61,6 +61,11 @@ describe('workTrailSummary', () => {
     expect(result).toEqual({ title: '工作记录 · 4 步 · 4 秒', running: 0, errors: 0, cancelled: 0 })
   })
 
+  it('identifies browser reads and text input as page actions', () => {
+    expect(activityTitle({ ...read('r', 2), label: 'mcp:catimation/browser_read' })).toBe('已读取共享页可见文字')
+    expect(activityTitle({ ...read('r', 2), label: 'browser_fill' })).toBe('已填写网页文本框')
+  })
+
   it('names the live file, even when its path contains search', () => {
     const target = { ...read('r'), detail: JSON.stringify({ path: 'src/Search.tsx' }) }
     expect(workTrailSummary([target, search('s')]).title).toBe('正在读取 Search.tsx')

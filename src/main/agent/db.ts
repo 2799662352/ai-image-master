@@ -18,9 +18,17 @@ import type { AgentNotice } from '../../types/agent'
 let prisma: PrismaClient | null = null
 let pgliteChild: UtilityProcess | null = null
 
-const PGLITE_PORT = 5433
+// Each profile owns its socket. The OS assigns the port atomically when the
+// worker binds, including on respawn. No probing or reusing a neighbour's DB.
 const PGLITE_HOST = '127.0.0.1'
-const PGLITE_CONNECTION = `postgresql://postgres:postgres@${PGLITE_HOST}:${PGLITE_PORT}/postgres`
+let pglitePort = 0
+let startingWorker: Promise<string> | null = null
+let connecting: Promise<PrismaClient> | null = null
+
+function embeddedUrl() {
+  if (!pglitePort) throw new Error('PGlite worker has no listening port')
+  return `postgresql://postgres:postgres@${PGLITE_HOST}:${pglitePort}/postgres`
+}
 
 // Reset circuit breaker: at most 4 auto-recoveries per rolling 24h to keep us
 // out of an infinite Aborted→reset→Aborted loop if the WASM itself is broken
@@ -148,7 +156,13 @@ export async function resolveDatabaseUrl(): Promise<string> {
  * @see https://github.com/openai/codex/issues/11435
  */
 export async function startEmbeddedPGlite(): Promise<string> {
-  if (pgliteChild) return PGLITE_CONNECTION
+  if (respawning) await respawning
+  if (pgliteChild) return embeddedUrl()
+  startingWorker ??= startWorker().finally(() => { startingWorker = null })
+  return startingWorker
+}
+
+async function startWorker(): Promise<string> {
 
   // 懒恢复路径也必须过熔断。worker 死过之后 pgliteChild 是 null,于是后续**每一次**
   // getPrisma 都会走到这里;若只在 recoverFromWorkerDeath 里查熔断,一个怎么都起不来
@@ -193,7 +207,7 @@ export async function startEmbeddedPGlite(): Promise<string> {
     const child = await spawnPgliteWorker({ workerPath, dataDir })
     pgliteChild = child
     superviseWorker(child, { workerPath, dataDir })
-    return PGLITE_CONNECTION
+    return embeddedUrl()
   } catch (firstErr) {
     if (!isPgliteAbortedError(firstErr)) {
       throw firstErr
@@ -259,7 +273,7 @@ export async function startEmbeddedPGlite(): Promise<string> {
           : '数据库目录无法打开，已自动重建空目录。',
         details: { backupPath, reason: 'aborted-recovered', stage: 'rebuild' },
       }
-      return PGLITE_CONNECTION
+      return embeddedUrl()
     } catch (retryErr) {
       console.error(
         `[pglite] auto-recovery retry also failed. Falling back to ephemeral. retryErr=${describeError(retryErr)}`,
@@ -314,7 +328,7 @@ async function startEphemeralPGlite(opts: {
         stage: 'ephemeral',
       },
     }
-    return PGLITE_CONNECTION
+    return embeddedUrl()
   } catch (ephemeralErr) {
     // Even ephemeral failed → genuinely unable to bring PGlite up. Give the
     // caller a single composite error with all three failure sites so logs
@@ -379,7 +393,7 @@ function checkSocketServerAlive(): Promise<void> {
   socketProbe = (async () => {
     const child = pgliteChild
     if (!child) return // 已经死了/正在重生,监管那条路会处理
-    if (await canConnect(PGLITE_PORT, PGLITE_HOST)) return // 端口还在,不擅自动手
+    if (await canConnect(pglitePort, PGLITE_HOST)) return // 端口还在,不擅自动手
 
     console.warn('[pglite] worker process alive but port is closed — killing so supervision respawns')
     try {
@@ -394,17 +408,8 @@ function checkSocketServerAlive(): Promise<void> {
   return socketProbe
 }
 
-/**
- * 重生专用的 spawn:先给端口一点释放时间,失败再等久一点重试一次。
- *
- * 与启动时那次 spawn 的区别在于**前一个进程刚刚还在监听 5433**。启动时的重建路径
- * 有句注释说「worker 在 Aborted 时还没绑 socket,所以没有 TIME_WAIT 要躲」——那条
- * 前提在这里不成立:崩掉的这个是绑过并且正在服务的。Windows 上紧接着重绑同一端口
- * 拿到 EADDRINUSE 是真实存在的,所以给一小段缓冲。
- *
- * 两次尝试合起来只记一次重生(熔断计数在调用方),因为它们是同一次恢复。
- */
-async function spawnWithPortGrace(opts: SpawnOpts): Promise<UtilityProcess> {
+// Allow the old worker to release its data directory before recovery.
+async function spawnWithGrace(opts: SpawnOpts): Promise<UtilityProcess> {
   await delay(300)
   try {
     return await spawnPgliteWorker(opts)
@@ -449,7 +454,7 @@ async function recoverFromWorkerDeath(opts: SpawnOpts): Promise<void> {
     }
 
     try {
-      const child = await spawnWithPortGrace(opts)
+      const child = await spawnWithGrace(opts)
       pgliteChild = child
       superviseWorker(child, opts)
       console.warn('[pglite] worker respawned')
@@ -535,9 +540,15 @@ async function spawnPgliteWorker(opts: SpawnOpts): Promise<UtilityProcess> {
     }
     const onMessage = (msg: unknown): void => {
       if (!msg || typeof msg !== 'object') return
-      const payload = msg as { type?: string; error?: string }
+      const payload = msg as { type?: string; port?: number; error?: string }
       if (payload.type === 'ready') {
         cleanup()
+        const port = payload.port
+        if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+          reject(new Error('PGlite worker returned an invalid listening port'))
+          return
+        }
+        pglitePort = port
         resolve()
         return
       }
@@ -567,7 +578,7 @@ async function spawnPgliteWorker(opts: SpawnOpts): Promise<UtilityProcess> {
     }
     child.on('message', onMessage)
     child.on('exit', onExit)
-    child.postMessage({ type: 'start', dataDir, port: PGLITE_PORT, host: PGLITE_HOST })
+    child.postMessage({ type: 'start', dataDir, port: 0, host: PGLITE_HOST })
   }).catch((err) => {
     // Make absolutely sure we don't leak a half-started worker if the wait
     // path rejects. Caller's recovery branch will spawn a fresh one.
@@ -594,13 +605,20 @@ function describeError(err: unknown): string {
 }
 
 export async function getPrisma(): Promise<PrismaClient> {
+  if (respawning) await respawning
+  if (prisma) return prisma
+  connecting ??= connectPrisma().finally(() => { connecting = null })
+  return connecting
+}
+
+async function connectPrisma(): Promise<PrismaClient> {
   if (!prisma) {
     const databaseUrl = await resolveDatabaseUrl()
     process.env.DATABASE_URL = databaseUrl
     // Bootstrap the agent schema BEFORE Prisma touches it. Idempotent — uses
     // `to_regclass('"AgentThread"')` to no-op when tables already exist.
     // Runs against whatever DB resolveDatabaseUrl picked (embedded PGlite on
-    // 5433, external sora-postgres on 5432, or env-overridden URL).
+    // its own loopback port, external sora-postgres on 5432, or env-overridden URL).
     await ensureSchemaViaConnection(databaseUrl)
     const client = new PrismaClient({
       // 池子刻意收到 PRISMA_POOL_MAX(=1)。PGlite 是单连接库、查询在它那侧串行,

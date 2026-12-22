@@ -25,13 +25,16 @@ class FakeWorker extends EventEmitter {
   /** 已经回过 ready —— 测试要等它变真再制造死亡,否则杀在启动等待期里,
    *  走的是「exited before becoming ready」那条完全不同的分支。 */
   ready = false
+  requestedPort?: number
+  boundPort = 41000 + forked.length
   readonly stderr = undefined
-  postMessage(msg: { type?: string }): void {
+  postMessage(msg: { type?: string; port?: number }): void {
     if (msg?.type === 'start') {
+      this.requestedPort = msg.port
       // 下一个 tick 回 ready,模拟真 worker 的异步启动
       setImmediate(() => {
         this.ready = true
-        this.emit('message', { type: 'ready', port: 5433 })
+        this.emit('message', { type: 'ready', port: this.boundPort })
       })
     }
   }
@@ -102,6 +105,17 @@ async function waitForReadyWorker(count: number): Promise<FakeWorker> {
 }
 
 describe('worker 意外退出 → 自动重生', () => {
+  it('shares one startup and uses the port reported by each generation of the worker', async () => {
+    const urls = await Promise.all([db.startEmbeddedPGlite(), db.startEmbeddedPGlite()])
+    expect(forked).toHaveLength(1)
+    expect(forked[0].requestedPort).toBe(0)
+    expect(urls[0]).toBe(urls[1])
+    expect(new URL(urls[0]).port).toBe('41000')
+    forked[0].emit('exit', 1)
+    expect(new URL(await db.startEmbeddedPGlite()).port).toBe('41001')
+    expect(forked).toHaveLength(2)
+  })
+
   it('起来之后死掉会被拉起,并告诉用户已自动恢复', async () => {
     await db.startEmbeddedPGlite()
     expect(forked).toHaveLength(1)

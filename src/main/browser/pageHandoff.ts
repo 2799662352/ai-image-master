@@ -32,6 +32,13 @@ export class PageHandoff {
     this.replace({ revision, requestId })
   }
 
+  inherit(source: PageHandoff, revision: number, requestId: string) {
+    const grant = source.grant
+    if (!grant || this.grant) return
+    const { threadId, access, control } = grant
+    this.grant = { threadId, access, control, revision, requestId, viewId: randomUUID() }
+  }
+
   takeOver(waiting = false) {
     if (this.grant?.control !== 'active') return false
     this.replace({ control: 'manual', waiting })
@@ -116,8 +123,8 @@ export class PageHandoff {
       this.takeOver(true)
       return { handedOff: true }
     }
-    const canScroll = (cmd.operation === 'up' || cmd.operation === 'down') && g.access !== 'read'
-    const canClick = (cmd.operation === 'snapshot' || cmd.operation === 'click') && g.access === 'full'
+    const canScroll = ['up', 'down', 'left', 'right'].includes(cmd.operation) && g.access !== 'read'
+    const canClick = (cmd.operation === 'fill' || cmd.operation === 'back' || cmd.operation === 'snapshot' || cmd.operation === 'click') && g.access === 'full'
     const canSelect = cmd.operation === 'select' && g.access === 'full'
     if (cmd.operation !== 'read' && !canScroll && !canClick && !canSelect) {
       throw new Error('当前共享权限不允许此操作。')
@@ -128,8 +135,15 @@ export class PageHandoff {
     try {
       const active = () => this.grant === g && this.busy === g && this.epoch === epoch && current()
       const result = await execute(active)
+      // A real navigation changes the document or hides its opener. Forward
+      // only the navigation event, never data from the previous document.
+      if ((cmd.operation === 'click' || cmd.operation === 'back') && result.status === 'navigated' && this.epoch === epoch &&
+        this.grant?.threadId === g.threadId && this.grant.requestId === g.requestId &&
+        this.grant.access === 'full' && this.grant.control === 'active') {
+        return { status: 'navigated', navigation: result.navigation, destinationId: result.destinationId }
+      }
       if (!active()) {
-        if (cmd.operation === 'click') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
+        if (cmd.operation === 'click' || cmd.operation === 'fill') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
         throw new Error(expired)
       }
       g.lastAction = cmd.operation
