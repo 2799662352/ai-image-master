@@ -1067,7 +1067,7 @@ test('video links open inside the workspace and return to their still-shared ope
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List') as any
       const wc = guest.webContents
-      return wc.executeJavaScript('({ x: innerWidth/2 + 80, y: innerHeight - 30 })').then((point: any) => {
+      return wc.executeJavaScript('({ x: innerWidth/2 + 60, y: innerHeight - 22 })').then((point: any) => {
         for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({
           type, button: 'left', x: Math.round(point.x), y: Math.round(point.y), clickCount: 1,
         })

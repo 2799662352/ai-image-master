@@ -13,7 +13,7 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
   change: (action: ShareChange) => void
   resumeAndContinue?: () => void
 }) {
-  const bar = 'flex shrink-0 flex-wrap items-center gap-x-1 border-b border-zinc-800 bg-zinc-950 px-2 py-1 text-xs'
+  const bar = 'flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-950 px-2 text-xs @max-[355px]:flex-wrap @max-[355px]:gap-y-0'
   const { control, access, lastAction, clicking, waiting } = share
   const active = control === 'active'
   const full = access === 'full'
@@ -25,17 +25,17 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
     share.outcome ? outcome[share.outcome] : lastAction ? last[lastAction] : '自动点击已开启，可随时接管'
   const host = clicking?.destination && clicking.destination !== source ? '前往 ' + clicking.destination : source
   return <div role="group" aria-label="网页共享控制" className={bar}>
-    {full && <div role="status" aria-live="polite" className="flex h-6 w-full min-w-0 items-center gap-2 px-1">
-      <bdi className="min-w-0 flex-1 truncate text-[13px] text-zinc-100" title={message}>{message}</bdi>
-      <bdi className="max-w-[38%] truncate text-zinc-400" title={host}>{host}</bdi>
-    </div>}
-    <div role="status" className={'flex min-h-9 min-w-0 items-center gap-1 whitespace-nowrap px-1 ' +
-      (full ? 'flex-1 @max-[355px]:sr-only' : 'flex-[1_1_100px] @max-[320px]:basis-full')}>
+    <div role="status" aria-live="polite" className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap @max-[355px]:basis-full">
       <Icon size={14} aria-hidden="true" className="shrink-0" />
-      <span className="truncate">{!active && full ? mode : title}</span>
-      {active && !full && lastAction && <span className="truncate text-zinc-400 @max-[426px]:sr-only">· {last[lastAction]}</span>}
+      <span className={active && full && (lastAction || clicking)
+        ? 'shrink-0 text-zinc-400 @max-[680px]:sr-only' : 'truncate'}>{title}</span>
+      {active && full && (lastAction || clicking) &&
+        <bdi className="min-w-0 truncate text-zinc-100" title={message}>{message}</bdi>}
+      {active && !full && lastAction && <span className="truncate text-zinc-400 @max-[510px]:sr-only">· {last[lastAction]}</span>}
+      {active && full && <bdi title={host} className={'ml-auto max-w-[42%] truncate text-zinc-400 ' +
+        (clicking?.destination && clicking.destination !== source ? 'shrink-0' : '@max-[590px]:sr-only')}>{host}</bdi>}
     </div>
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
       {active ? <>
         <button type="button" className={button} onClick={() => change(access === 'read' ? 'allowScroll' : 'readOnly')}>
           {access === 'read' ? '允许翻页' : '改为只读'}

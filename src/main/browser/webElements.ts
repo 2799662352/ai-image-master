@@ -19,7 +19,7 @@ type Observation = {
 export function inspectElements({ operation, snapshotId, target, zoom, text: inputText }: Input): Observation | undefined {
   const world = globalThis as typeof globalThis & {
     __catFrame?: Frame
-    __catActivity?: { move(x: number, y: number): void; press(): void }
+    __catActivity?: { move(x: number, y: number, label: string): void; press(): void }
   }
   const frame = world.__catFrame
   if (operation === 'clear' || operation === 'snapshot') {
@@ -285,7 +285,8 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     if (node.isConnected && fieldText(node) === text) return { observedState: 'value=matched' }
     return
   }
-  if (operation === 'preview') world.__catActivity?.move(point.x, point.y)
+  if (operation === 'preview') world.__catActivity?.move(point.x, point.y,
+    (isField(item) ? 'Fill ' : 'Click ') + item.label)
   if (operation === 'arm') {
     // Electron takes integer view coordinates. Reject a rounded point hitting
     // a different element even if the original fractional centre still matches.
