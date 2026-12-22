@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { beginDisplay, displayStatus, forgetDisplay, markDisplay, waitForDisplay } from '../receipts'
+import { beginDisplay, displayStatus, forgetDisplay, markDisplay, matchesTarget, useReceipts, waitForDisplay } from '../receipts'
 import type { PageStatus, PreviewTarget } from '../../../../../shared/agentBrowser'
 
 const target: PreviewTarget = { kind: 'web', url: 'http://localhost:5173/' }
@@ -55,5 +55,14 @@ describe('foreground browser receipts', () => {
     await vi.advanceTimersByTimeAsync(301)
     displayStatus(a.status, true)
     expect((await a.pending).state).toBe('expired')
+  })
+
+  it('keeps a delivered URL attached across a server-side redirect', async () => {
+    const a = setup()
+    const finalUrl = 'https://login.example.com/callback?next=console'
+    displayStatus({ ...a.status, url: finalUrl }, true)
+    expect(await a.pending).toEqual({ state: 'displayed', requestId: a.status.requestId })
+    expect(matchesTarget(target, target, useReceipts.getState().pages.tab)).toBe(true)
+    expect(matchesTarget(target, { kind: 'web', url: finalUrl }, useReceipts.getState().pages.tab)).toBe(false)
   })
 })

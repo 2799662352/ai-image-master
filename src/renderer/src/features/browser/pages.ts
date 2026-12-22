@@ -5,13 +5,14 @@ import { useAgentChatStore } from '../agent-chat/store'
 import { useBrowserNotes } from './drafts'
 import { annotateSelection, listSelection, openSelection, stopAnnotation } from './annotationAssist'
 import { purgeSnapshots } from './snapshots'
-import { beginDisplay, forgetDisplay, markDisplay, matchesTarget, useReceipts, waitForDisplay } from './receipts'
+import { beginDisplay, forgetDisplay, matchesTarget, resumeDisplay, useReceipts, waitForDisplay } from './receipts'
 
 export const browserApi = () => (window as Window & { electronAPI?: { agentBrowser?: BrowserBridge } }).electronAPI?.agentBrowser
 export const pageOwner = () => useAgentChatStore.getState().threadId ?? 'new-chat'
 export const nameOf = (path: string) => path.split(/[\\/]/).pop() || path
 
 const pref = 'catimation:open-web-links'
+let foregroundEpoch = 0
 export function prefersExternal() {
   try { return localStorage.getItem(pref) !== 'internal' } catch { return true }
 }
@@ -42,10 +43,14 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
     const retry = state === 'failed' && (target.kind !== 'web' || !!target.url)
     const updated = target.kind !== 'web' && old.browser?.target.kind === target.kind
       && target.mtime !== undefined && (useReceipts.getState().pages[old.id]?.mtime ?? old.browser.target.mtime) !== target.mtime
-    if (retry || updated || state === 'hidden' || state === 'expired') {
+    if (retry || updated || state === 'expired') {
       if (retry) closeNative(old)
       const requestId = beginDisplay(old.id, old.browser!.nativeOwner)
       patchTab(old.id, t => ({ ...t, browser: { ...t.browser!, requestId, target: retry || updated ? target : t.browser!.target } }))
+    } else if (state === 'hidden') {
+      // Another tab, a collapsed workspace or a temporary overlay only hid the
+      // page. Keep its native request and grant; the show call will restore it.
+      resumeDisplay(old.id)
     }
     fx.setActiveTab(old.id)
     fx.requestScrollActiveTabIntoView()
@@ -103,15 +108,15 @@ export function closeNative(tab: FileTab) {
   void browserApi()?.request({ id: tab.id, owner: tab.browser.nativeOwner, action: 'close' }).catch(() => {})
 }
 
-// React may batch a rapid switch away and back into one render. End the grant
-// on the store transition itself, even if BrowserPane never unmounts.
-function stopSharing(id: string | null, threadId: string) {
+// Stopping a response cancels only its in-flight browser action. The page
+// remains shared with the same full grant, so the control row never flickers
+// through an unshared state and the next turn needs no new confirmation.
+function interruptSharing(id: string | null, threadId: string) {
   const page = id && useReceipts.getState().pages[id]
   if (!page || !page.share) return
   const { owner, requestId, revision } = page
-  markDisplay(page.id, requestId, 'hidden')
-  void browserApi()?.request({ action: 'share', change: 'stop', id: page.id, threadId, owner, requestId, revision })
-    .catch(() => {}) // Native hide/close may already have released it.
+  void browserApi()?.request({ action: 'share', change: 'interrupt', viewId: page.share.viewId, id: page.id,
+    threadId, owner, requestId, revision }).catch(() => {})
 }
 
 /** Release native surfaces even if the chat panel is currently unmounted. */
@@ -119,9 +124,8 @@ export function observePages() {
   const unsubscribe = useFileExplorerStore.subscribe((next, prev) => {
     if (next.activeTabId !== prev.activeTabId || (!next.fxOpen && prev.fxOpen) ||
       (next.fxCollapsed && !prev.fxCollapsed) || (next.fxViewerCollapsed && !prev.fxViewerCollapsed)) {
+      foregroundEpoch++
       stopAnnotation()
-      const previous = prev.tabs.find(t => t.id === prev.activeTabId)
-      if (previous?.browser) stopSharing(previous.id, previous.browser.owner)
     }
     if (next.tabs === prev.tabs) return
     const active = next.tabs.find(t => t.id === next.activeTabId)
@@ -150,19 +154,19 @@ export function observePages() {
     if (owner !== pageOwner()) return
     stopAnnotation(owner)
     const page = sharedPage()
-    if (page?.share && page.share.access === 'full' && page.share.control === 'active') stopSharing(page.id, owner)
+    if (page?.share && page.share.access === 'full' && page.share.control === 'active') interruptSharing(page.id, owner)
   }
   window.addEventListener('catimation:browser-stop-turn', stopTurn)
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
     if (prev.isOpen && !next.isOpen) {
       stopAnnotation()
-      stopSharing(useFileExplorerStore.getState().activeTabId, prev.threadId ?? 'new-chat')
     }
     const resetDraft = !prev.threadId && !next.threadId && prev.collabModeNavigationSequence !== next.collabModeNavigationSequence
     if (!resetDraft && prev.threadId === next.threadId) return
     const old = prev.threadId ?? 'new-chat'
     const owner = next.threadId ?? 'new-chat'
+    if (old !== owner || prev.isOpen !== next.isOpen) foregroundEpoch++
     // The first send promotes the unsaved chat. Never discard the page (or its
     // unsent notes) while adopting this chat's real ID, or transfer it on switch.
     const adopt = !prev.threadId && !!next.threadId && prev.isRunning
@@ -233,10 +237,11 @@ export async function continueAfterResume(previous: PageStatus, owner: string, v
 export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
   params: Record<string, unknown>, threadId?: string) {
   const api = browserApi()
+  const epoch = foregroundEpoch
   const current = () => {
     const chat = useAgentChatStore.getState()
     const fx = useFileExplorerStore.getState()
-    if (!threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !fx.fxOpen ||
+    if (epoch !== foregroundEpoch || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !fx.fxOpen ||
       fx.fxCollapsed || fx.fxViewerCollapsed || document.hidden || document.querySelector('[data-browser-editor="active"]')) return
     const page = sharedPage()
     return page?.state === 'displayed' ? page : undefined
@@ -287,7 +292,7 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_scroll' | 'b
   // Watch only during native dispatch or capture, leaving ordinary turns shared.
   const unsubscribe = operation === 'click' || operation === 'select' ? useAgentChatStore.subscribe((next, prev) => {
     if (prev.isRunning && !next.isRunning && next.threadId === threadId && current()?.share?.viewId === viewId)
-      stopSharing(id, threadId)
+      interruptSharing(id, threadId)
   }) : undefined
   let result
   try {
@@ -323,27 +328,30 @@ type FileBridge = { fs: { stat(path: string): Promise<{ ok: boolean; size: numbe
 /** Separate the recorded result from the foreground navigation. No DOM or page contents go to MCP. */
 export async function present(tool: string, params: Record<string, unknown>, owner?: string): Promise<Presentation> {
   if (!owner || !browserApi()) throw new Error('无法确认浏览器或对话归属')
-  const foreground = () => {
+  const foreground = (allowShared = false) => {
     const chat = useAgentChatStore.getState()
-    // Don't let delivery replace the user's annotation editor or shared page.
+    // Don't let file delivery replace the user's annotation editor or a page
+    // that the Agent is actively using. browser_open is different: it is the
+    // explicit navigation path, so it may reuse or add a tab while the old
+    // conversation page remains shared in the background.
     return chat.isOpen && chat.threadId === owner && params.open !== false
-      && !sharedPage() && !document.querySelector('[data-browser-editor="active"]')
+      && (allowShared || !sharedPage()) && !document.querySelector('[data-browser-editor="active"]')
   }
-  async function report(target: PreviewTarget) {
-    if (!foreground()) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }
+  async function report(target: PreviewTarget, allowShared = false) {
+    if (!foreground(allowShared)) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }
     const id = openBrowser(target)
     const active = () => {
       const fx = useFileExplorerStore.getState()
-      return foreground() && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+      return foreground(allowShared) && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
     }
     return { display: await waitForDisplay(id, target, active) }
   }
   if (tool === 'browser_open') {
     const url = webAddress(String(params.url ?? ''))
     if (!url) throw new Error('仅支持 HTTP(S) 网址')
-    const opened = foreground()
+    const opened = foreground(true)
     const target = { kind: 'web' as const, url }
-    return { files: [], url, opened, ...await report(target) }
+    return { files: [], url, opened, ...await report(target, true) }
   }
   const fs = (window as unknown as { electronAPI: FileBridge }).electronAPI.fs
   const list = params.files as Array<{ path: string; description?: string }>
@@ -355,8 +363,8 @@ export async function present(tool: string, params: Record<string, unknown>, own
     return { path: file.path, description: file.description, size: stat.size, mtime: stat.mtime }
   }))
   const preview = files.find(file => isHtml(file.path))
-  const opened = !!preview && params.open === true && foreground()
+  const opened = !!preview && params.open === true && foreground(true)
   const receipt = preview && params.open === true
-    ? await report({ kind: 'html', path: preview.path, mtime: preview.mtime }) : {}
+    ? await report({ kind: 'html', path: preview.path, mtime: preview.mtime }, true) : {}
   return { files, opened, ...receipt }
 }

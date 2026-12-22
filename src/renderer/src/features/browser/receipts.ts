@@ -5,6 +5,7 @@ type Live = Receipt & {
   id: string
   owner: string
   revision: number
+  autoShare: boolean
   address?: string
   shotRefs?: PageStatus['shotRefs']
   share?: PageStatus['share']
@@ -15,8 +16,20 @@ export const useReceipts = create<{ pages: Record<string, Live> }>(() => ({ page
 
 export function beginDisplay(id: string, owner: string) {
   const requestId = crypto.randomUUID()
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { id, owner, requestId, state: 'requested', revision: -1 } } }))
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { id, owner, requestId, autoShare: true, state: 'requested', revision: -1 } } }))
   return requestId
+}
+
+export function resumeDisplay(id: string) {
+  const prev = useReceipts.getState().pages[id]
+  if (!prev) return
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state: 'requested', error: undefined } } }))
+}
+
+export function setAutoShare(id: string, requestId: string, enabled: boolean) {
+  const prev = useReceipts.getState().pages[id]
+  if (prev?.requestId !== requestId) return
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, autoShare: enabled } } }))
 }
 
 export function forgetDisplay(id: string) {
@@ -49,7 +62,9 @@ export function markDisplay(id: string, requestId: string, state: 'hidden' | 'fa
 export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
   if (target.kind !== 'web') return original.kind === target.kind && original.path === target.path
     && (page?.mtime ?? original.mtime) === target.mtime
-  return original.kind === 'web' && (page?.address || original.url) === target.url
+  // Match the address that opened the tab. A redirected document may show a
+  // different address, but it must not make another tab claim this delivery.
+  return original.kind === 'web' && original.url === target.url
 }
 
 // MCP receives a bounded, point-in-time receipt. Live cards follow subsequent
@@ -71,7 +86,6 @@ export function waitForDisplay(id: string, target: PreviewTarget, active: () => 
       if (!active()) return finish('hidden')
       if (page.revision > 0 && page.state === 'loading') firstRevision ??= page.revision
       if (firstRevision != null && firstRevision !== page.revision) return finish('expired')
-      if (page.state === 'displayed' && !matchesTarget(target, target, page)) return finish('expired')
       if (page.state !== 'requested' && page.state !== 'loading') finish(page.state)
     }
     const timer = setTimeout(() => finish('expired'), timeout)

@@ -3,7 +3,7 @@ import type { AssistCommand, ClickPreview, PageCommand, PageShare, BrowserAssist
 
 type Change = Extract<PageCommand, { action: 'share' }>
 type Grant = PageShare & { threadId: string; revision: number; requestId: string }
-const expired = '页面或共享权限已变化，请由用户重新确认。'
+const expired = '页面或共享状态已变化，请重新读取当前页面。'
 
 /** One instance per native page. A fresh grant on every transition also
  * invalidates work outstanding across pause + resume on the same document. */
@@ -11,6 +11,7 @@ export class PageHandoff {
   private grant?: Grant
   private busy?: Grant
   private cancelPreview?: () => void
+  private epoch = 0
 
   get state(): PageShare | undefined {
     if (!this.grant) return
@@ -23,9 +24,31 @@ export class PageHandoff {
     this.grant = undefined
   }
 
+  /** A same-conversation navigation keeps the user's access and control mode,
+   * but rotates the view id so work captured for the previous document cannot
+   * leak into the next one. */
+  carry(revision: number, requestId: string) {
+    if (!this.grant) return
+    this.replace({ revision, requestId })
+  }
+
   takeOver(waiting = false) {
     if (this.grant?.control !== 'active') return false
     this.replace({ control: 'manual', waiting })
+    return true
+  }
+
+  /** A real user gesture wins the current race without changing who owns the
+   * page. Ordinary browsing keeps the grant and full permissions intact; only
+   * the conflicting Agent action is cancelled. */
+  interrupt() {
+    if (!this.busy && !this.grant?.clicking) return false
+    this.epoch++
+    this.cancelPreview?.()
+    if (this.grant) {
+      this.grant.clicking = undefined
+      this.grant.outcome = undefined
+    }
     return true
   }
 
@@ -41,14 +64,17 @@ export class PageHandoff {
     const g = this.grant
     if (!g || g !== this.busy || this.cancelPreview || g.control !== 'active' || g.access !== 'full') return false
     g.clicking = target
-    const preview = new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, 850)
-      this.cancelPreview = () => { clearTimeout(timer); resolve() }
-    })
+    const epoch = this.epoch
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let resolvePreview!: () => void
+    const preview = new Promise<void>(resolve => { resolvePreview = resolve })
+    const cancel = () => { if (timer) clearTimeout(timer); resolvePreview() }
+    timer = setTimeout(resolvePreview, 850)
+    this.cancelPreview = cancel
     notify()
     await preview
-    this.cancelPreview = undefined
-    return this.grant === g && this.busy === g
+    if (this.cancelPreview === cancel) this.cancelPreview = undefined
+    return this.grant === g && this.busy === g && this.epoch === epoch
   }
 
   change(cmd: Change) {
@@ -62,6 +88,7 @@ export class PageHandoff {
     if (!g || g.revision !== cmd.revision || g.requestId !== cmd.requestId) throw new Error(expired)
     if (cmd.change === 'stop') return this.revoke()
     if (cmd.viewId !== g.viewId) throw new Error(expired)
+    if (cmd.change === 'interrupt') return void this.interrupt()
     // The host promotes a draft only on its first send. No tool accepts this operation.
     if (cmd.change === 'adopt' && g.threadId === 'new-chat' && cmd.threadId !== 'new-chat') {
       return this.replace({ threadId: cmd.threadId })
@@ -97,8 +124,9 @@ export class PageHandoff {
     }
     if (this.busy) throw new Error('请等待上一次网页操作完成。')
     this.busy = g
+    const epoch = this.epoch
     try {
-      const active = () => this.grant === g && current()
+      const active = () => this.grant === g && this.busy === g && this.epoch === epoch && current()
       const result = await execute(active)
       if (!active()) {
         if (cmd.operation === 'click') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }

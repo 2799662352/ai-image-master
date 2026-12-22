@@ -124,6 +124,49 @@ describe('per-page browser grants', () => {
       await expect(run(cmd('snapshot'))).resolves.toBeDefined()
     })
 
+  it('cancels an overlapping Agent action on ordinary user input without taking control', async () => {
+    const { page, change, cmd, run } = fixture()
+    change('startFull')
+    const viewId = page.state!.viewId
+    const pending = page.run(cmd('click'), () => true, async () => ({
+      status: await page.previewClick({ ref: 'e1', label: 'test' }, () => {}) ? 'verified' : 'blocked',
+    }))
+    expect(page.state?.clicking).toEqual({ ref: 'e1', label: 'test' })
+    expect(page.interrupt()).toBe(true)
+    await expect(pending).resolves.toEqual({ status: 'blocked' })
+    expect(page.state).toMatchObject({ viewId, access: 'full', control: 'active' })
+    expect(page.state?.clicking).toBeUndefined()
+    await expect(run(cmd('snapshot'))).resolves.toBeDefined()
+    expect(page.interrupt()).toBe(false)
+  })
+
+  it('invalidates an in-flight read on ordinary user input while keeping the grant active', async () => {
+    const { page, change, cmd, run } = fixture()
+    change('startFull')
+    const viewId = page.state!.viewId
+    let complete!: (value: { untrustedText: string }) => void
+    const pending = page.run(cmd('read'), () => true, () => new Promise(resolve => { complete = resolve }))
+    await expect.poll(() => !!complete).toBe(true)
+    expect(page.interrupt()).toBe(true)
+    complete({ untrustedText: 'stale' })
+    await expect(pending).rejects.toThrow('页面或共享状态已变化')
+    expect(page.state).toMatchObject({ viewId, access: 'full', control: 'active' })
+    await expect(run(cmd('read'))).resolves.toEqual({ untrustedText: 'Visible' })
+  })
+
+  it('interrupts an in-flight action through the share command without dropping the grant', async () => {
+    const { page, change, cmd, run } = fixture()
+    change('startFull')
+    const viewId = page.state!.viewId
+    const pending = page.run(cmd('click'), () => true, async () => ({
+      status: await page.previewClick({ ref: 'e1', label: 'test' }, () => {}) ? 'verified' : 'blocked',
+    }))
+    change('interrupt')
+    await expect(pending).resolves.toEqual({ status: 'blocked' })
+    expect(page.state).toMatchObject({ viewId, access: 'full', control: 'active' })
+    expect(page.state?.clicking).toBeUndefined()
+  })
+
   it('discards results when the window is no longer visible', async () => {
     const { page, change, cmd, execute } = fixture()
     change('start')
@@ -131,5 +174,19 @@ describe('per-page browser grants', () => {
     const read = page.run(cmd(), () => visible, execute)
     visible = false
     await expect(read).rejects.toThrow()
+  })
+
+  it('carries access across navigation while invalidating old view ids', async () => {
+    const page = new PageHandoff()
+    page.change({ id: 'tab', owner: 'native', action: 'share', change: 'startFull',
+      threadId: 'chat', revision: 3, requestId: 'request' })
+    const oldView = page.state!.viewId
+    page.carry(4, 'request')
+    expect(page.state).toMatchObject({ access: 'full', control: 'active' })
+    expect(page.state!.viewId).not.toBe(oldView)
+    await expect(page.run({ id: 'tab', owner: 'native', action: 'assist', operation: 'read',
+      threadId: 'chat', revision: 4, requestId: 'request', viewId: oldView }, () => true, async () => ({}))).rejects.toThrow()
+    await expect(page.run({ id: 'tab', owner: 'native', action: 'assist', operation: 'read',
+      threadId: 'chat', revision: 4, requestId: 'request', viewId: page.state!.viewId }, () => true, async () => ({}))).resolves.toEqual({})
   })
 })
