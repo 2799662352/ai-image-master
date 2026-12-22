@@ -63,8 +63,21 @@ async function start(msg: StartMessage): Promise<void> {
       // 「Too many connections」后掐断,客户端看到的就是 P1017。见 pgliteLimits.ts。
       maxConnections: PGLITE_MAX_CONNECTIONS,
     })
-    await server.start()
-    parentPort!.postMessage({ type: 'ready', port: msg.port })
+    // The socket package emits an error event on a bind failure even when
+    // its start() promise stays pending. Surface it immediately to the parent.
+    const socket = server
+    let onError: (event: Event) => void
+    const failure = new Promise<never>((_, reject) => {
+      onError = event => reject((event as CustomEvent).detail ?? new Error('PGlite socket failed to start'))
+      socket.addEventListener('error', onError, { once: true })
+    })
+    try {
+      await Promise.race([socket.start(), failure])
+    } finally {
+      socket.removeEventListener('error', onError!)
+    }
+    const port = Number(socket.getServerConn().split(':').pop())
+    parentPort!.postMessage({ type: 'ready', port })
   } catch (err) {
     const message = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)
     parentPort!.postMessage({ type: 'error', error: message })

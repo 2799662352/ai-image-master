@@ -584,24 +584,49 @@ test('current page sharing defaults to full access, stays continuous and remains
       return view.webContents.executeJavaScript(code)
     }, script)
     const snapshot = async (target = 'e2') => {
-      const { viewId, access } = (await tool('browser_read')).result
+      const reply = await tool('browser_read')
+      expect(reply.ok, reply.error).toBe(true)
+      const { viewId, access } = reply.result
       expect(access).toBe('full')
       const result = await tool('browser_snapshot', { viewId })
       expect(result.ok).toBe(true)
-      expect(result.result.elements.map((b: any) => b.label)).toEqual(['Details', 'Details', 'No change'])
-      expect(JSON.stringify(result)).not.toContain('secret')
+      expect(result.result.elements.map((b: any) => b.label)).toEqual(['Details', 'Details', 'No change', '多行文本框'])
+      expect(JSON.stringify(result)).not.toMatch(/secret|Never send|Private draft/)
       return { viewId, snapshotId: result.result.snapshotId, target }
     }
     const preview = page.getByText(/Agent 即将点击/)
-    const cursor = 'document.querySelector("html > div[inert][aria-hidden=true]")'
+    const cursor = 'document.querySelector("html > aside[aria-label=智能体浏览器操作]")'
     const checked = async (args: Awaited<ReturnType<typeof snapshot>>, expected: string) => {
       const response = tool('browser_click', args)
       await expect(preview).toContainText(args.target)
       await expect(page.getByRole('button', { name: '仅点击一次' })).toHaveCount(0)
       expect(await guest('getComputedStyle(' + cursor + ').pointerEvents')).toBe('none')
       expect(await response).toMatchObject({ ok: true, result: { status: expected } })
-      await expect.poll(() => guest('!!' + cursor)).toBe(false)
+      expect(await guest('!!' + cursor)).toBe(true)
     }
+    // Force a native guest out of sync with the still-visible React slot.
+    // Only the guest moves. No host resize, navigation or grant change should
+    // be needed to bring it back, even with an unsaved edit on the page.
+    const displace = async (detach = false) => electronApp.evaluate(({ BrowserWindow }, detach) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture')!
+      const bounds = view.getBounds()
+      if (detach) host.contentView.removeChildView(view)
+      view.setBounds({ ...bounds, width: 91 })
+      if (view.getBounds().width !== 91) throw new Error('Fixture failed to displace guest')
+      return bounds
+    }, detach)
+    const beforeRecovery = (await tool('browser_read')).result.viewId
+    await guest('window.retained = 123')
+    const bounds = await displace()
+    const recovered = await tool('browser_read')
+    expect(recovered.ok, recovered.error).toBe(true)
+    expect(recovered.result).toMatchObject({ viewId: beforeRecovery, untrustedText: 'Visible headline' })
+    await expect.poll(() => guest('[document.hidden, innerWidth, window.retained]')).toEqual([false, bounds.width, 123])
+    await displace(true)
+    const controls = await tool('browser_snapshot', { viewId: beforeRecovery })
+    expect(controls.ok, controls.error).toBe(true)
+    expect(controls.result.elements[0].label).toBe('Details')
     const old = await snapshot()
     expect((await tool('browser_click', old, 'other-chat')).ok).toBe(false)
     const paused = tool('browser_click', old)
@@ -908,4 +933,139 @@ test('workspace tabs expose a draggable scrollbar only when overflowing', async 
   await root.getByRole('menuitem', { name: '关闭右侧标签' }).click()
   await expect(strip.getByRole('tab')).toHaveCount(1)
   await expect.poll(async () => (await metrics()).gutter).toBe(0)
+})
+
+test('video links open inside the workspace and return to their still-shared opener', async ({ page, electronApp }) => {
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.url !== '/') return res.end('<title>Player</title><p>Now playing ' + req.url + '</p>')
+    res.end('<title>List</title><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
+      '<button onclick="window.open(\'/two\')">第二条</button>' +
+      '<a href="/three">第三条</a><a target="_blank" href="/manual">手动</a>' +
+      '<p><span style="cursor:pointer" onclick="document.querySelector(\'#fields\').hidden=false">短信登录</span></p>' +
+      '<section id="fields" hidden><input placeholder="普通输入"><textarea placeholder="多行"></textarea>' +
+      '<div contenteditable="true" style="min-height:36px" aria-placeholder="编辑器"></div></section>')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing port')
+    const url = 'http://127.0.0.1:' + address.port + '/'
+    const skip = page.locator('#cat-startup-root .dsu-skip')
+    if (await skip.isVisible()) await skip.click()
+    else await page.keyboard.press('Escape')
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 15000 })
+    await page.keyboard.press('Control+Shift+A')
+    await page.evaluate(() => {
+      const w = window as any
+      w.electronAPI.agent.sendMessage = async () => ({ threadId: 'video-fixture' })
+      w.electronAPI.agent.sendToolResponse = (reply: unknown) => { w.videoReply = reply }
+    })
+    await page.locator('[data-agent-composer]').fill('打开视频')
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect(page.locator('[data-agent-composer]')).toHaveValue('')
+    const tool = async (toolName: string, params = {}) => {
+      const id = crypto.randomUUID()
+      await electronApp.evaluate(({ BrowserWindow }, request) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        host.webContents.send('agent:tool-request', request)
+      }, { id, toolName, params, threadId: 'video-fixture' })
+      await expect.poll(() => page.evaluate(() => (window as any).videoReply?.id), { timeout: 15000 }).toBe(id)
+      const reply = await page.evaluate(() => (window as any).videoReply)
+      expect(reply.ok, reply.error).toBe(true)
+      return reply.result
+    }
+    if (process.env.CATIMATION_CHECK_BILIBILI === '1') {
+      await tool('browser_open', { url: 'https://passport.bilibili.com/login' })
+      for (let step = 0; step < 4; step++) {
+        const current = await tool('browser_read')
+        if (current.untrustedText.includes('短信登录') || current.atRight) break
+        expect((await tool('browser_scroll', { viewId: current.viewId, direction: 'right' })).moved).toBe(true)
+      }
+      await expect.poll(async () => (await tool('browser_read')).untrustedText).toContain('短信登录')
+      const { viewId } = await tool('browser_read')
+      const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
+      const tab = elements.find((e: any) => e.label === '短信登录')
+      expect(tab).toBeDefined()
+      const result = await tool('browser_click', { viewId, snapshotId, target: tab.ref })
+      console.log('Tab result', result.status, result.observedState)
+      expect(result.status).toBe('verified')
+      const sms = await tool('browser_snapshot', { viewId: (await tool('browser_read')).viewId })
+      expect(sms.elements.some((e: any) => e.role === 'textbox' && /手机|电话|号码/.test(e.label))).toBe(true)
+      expect(sms.elements.some((e: any) => e.role === 'textbox' && /验证码/.test(e.label))).toBe(false)
+      await tool('browser_handoff', { viewId: sms.viewId })
+      return
+    }
+    expect((await tool('browser_open', { url })).display.state).toBe('displayed')
+    for (const [name, path, mode] of [['第一条', 'one', 'newTab'], ['第二条', 'two', 'newTab'], ['第三条', 'three', 'sameTab']]) {
+      const { viewId, access } = await tool('browser_read')
+      expect(access).toBe('full')
+      const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
+      const control = elements.find((e: any) => e.label.startsWith(name))
+      expect(control, JSON.stringify(elements)).toBeDefined()
+      const click = tool('browser_click', { viewId, snapshotId, target: control.ref })
+      await expect(page.getByText(/Agent 即将点击/)).toBeVisible()
+      expect(await click).toEqual({ status: 'navigated', navigation: mode })
+      await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url + path)
+      const player = await tool('browser_read')
+      expect(player.untrustedText).toContain('Now playing /' + path)
+      expect(player.viewId).not.toBe(viewId)
+      expect(player.access).toBe('full')
+      expect(await tool('browser_back', { viewId: player.viewId })).toMatchObject({ status: 'navigated' })
+      await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url)
+      expect((await tool('browser_read')).untrustedText).toContain('第一条')
+    }
+    const perform = async (label: string, text?: string) => {
+      const { viewId } = await tool('browser_read')
+      const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
+      const field = elements.find((e: any) => e.label === label)
+      expect(field, JSON.stringify(elements)).toBeDefined()
+      return tool(text ? 'browser_fill' : 'browser_click', { viewId, snapshotId, target: field.ref, ...(text && { text }) })
+    }
+    if (process.env.CATIMATION_BROWSER_PREVIEW) {
+      await tool('browser_read')
+      await page.waitForTimeout(400)
+      const png = await electronApp.evaluate(async ({ BrowserWindow }) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+        const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List') as any
+        return (await guest.webContents.capturePage()).toPNG().toString('base64')
+      })
+      await writeFile(process.env.CATIMATION_BROWSER_PREVIEW, Buffer.from(png, 'base64'))
+    }
+    expect(await perform('短信登录')).toMatchObject({ status: 'verified', observedState: 'fields=changed' })
+    for (const [label, text] of [['普通输入', ' 中文  & café 🐱 '], ['多行', '一\n二'], ['编辑器', '三\n四']]) {
+      expect(await perform(label, text)).toMatchObject({ status: 'verified', observedState: 'value=matched' })
+    }
+    // Click the rendered stop control with native events, outside the Agent route.
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List') as any
+      const wc = guest.webContents
+      return wc.executeJavaScript('({ x: innerWidth/2 + 80, y: innerHeight - 30 })').then((point: any) => {
+        for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({
+          type, button: 'left', x: Math.round(point.x), y: Math.round(point.y), clickCount: 1,
+        })
+      })
+    })
+    await expect(page.getByText('你已接管')).toBeVisible()
+    await page.getByRole('button', { name: '交还 Agent · 全部权限' }).click()
+    // Exercise a native mouse click outside the Agent route.
+    await page.getByRole('button', { name: '改为只读' }).click()
+    await expect(page.getByText('Agent 只读')).toBeVisible()
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List') as any
+      const wc = guest.webContents
+      return wc.executeJavaScript('document.querySelector("body > a[target]").getBoundingClientRect().toJSON()').then((rect: any) => {
+        for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({
+          type, button: 'left', x: Math.round(rect.x + 8), y: Math.round(rect.y + 6), clickCount: 1,
+        })
+      })
+    })
+    await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url + 'manual')
+    expect(await tool('browser_read')).toMatchObject({ access: 'read', untrustedText: 'Now playing /manual' })
+    await expect(page.getByText(/新窗口已拦截/)).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveCount(3)
+  } finally { server.close() }
 })

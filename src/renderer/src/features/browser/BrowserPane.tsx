@@ -185,10 +185,17 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(sync)
     }
+    // When a previously occluded window is restored the DOM rectangle may
+    // be identical. Push a new show receipt anyway, including its current DPI.
+    const resync = () => {
+      previous = 'restore'
+      sync()
+    }
     const resize = new ResizeObserver(schedule)
     resize.observe(node)
     window.addEventListener('resize', schedule)
-    document.addEventListener('visibilitychange', sync)
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('focus', resync)
     window.addEventListener('workspace:overlay', sync)
     timer = window.setInterval(schedule, 180)
     sync()
@@ -198,7 +205,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       markDisplay(id, requestId, 'hidden')
       resize.disconnect()
       window.removeEventListener('resize', schedule)
-      document.removeEventListener('visibilitychange', sync)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('focus', resync)
       window.removeEventListener('workspace:overlay', sync)
       window.clearInterval(timer)
       cancelAnimationFrame(frame)

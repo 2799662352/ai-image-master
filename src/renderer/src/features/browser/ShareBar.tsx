@@ -2,8 +2,8 @@ import { Eye, Hand, MousePointerClick, Pause, Play } from 'lucide-react'
 import type { PageShare, ShareChange } from '../../../../shared/agentBrowser'
 
 const button = 'inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-lg px-2 hover:bg-zinc-800 focus-visible:outline-cyan-300'
-const last = { read: '已读取当前屏', up: '已向上翻页', down: '已向下翻页', snapshot: '已读取控件', click: '已结束操作', select: '自动点击已开启，可随时接管' }
-const outcome = { verified: '已确认控件状态变化', unverified: '结果待核对，请勿重复点击', stale: '页面已变化，未点击', blocked: '本次未点击' }
+const last = { left: '已向左翻页', right: '已向右翻页', fill: '已结束输入', back: '返回来源网页', read: '已读取当前屏', up: '已向上翻页', down: '已向下翻页', snapshot: '已读取控件', click: '已结束操作', select: '自动点击已开启，可随时接管' }
+const outcome = { navigated: '已观察到网页跳转', verified: '已确认控件状态变化', unverified: '结果待核对，请勿重复点击', stale: '页面已变化，未点击', blocked: '本次未点击' }
 
 /** Keep preview and outcome in one fixed row so targets never shift on dispatch. */
 export function ShareBar({ share, source, change, canClick, resumeAndContinue }: {
@@ -21,7 +21,7 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
   const mode = full ? '全部权限' : scroll ? '可翻页' : '只读'
   const title = active ? 'Agent ' + mode : control === 'paused' ? '共享已暂停' : waiting ? '等待你操作' : '你已接管'
   const Icon = active ? full ? MousePointerClick : Eye : control === 'manual' ? Hand : Pause
-  const message = !active ? title : clicking ? 'Agent 即将点击 · ' + clicking.label + ' (' + clicking.ref + ')' :
+  const message = !active ? title : clicking ? (clicking.filling ? 'Agent 即将填写 · ' : 'Agent 即将点击 · ') + clicking.label + ' (' + clicking.ref + ')' :
     share.outcome ? outcome[share.outcome] : lastAction ? last[lastAction] : '自动点击已开启，可随时接管'
   const host = clicking?.destination && clicking.destination !== source ? '前往 ' + clicking.destination : source
   return <div role="group" aria-label="网页共享控制" className={bar}>

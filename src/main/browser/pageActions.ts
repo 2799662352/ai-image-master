@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { MouseInputEvent, WebContents } from 'electron'
-import type { AssistCommand, ClickPreview, ViewportResult } from '../../shared/agentBrowser'
+import type { AssistCommand, BrowserAssistResult, ClickPreview, ViewportResult } from '../../shared/agentBrowser'
 import { observeElements } from './webElements'
 
 type Point = { x: number; y: number }
@@ -13,12 +13,25 @@ export class PageActions {
   private frame?: { viewId: string; snapshotId: string }
   private previewId?: string
   private sending?: Point
+  private dispatched?: { navigation?: BrowserAssistResult }
+
+  // Record a native event only between dispatch and completion. Do not infer
+  // a successful page load, playback or remote action from this event.
+  navigated(destinationId?: string) {
+    const pending = this.dispatched
+    if (pending && !pending.navigation) pending.navigation = {
+      status: 'navigated', navigation: destinationId ? 'newTab' : 'sameTab', destinationId,
+    }
+  }
+
+  hasDispatched() { return !!this.dispatched }
 
   constructor(private wc: WebContents) {}
 
   invalidate() {
     const id = this.frame?.snapshotId ?? this.previewId
     this.frame = undefined
+    this.dispatched = undefined
     this.previewId = undefined
     if (id) void observeElements(this.wc, { operation: 'clear', snapshotId: id })
   }
@@ -49,7 +62,15 @@ export class PageActions {
     await wait(80)
     if (!active()) throw new Error('页面已变化。')
     const snapshotId = randomUUID()
-    const result = await observeElements(this.wc, { operation: 'snapshot', snapshotId })
+    // SPA shells can finish the main document well before mounting their
+    // first controls. Wait only for empty snapshots on the same live grant.
+    let result = await observeElements(this.wc, { operation: 'snapshot', snapshotId })
+    for (const ms of [150, 350, 650, 1000]) {
+      if (!active() || !result?.elements || result.elements.length || result.clipped) break
+      await wait(ms)
+      if (!active()) break
+      result = await observeElements(this.wc, { operation: 'snapshot', snapshotId })
+    }
     if (!result?.elements || !active()) {
       void observeElements(this.wc, { operation: 'clear', snapshotId })
       throw new Error('无法读取可见控件，请检查页面和共享状态。')
@@ -58,7 +79,7 @@ export class PageActions {
     return { snapshotId, elements: result.elements, truncated: result.clipped }
   }
 
-  async click(cmd: AssistCommand, active: () => boolean, showPreview: Preview): Promise<ViewportResult> {
+  async click(cmd: AssistCommand, active: () => boolean, showPreview: Preview): Promise<BrowserAssistResult> {
     const { viewId, snapshotId, target } = cmd
     const stale = { status: 'stale' } as const
     const uncertain = { status: 'unverified' } as const
@@ -73,7 +94,9 @@ export class PageActions {
     try {
       const preview = await read('preview')
       if (!preview?.item || !active()) return stale
-      if (!await showPreview({ label: preview.item.label, ref: target, destination: preview.destination }) || !active())
+      const filling = cmd.operation === 'fill'
+      if (filling !== ['textbox', 'searchbox'].includes(preview.item.role)) return stale
+      if (!await showPreview({ filling, label: preview.item.label, ref: target, destination: preview.destination }) || !active())
         return { status: 'blocked' }
 
       // Move first: hover menus can cover or replace the original target.
@@ -89,19 +112,28 @@ export class PageActions {
         Math.round(final.point.x * zoom) !== point.x || Math.round(final.point.y * zoom) !== point.y) return stale
 
       sent = true
+      const pending: { navigation?: BrowserAssistResult } = {}
+      this.dispatched = pending
+      if (filling) {
+        const result = await observeElements(wc, { operation: 'fill', snapshotId, target, text: cmd.text })
+        if (!active() || !result?.observedState) return uncertain
+        const { observedState } = result
+        return { status: observedState === 'value=matched' ? 'verified' : 'blocked', observedState }
+      }
       this.press(point)
-      // Confirm only target-specific state changes after a trusted click.
-      // A navigation revokes sharing. Never read the new document implicitly.
-      for (const interval of [60, 140, 300]) {
+      for (const interval of [60, 140, 300, 500]) {
         await wait(interval)
+        if (pending.navigation) return pending.navigation
         if (!active()) return uncertain
         const result = await read('result')
+        if (pending.navigation) return pending.navigation
         if (active() && result?.observedState) return { status: 'verified', observedState: result.observedState }
       }
       return uncertain
     } catch {
       return sent ? uncertain : stale
     } finally {
+      this.dispatched = undefined
       this.previewId = undefined
       void read('clear')
     }

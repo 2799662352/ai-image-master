@@ -9,6 +9,8 @@ import { DeliveryCards } from '../DeliveryCards'
 import { NoteChips } from '../annotations'
 import { useBrowserNotes, submitNotes, type Note } from '../drafts'
 
+let nativeTab: (event: import('../../../../../shared/agentBrowser').BrowserTabEvent) => void
+const onTab = (callback: typeof nativeTab) => { nativeTab = callback; return () => {} }
 const assist = vi.fn()
 const stat = vi.fn()
 const request = vi.fn(async () => {})
@@ -17,7 +19,7 @@ let stop: () => void
 beforeEach(() => {
   stat.mockResolvedValue({ ok: true, mtime: 123, size: 234 })
   Object.defineProperty(window, 'electronAPI', {
-    configurable: true, value: { agentBrowser: { request, assist }, fs: { stat } },
+    configurable: true, value: { agentBrowser: { request, assist, onTab }, fs: { stat } },
   })
   useReceipts.setState({ pages: {} })
   files.setState({ tabs: [], activeTabId: null, fxOpen: false })
@@ -85,6 +87,45 @@ describe('foreground shared browser', () => {
     expect(assist).toHaveBeenCalledWith({ action: 'assist', id: status.id, owner: status.owner, revision: 2,
       viewId: 'view', operation: 'read', requestId: status.requestId, threadId: 'a' })
     expect((await present('browser_open', { url: 'https://example.com' }, 'b')).opened).toBe(false)
+    expect(files.getState().tabs).toHaveLength(1)
+  })
+
+  it('waits for the sharing handshake but does not restart stopped access', async () => {
+    const status = open()
+    assist.mockResolvedValueOnce({ untrustedText: 'Ready' })
+    const pending = assistBrowser('browser_read', {}, 'a')
+    expect(assist).not.toHaveBeenCalled()
+    displayStatus({ ...status, share }, true)
+    await expect(pending).resolves.toMatchObject({ untrustedText: 'Ready' })
+    const { setAutoShare } = await import('../receipts')
+    setAutoShare(status.id, status.requestId, false)
+    displayStatus(status, true)
+    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('停止共享')
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('follows the actual child, returns to its opener, and drops unrelated native events', async () => {
+    const status = open()
+    const full = { ...share, access: 'full' as const }
+    displayStatus({ ...status, share: full }, true)
+    chat.setState({ isRunning: true })
+    const event = { action: 'opened' as const, openerId: status.id, openerRequestId: status.requestId,
+      owner: status.owner, id: 'video', requestId: 'video-request', url: 'https://example.org/video',
+      background: false, autoShare: true }
+    nativeTab({ ...event, owner: 'another-owner' })
+    expect(files.getState().tabs).toHaveLength(1)
+    assist.mockResolvedValueOnce({ status: 'navigated', navigation: 'newTab', destinationId: event.id })
+    const pending = assistBrowser('browser_click', { viewId: full.viewId, target: 'e1', snapshotId: 's' }, 'a')
+    nativeTab(event)
+    await expect(pending).resolves.toEqual({ status: 'navigated', navigation: 'newTab' })
+    expect(files.getState().activeTabId).toBe('video')
+    displayStatus({ ...status, id: event.id, requestId: event.requestId, share: { ...full, viewId: 'child' } }, true)
+    await expect(assistBrowser('browser_back', { viewId: 'other' }, 'a')).rejects.toThrow()
+    assist.mockResolvedValueOnce({ returnToOpener: true })
+    await expect(assistBrowser('browser_back', { viewId: 'child' }, 'a')).resolves.toMatchObject({ navigation: 'opener' })
+    expect(files.getState().activeTabId).toBe(status.id)
+    expect(files.getState().tabs).toHaveLength(2)
+    nativeTab({ ...event, action: 'closed' })
     expect(files.getState().tabs).toHaveLength(1)
   })
 

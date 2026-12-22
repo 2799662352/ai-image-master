@@ -1,14 +1,21 @@
 import type { WebContents } from 'electron'
 import type { AssistCommand, ViewportResult } from '../../shared/agentBrowser'
 
-// Self-contained for the isolated world. Only page-sized vertical moves and
+// Self-contained for the isolated world. Only page-sized moves and
 // hit-tested text are supported. Never serialize DOM, URLs, attributes or form values.
-export function inspectViewport(operation: 'read' | 'up' | 'down'): ViewportResult | undefined {
+export function inspectViewport(operation: 'read' | 'up' | 'down' | 'left' | 'right'): ViewportResult | undefined {
   if (document.hidden || !document.body || !innerHeight || !innerWidth) return
   const edges = () => ({
+    atLeft: scrollX <= 1,
+    atRight: scrollX + document.documentElement.clientWidth >= (document.scrollingElement?.scrollWidth ?? innerWidth) - 1,
     atTop: scrollY <= 1,
     atBottom: scrollY + innerHeight >= (document.scrollingElement?.scrollHeight ?? innerHeight) - 1,
   })
+  if (operation === 'left' || operation === 'right') {
+    const before = scrollX
+    scrollBy({ left: Math.round(innerWidth * 0.8) * (operation === 'left' ? -1 : 1), behavior: 'instant' })
+    return { ...edges(), moved: scrollX !== before }
+  }
   if (operation === 'up' || operation === 'down') {
     const before = scrollY
     scrollBy({ top: Math.round(innerHeight * 0.8) * (operation === 'up' ? -1 : 1), behavior: 'instant' })
@@ -53,14 +60,26 @@ export function inspectViewport(operation: 'read' | 'up' | 'down'): ViewportResu
     const run = collect(node as Text, el, 0, (node as Text).length).replace(/\s+/g, ' ').trim()
     if (run) text += (text ? '\n' : '') + run
   }
-  return { ...edges(), untrustedText: text.slice(0, 4000), truncated: truncated || text.length > 4000 }
+  // Report playback only for the largest visible player in this viewport.
+  // Never include a media URL, poster, captions, audio or pixels.
+  let media: ViewportResult['media'], area = 0
+  for (const video of Array.from(document.querySelectorAll('video')).slice(0, 32)) {
+    if (video.closest(excluded) || !video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+    const b = video.getBoundingClientRect()
+    const width = Math.min(innerWidth, b.right) - Math.max(0, b.left)
+    const height = Math.min(innerHeight, b.bottom) - Math.max(0, b.top)
+    if (width < 120 || height < 70 || width * height <= area || !Number.isFinite(video.currentTime)) continue
+    area = width * height
+    media = { paused: video.paused, ended: video.ended, currentTime: Math.round(video.currentTime * 100) / 100 }
+  }
+  return { ...edges(), untrustedText: text.slice(0, 4000), truncated: truncated || text.length > 4000, ...(media && { media }) }
 }
 
 export async function sharedViewport(wc: WebContents, op: AssistCommand['operation']): Promise<ViewportResult> {
-  if (op !== 'read' && op !== 'up' && op !== 'down') throw new Error('不支持此操作。')
+  if (op !== 'read' && op !== 'up' && op !== 'down' && op !== 'left' && op !== 'right') throw new Error('不支持此操作。')
   const result: ViewportResult | undefined = await wc.executeJavaScriptInIsolatedWorld(1043, [
     { code: '(' + inspectViewport.toString() + ')(' + JSON.stringify(op) + ')' },
   ]).catch(() => undefined)
-  if (!result) throw new Error('暂时无法读取此预览，请使用标注分享选区。')
+  if (!result) throw new Error('网页正在切换显示状态，请在页面可见后重新读取。')
   return result
 }

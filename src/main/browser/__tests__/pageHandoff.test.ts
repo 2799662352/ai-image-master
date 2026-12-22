@@ -176,6 +176,34 @@ describe('per-page browser grants', () => {
     await expect(read).rejects.toThrow()
   })
 
+  it('passes only the current access and control mode to a new tab, never a stale view or previous click', () => {
+    const { page, change } = fixture()
+    const stopped = new PageHandoff()
+    stopped.inherit(page, 4, 'new')
+    expect(stopped.state).toBeUndefined()
+    change('start')
+    change('pause')
+    const child = new PageHandoff()
+    child.inherit(page, 4, 'new')
+    expect(child.state).toMatchObject({ access: 'read', control: 'paused' })
+    expect(child.state?.viewId).not.toBe(page.state?.viewId)
+  })
+
+  it('reports navigation without carrying over private data or overriding a stop', async () => {
+    const { page, change, cmd } = fixture()
+    change('startFull')
+    const result = await page.run(cmd('click'), () => true, async () => {
+      page.carry(4, 'request')
+      return { status: 'navigated', navigation: 'sameTab', untrustedText: 'old page' }
+    })
+    expect(result).toEqual({ status: 'navigated', navigation: 'sameTab' })
+    const interrupted = await page.run({ ...cmd('click'), revision: 4 }, () => true, async () => {
+      page.revoke()
+      return { status: 'navigated', navigation: 'newTab', destinationId: 'extra' }
+    })
+    expect(interrupted).toEqual({ status: 'unverified' })
+  })
+
   it('carries access across navigation while invalidating old view ids', async () => {
     const page = new PageHandoff()
     page.change({ id: 'tab', owner: 'native', action: 'share', change: 'startFull',

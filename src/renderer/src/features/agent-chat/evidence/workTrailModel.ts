@@ -58,6 +58,7 @@ function stringField(record: Record<string, unknown> | null, keys: string[]): st
 // Only classify the tool itself. An argument such as "src/Search.tsx" is not a search.
 export function activityBucket(item: ActivityItem): 'search' | 'read' | 'other' {
   const label = item.label ?? item.kind
+  if (/(?:^|__|\/)browser_read$/.test(label)) return 'other'
   if (item.kind === 'webSearch' || /(?:^|[./:_\s-])(?:[ef]?grep|rg|search|glob)(?:$|[_\s-])|检索|查找/i.test(label)) return 'search'
   if (/(?:^|[./:_\s-])(?:read|open_file)(?:$|[_\s-])|读取/i.test(label)) return 'read'
   return 'other'
@@ -74,6 +75,8 @@ const toolLabels = new Map([
   ['browser_annotate', '添加网页标注'],
   ['browser_click', '点击共享页控件'],
   ['browser_scroll', '滚动共享网页'],
+  ['browser_fill', '填写网页文本框'],
+  ['browser_back', '返回来源网页'],
   ['browser_handoff', '交给用户接管网页'],
   ['generate_image', '提交图片生成任务'],
   ['generate_images', '提交批量出图任务'],

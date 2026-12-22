@@ -14,9 +14,8 @@ type Live = Receipt & {
 
 export const useReceipts = create<{ pages: Record<string, Live> }>(() => ({ pages: {} }))
 
-export function beginDisplay(id: string, owner: string) {
-  const requestId = crypto.randomUUID()
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { id, owner, requestId, autoShare: true, state: 'requested', revision: -1 } } }))
+export function beginDisplay(id: string, owner: string, requestId: string = crypto.randomUUID(), autoShare = true) {
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { id, owner, requestId, autoShare, state: 'requested', revision: -1 } } }))
   return requestId
 }
 
