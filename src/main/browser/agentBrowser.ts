@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { ipcMain, session, WebContentsView, type BrowserWindow, type Session, type WebContents } from 'electron'
 import { MAX_LIVE_PAGES, webAddress, type BrowserTabEvent, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
+import { ensureVisibleGuest, sameBounds } from './visibleGuest'
 import { BrowserActivity } from './browserActivity'
 import { PageActions } from './pageActions'
 import { webMap } from './webElements'
@@ -19,6 +20,7 @@ function openLocal(target: Exclude<PreviewTarget, { kind: 'web' }>, expected?: n
 type Page = {
   id: string
   owner: string
+  bounds?: PageBounds
   view: WebContentsView
   handoff: PageHandoff
   actions: PageActions
@@ -68,8 +70,48 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   let serial = 0
   let revision = 0
 
+  function foreground(page: Page) {
+    return visible === page && requested === page.id && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+  }
+
   function isVisible(page: Page) {
-    return visible === page && page.view.getVisible() && win.isVisible() && !win.isMinimized()
+    return foreground(page) && page.view.getVisible() && win.contentView.children.includes(page.view)
+  }
+
+  function mount(page: Page, refresh = false) {
+    if (!foreground(page) || !page.bounds) return
+    const { view } = page
+    const rect = contentBounds(page.bounds, host.getZoomFactor(), win.getContentSize())
+    if (refresh) {
+      view.setVisible(false)
+      if (win.contentView.children.includes(view)) win.contentView.removeChildView(view)
+    }
+    if (!win.contentView.children.includes(view)) win.contentView.addChildView(view)
+    if (!sameBounds(view.getBounds(), rect)) view.setBounds(rect)
+    if (!view.getVisible()) view.setVisible(true)
+    if (refresh) view.webContents.invalidate()
+  }
+
+  async function syncGuest(page: Page, current: () => boolean) {
+    const { view } = page
+    const wc = view.webContents
+    const expected = () => contentBounds(page.bounds!, host.getZoomFactor(), win.getContentSize())
+    await ensureVisibleGuest({
+      current,
+      attached: () => isVisible(page) && sameBounds(view.getBounds(), expected()),
+      mount: () => mount(page),
+      refresh: () => mount(page, true),
+      measure: async () => {
+        const size = expected()
+        const zoom = wc.getZoomFactor()
+        const probe = wc.executeJavaScriptInIsolatedWorld(1043, [{
+          code: 'document.visibilityState === "visible" && !!document.body && [innerWidth,innerHeight]',
+        }]).catch(() => false)
+        const dims = await Promise.race([probe, wait(200, false)])
+        return Array.isArray(dims) && Math.abs(dims[0] - size.width / zoom) <= 1 &&
+          Math.abs(dims[1] - size.height / zoom) <= 1
+      },
+    })
   }
 
   function emit(page: Page) {
@@ -113,7 +155,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function hide(page: Page) {
     if (visible !== page) return
-    if (page.handoff.state?.clicking && !page.actions.hasDispatched()) page.handoff.interrupt()
+    if (!page.actions.hasDispatched()) page.handoff.interrupt()
     visible = undefined
     page.activity.set(false)
     page.actions.invalidate()
@@ -316,7 +358,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       const token = ++serial
       requested = cmd.id
       if (visible && visible !== page) hide(visible)
-      const rect = contentBounds(cmd.bounds, host.getZoomFactor(), win.getContentSize())
+      contentBounds(cmd.bounds, host.getZoomFactor(), win.getContentSize())
       let destination: string | undefined
       if (!page) {
         if (pages.size >= MAX_LIVE_PAGES) throw new Error('预览标签已达 12 个，请关闭不用的标签。')
@@ -354,8 +396,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       }
       page.requestId = cmd.requestId
       visible = page
-      page.view.setBounds(rect)
-      page.view.setVisible(true)
+      page.bounds = cmd.bounds
+      mount(page)
       page.view.webContents.setAudioMuted(false)
       if (destination) navigate(page, destination)
       emit(page)
@@ -364,7 +406,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (!page || visible !== page) throw new Error('请先切回这个网页')
     const wc = page.view.webContents
     if (cmd.action === 'share' || cmd.action === 'assist') {
-      const current = () => pages.get(cmd.id) === page && isVisible(page) && !wc.isDestroyed() &&
+      const current = () => pages.get(cmd.id) === page && foreground(page) && !wc.isDestroyed() &&
         page.ready && !page.error && !wc.isCrashed() && !wc.isLoadingMainFrame() &&
         page.requestId === cmd.requestId && page.revision === cmd.revision
       if (cmd.action === 'share') {
@@ -380,7 +422,9 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       const { handoff, actions } = native
       try {
         if (!win.isFocused()) throw new Error('请将 CATIMATION 窗口切到前台，再重新读取网页。')
-        return await handoff.run(cmd, () => current() && win.isFocused(), active => {
+        return await handoff.run(cmd, () => current() && win.isFocused(), async active => {
+          await syncGuest(native, active)
+          if (!active() || !isVisible(native)) throw new Error('页面已切换，操作已取消。')
           native.activity.set(cmd.operation !== 'select' && cmd.operation !== 'back' && !native.local)
           if (cmd.operation === 'back') {
             if (native.local || !active()) throw new Error('当前页无法返回。')
@@ -472,9 +516,22 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     requested = undefined
     for (const p of pages.values()) close(p)
   }
-  const updateVisibility = () => { if (visible) emit(visible) }
+  const updateVisibility = () => {
+    const page = visible
+    if (!page) return
+    if (foreground(page)) {
+      try { mount(page) } catch { /* React will remeasure after the resize. */ }
+    } else {
+      page.handoff.interrupt()
+      page.actions.invalidate()
+    }
+    emit(page)
+  }
+  win.on('focus', updateVisibility)
+  win.on('unmaximize', updateVisibility)
+  win.on('maximize', updateVisibility)
   win.on('blur', () => {
-    if (visible?.handoff.state?.clicking && visible.handoff.interrupt()) {
+    if (visible && visible.handoff.interrupt()) {
       visible.actions.invalidate()
       emit(visible)
     }

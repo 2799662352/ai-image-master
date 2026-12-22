@@ -604,6 +604,29 @@ test('current page sharing defaults to full access, stays continuous and remains
       expect(await response).toMatchObject({ ok: true, result: { status: expected } })
       expect(await guest('!!' + cursor)).toBe(true)
     }
+    // Force a native guest out of sync with the still-visible React slot.
+    // Only the guest moves. No host resize, navigation or grant change should
+    // be needed to bring it back, even with an unsaved edit on the page.
+    const displace = async (detach = false) => electronApp.evaluate(({ BrowserWindow }, detach) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture')!
+      const bounds = view.getBounds()
+      if (detach) host.contentView.removeChildView(view)
+      view.setBounds({ ...bounds, width: 91 })
+      if (view.getBounds().width !== 91) throw new Error('Fixture failed to displace guest')
+      return bounds
+    }, detach)
+    const beforeRecovery = (await tool('browser_read')).result.viewId
+    await guest('window.retained = 123')
+    const bounds = await displace()
+    const recovered = await tool('browser_read')
+    expect(recovered.ok, recovered.error).toBe(true)
+    expect(recovered.result).toMatchObject({ viewId: beforeRecovery, untrustedText: 'Visible headline' })
+    await expect.poll(() => guest('[document.hidden, innerWidth, window.retained]')).toEqual([false, bounds.width, 123])
+    await displace(true)
+    const controls = await tool('browser_snapshot', { viewId: beforeRecovery })
+    expect(controls.ok, controls.error).toBe(true)
+    expect(controls.result.elements[0].label).toBe('Details')
     const old = await snapshot()
     expect((await tool('browser_click', old, 'other-chat')).ok).toBe(false)
     const paused = tool('browser_click', old)

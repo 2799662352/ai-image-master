@@ -80,6 +80,6 @@ export async function sharedViewport(wc: WebContents, op: AssistCommand['operati
   const result: ViewportResult | undefined = await wc.executeJavaScriptInIsolatedWorld(1043, [
     { code: '(' + inspectViewport.toString() + ')(' + JSON.stringify(op) + ')' },
   ]).catch(() => undefined)
-  if (!result) throw new Error('暂时无法读取此预览，请使用标注分享选区。')
+  if (!result) throw new Error('网页正在切换显示状态，请在页面可见后重新读取。')
   return result
 }
