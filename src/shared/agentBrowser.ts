@@ -45,6 +45,8 @@ export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'
+  /** Set by the host for interactions in a running, full-access chat. */
+  autoLock?: boolean
   fullPage?: boolean
   screenshot?: boolean
   text?: string
@@ -103,6 +105,7 @@ export interface PageStatus extends PageKey {
 export type BrowserAssistResult = ViewportResult & {
   // Native tab identity is used only for routing the navigation receipt.
   destinationId?: string
+  acquiredLock?: boolean
   locked?: boolean
   screenshotJpeg?: string
   screenshotUnavailable?: boolean

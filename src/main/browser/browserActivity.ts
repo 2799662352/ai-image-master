@@ -9,6 +9,7 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
       stopAt(x: number, y: number): void
       hit(x: number, y: number): Element | null
       move(x: number, y: number, label: string): void
+      scroll(direction: string): void
       press(): void
     }
   }
@@ -25,9 +26,8 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
     shadow.append(el)
     return el
   }
-  // The reference at 756 × 602 has a 44px falloff. The corners are lilac,
-  // not four superimposed, opaque blue bands. Mask the perimeter only once.
-  const depth = 'clamp(34px,8.2vmin,64px)'
+  // Widen the pastel perimeter while keeping the centre completely clear.
+  const depth = 'clamp(41px,9.9vmin,77px)'
   const fade = 'black 0%,rgb(0 0 0 / .98) 24%,rgb(0 0 0 / .69) 54%,rgb(0 0 0 / .22) 83%,transparent'
   const glow = box('position:absolute;inset:0;pointer-events:none')
   glow.style.mask = [
@@ -38,8 +38,8 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
   ].map(layer => layer + ' no-repeat').join(',')
   glow.style.background = 'rgb(255 160 174 / .23)'
   const wash = document.createElement('div')
-  wash.style.cssText = 'position:absolute;inset:0;background:rgb(179 155 224 / .22)'
-  const blue = 'rgb(104 205 247 / .25)'
+  wash.style.cssText = 'position:absolute;inset:0;background:rgb(179 155 224 / .26)'
+  const blue = 'rgb(104 205 247 / .29)'
   wash.style.backgroundImage = [
     'radial-gradient(ellipse 25% 9% at 46% 0%,' + blue + ',transparent)',
     'radial-gradient(ellipse 28% 10% at 30% 100%,' + blue + ',transparent)',
@@ -188,7 +188,23 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
         const top = document.elementFromPoint(x, y)
         return top === surface ? document.elementsFromPoint(x, y).find(el => el !== surface) ?? null : top
       },
+      scroll(direction) {
+        const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0
+        const dy = direction === 'up' ? -1 : direction === 'down' ? 1 : 0
+        const step = (value: number, extent: number, delta: number) => {
+          const next = value + delta * Math.min(120, extent * .18)
+          return next < extent * .12 || next > extent * .88 ? extent * (.5 + delta * .07) : next
+        }
+        this.move(step(x, innerWidth, dx), step(y, innerHeight, dy), 'Scroll ' + direction)
+      },
       move(tx, ty, label) {
+        if (moving[0]?.playState === 'running') {
+          // A second action may arrive mid-scroll. Start at the rendered tip.
+          const matrix = new DOMMatrixReadOnly(getComputedStyle(pointer).transform)
+          x = matrix.e
+          y = matrix.f
+          angle = Math.atan2(matrix.b, matrix.a) * 180 / Math.PI
+        }
         for (const animation of moving) animation.cancel()
         clearTimeout(hideHint)
         lastTarget = { x: tx, y: ty }
@@ -203,17 +219,17 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
         const sx = x, sy = y
         const dx = tx - sx, dy = ty - sy
         const length = Math.hypot(dx, dy)
-        const duration = Math.min(510, 210 + length * .59)
+        const duration = Math.min(690, 370 + length * .68)
         // Bend towards the longer axis. The tip follows the tangent of the
         // path, then settles into the target. Only the tip is the hotspot.
         const cx = sx + dx * .97, cy = sy + dy * .15
         // Use a compositor animation for motion. A just-resumed guest can
         // paint at a lower frame rate than the host during its first frames.
         const frames: Keyframe[] = [], labels: Keyframe[] = []
-        const samples = reduce || length < 3 ? 1 : 24
+        const samples = reduce || length < 3 ? 1 : 42
         for (let index = 0; index <= samples; index++) {
           const elapsed = index / samples
-          const t = 1 - Math.pow(1 - Math.min(1, elapsed), 2.4)
+          const t = elapsed * elapsed * (3 - 2 * elapsed)
           const u = 1 - t
           x = u * u * sx + 2 * u * t * cx + t * t * tx
           y = u * u * sy + 2 * u * t * cy + t * t * ty
@@ -225,7 +241,7 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
           frames.push({ transform: pointer.style.transform })
           labels.push({ transform: hint.style.transform })
         }
-        moving = samples > 1 ? [pointer.animate(frames, { duration }), hint.animate(labels, { duration })] : []
+        moving = samples > 1 ? [pointer.animate(frames, { duration, fill: 'backwards' }), hint.animate(labels, { duration, fill: 'backwards' })] : []
       },
       press() {
         // A newly woken renderer may have skipped some compositor frames.
@@ -256,6 +272,13 @@ export class BrowserActivity {
     if (!this.visible || this.wc.isDestroyed()) return
     void this.wc.executeJavaScriptInIsolatedWorld(1042, [{
       code: 'globalThis.__catActivity?.move(...' + JSON.stringify([x, y, label]) + ')',
+    }]).catch(() => {})
+  }
+
+  scroll(direction: string) {
+    if (!this.visible || this.wc.isDestroyed()) return
+    void this.wc.executeJavaScriptInIsolatedWorld(1042, [{
+      code: 'globalThis.__catActivity?.scroll(' + JSON.stringify(direction) + ')',
     }]).catch(() => {})
   }
 

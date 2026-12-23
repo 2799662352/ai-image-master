@@ -1,7 +1,7 @@
 import { BaseWindow, type Session, type WebContentsView } from 'electron'
 import type { PageHandoff } from './pageHandoff'
 
-type Guest = { id: string; owner: string; view: WebContentsView; handoff: PageHandoff; local?: unknown }
+type Guest = { id: string; owner: string; view: WebContentsView; handoff: PageHandoff; local?: unknown; target?: { kind: string } }
 type Lease = { thread: string; timer: ReturnType<typeof setTimeout> }
 
 /** Native ownership survives React pane unmounts. A lease is for one live
@@ -24,12 +24,12 @@ export class BrowserRuntime<T extends Guest> {
 
   locked(page: T) {
     const lease = this.leases.get(page.owner)
-    return !!lease && !page.local && lease.thread === page.handoff.activeThread
+    return !!lease && (!page.local || page.target?.kind === 'html') && lease.thread === page.handoff.activeThread
   }
 
   renew(page: T) {
     const thread = page.handoff.activeThread
-    if (page.local || !thread || this.pages.get(page.id) !== page) throw new Error('当前页面不能独占操作')
+    if ((page.local && page.target?.kind !== 'html') || !thread || this.pages.get(page.id) !== page) throw new Error('当前页面不能独占操作')
     const owner = page.owner
     this.unlock(owner)
     const timer = setTimeout(() => {
@@ -80,9 +80,8 @@ export class BrowserRuntime<T extends Guest> {
   remove(page: T) {
     if (this.detached(page)) this.release(page.owner)
     this.pages.delete(page.id)
-    if (![...this.pages.values()].some(p => p.owner === page.owner && !p.local)) {
-      this.sessions.delete(page.owner)
-      this.unlock(page.owner)
-    }
+    const remaining = [...this.pages.values()].filter(p => p.owner === page.owner)
+    if (!remaining.some(p => !p.local)) this.sessions.delete(page.owner)
+    if (!remaining.some(p => this.locked(p))) this.unlock(page.owner)
   }
 }

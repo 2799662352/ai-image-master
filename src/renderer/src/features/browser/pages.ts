@@ -457,6 +457,10 @@ export async function assistBrowser(tool: 'browser_tabs' | 'browser_lock' | 'bro
     throw new Error('需要用户允许翻页，可向上、下、左、右翻页。')
   }
   const { id, owner, revision, requestId } = page
+  // Permission alone never captures the page. Start exclusive input on the
+  // first control inspection or action in an active full-access turn.
+  const autoLock = access === 'full' && useAgentChatStore.getState().isRunning &&
+    ['snapshot', 'click', 'fill', 'up', 'down', 'left', 'right', 'back'].includes(operation)
   // A terminal event can arrive before the native preview is even on screen.
   // Watch only during native dispatch or capture, leaving ordinary turns shared.
   const unsubscribe = operation === 'click' || operation === 'fill' || operation === 'select' ? useAgentChatStore.subscribe((next, prev) => {
@@ -465,7 +469,7 @@ export async function assistBrowser(tool: 'browser_tabs' | 'browser_lock' | 'bro
   }) : undefined
   let result
   try {
-    result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click,
+    result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click, ...(autoLock && { autoLock: true }),
       ...(operation === 'screenshot' && { fullPage: params.fullPage === true }),
       ...(operation === 'snapshot' && params.take_screenshot_afterwards === true && { screenshot: true }) })
   } finally {

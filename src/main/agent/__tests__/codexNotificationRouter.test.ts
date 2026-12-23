@@ -1082,6 +1082,8 @@ describe('CodexNotificationRouter', () => {
       }
       const guide = 'catimation-browser\nmedia.currentTime ... unlock'
       expect(route('browser_lock', 'completed', guide)).toBe(true)
+      expect(route('browser_snapshot', 'completed', guide)).toBe(true)
+      expect(route('browser_scroll', 'completed', guide)).toBe(true)
       expect(route('browser_read', 'completed', guide)).toBeFalsy()
       expect(route('browser_lock', 'failed', guide)).toBeFalsy()
       expect(route('browser_lock', 'completed', 'catimation-browser')).toBeFalsy()

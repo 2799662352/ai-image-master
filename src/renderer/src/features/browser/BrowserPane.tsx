@@ -87,7 +87,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const uncovered = useRef(false)
   const canShow = () => {
     const fx = useFileExplorerStore.getState()
-    return uncovered.current && (!document.hidden || target.kind === 'web') && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+    return uncovered.current && (!document.hidden || target.kind !== 'file') && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
   }
   const input = useRef<HTMLInputElement>(null)
   const blank = target.kind === 'web' && !target.url
@@ -148,7 +148,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       // ResizeObserver and visibility changes update immediately. For unrelated
       // overlay transitions, cap fallback hit-testing instead of polling at 60Hz.
       const { x, y, width, height } = node.getBoundingClientRect()
-      const covered = (document.hidden && target.kind !== 'web') || width < 4 || height < 4 ||
+      const covered = (document.hidden && target.kind === 'file') || width < 4 || height < 4 ||
         Array.from(document.querySelectorAll('[role="dialog"]:not([aria-hidden="true"],[hidden]),dialog[open],[data-workspace-menu]')).some(dialog => {
           const r = dialog.getBoundingClientRect()
           return r.width > 0 && r.height > 0 && r.left < x + width && r.right > x

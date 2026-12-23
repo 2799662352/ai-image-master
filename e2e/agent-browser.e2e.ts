@@ -598,9 +598,9 @@ test('current page sharing defaults to full access, stays continuous and remains
       const response = tool('browser_click', args)
       await expect(preview).toContainText(args.target)
       await expect(page.getByRole('button', { name: '仅点击一次' })).toHaveCount(0)
-      expect(await guest('getComputedStyle(' + cursor + ').pointerEvents')).toBe('none')
+      await expect(page.getByText('独占', { exact: true })).toBeVisible()
       expect(await response).toMatchObject({ ok: true, result: { status: expected } })
-      expect(await guest('!!' + cursor)).toBe(true)
+      expect(await guest('!!' + cursor)).toBe(false)
     }
     // Force a native guest out of sync with the still-visible React slot.
     // Only the guest moves. No host resize, navigation or grant change should
@@ -693,7 +693,7 @@ test('current page sharing defaults to full access, stays continuous and remains
       await guest('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
       const args = await snapshot()
       await checked(args, 'verified')
-      await expect(page.getByText('已确认控件状态变化')).toBeVisible()
+      await expect(page.getByText('Agent 操作中', { exact: true })).toBeVisible()
       expect((await tool('browser_click', args)).result.status).toBe('stale')
     }
     const clicks = await guest('hits')
@@ -732,8 +732,12 @@ test('current page sharing defaults to full access, stays continuous and remains
     // another grant or any side effect on the live guest.
     await full()
     const live = (await tool('browser_read')).result
+    // Annotation is a foreground interaction even after a detached lock.
+    await electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!.focus()
+    })
     const selected = await tool('browser_select', { viewId: live.viewId })
-    expect(selected).toMatchObject({ ok: true, result: { mode: 'annotation', remaining: 9 } })
+    expect(selected, selected.error).toMatchObject({ ok: true, result: { mode: 'annotation', remaining: 9 } })
     expect(selected.result.objects[0]).toMatchObject({ ref: 'a1', label: expect.stringContaining('Visible headline') })
     expect(JSON.stringify(selected)).not.toMatch(/data:image|onclick|<button|secret|Never send|Private draft/)
     const selectionId = selected.result.selectionId
@@ -771,13 +775,13 @@ test('current page sharing defaults to full access, stays continuous and remains
       view.webContents.sendInputEvent({ type, button: 'left', x: 22, y: Math.round(view.getBounds().height * .12) + 10, clickCount: 1 })
     }, type)
     await userPress('mouseDown')
-    await expect(page.getByText('Agent 全部权限')).toBeVisible()
+    await expect(page.getByText('独占', { exact: true })).toBeVisible()
     await expect(page.getByText('你已接管')).toHaveCount(0)
     expect(await viewportSize()).toEqual(beforePress)
     await userPress('mouseUp')
-    expect((await competing).result.status).toBe('blocked')
+    expect((await competing).result.status).toBe('verified')
     await expect.poll(() => guest('hits.length')).toBe(5)
-    expect((await guest('hits'))[4].slice(0, 2)).toEqual([0, true])
+    expect((await guest('hits'))[4].slice(0, 2)).toEqual([1, true])
     await click('标注')
     await expect(page.getByRole('button', { name: '停止协作' })).toBeVisible()
     await expect.poll(async () => (await tool('browser_select')).ok).toBe(true)
@@ -1031,11 +1035,12 @@ test('video links open inside the workspace and return to their still-shared ope
       return
     }
     expect((await tool('browser_open', { url })).display.state).toBe('displayed')
-    // A foreground-only snapshot arriving during a short overlay must wait
-    // for the original tab, even without a window resize or a new grant.
+    // A full-access snapshot in a running turn starts exclusive control,
+    // even if the model did not call browser_lock itself.
     const original = await tool('browser_read')
     const shot = await tool('browser_snapshot', { viewId: original.viewId, take_screenshot_afterwards: true })
     expect(shot.screenshotJpeg?.startsWith('/9j/')).toBe(true)
+    expect(shot).toMatchObject({ locked: true, acquiredLock: true })
     await page.evaluate(() => {
       const cover = document.createElement('dialog')
       cover.id = 'transient-cover'
@@ -1047,7 +1052,7 @@ test('video links open inside the workspace and return to their still-shared ope
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       return host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List')?.getVisible()
     })
-    await expect.poll(isVisible).toBe(false)
+    await expect.poll(isVisible).toBeFalsy()
     const pending = tool('browser_snapshot', { viewId: original.viewId })
     await page.waitForTimeout(250)
     await page.evaluate(() => document.getElementById('transient-cover')?.remove())
@@ -1082,6 +1087,50 @@ test('video links open inside the workspace and return to their still-shared ope
     const long = await tool('browser_read')
     await expect.poll(overlay).toBe(overlayId)
     expect(long.untrustedText).toContain('Top')
+    const checkInput = async (title: string, viewId: string) => {
+      const inspect = (action: string) => electronApp.evaluate(async ({ webContents }, { title, action }) => {
+        const wc = webContents.getAllWebContents().find(w => w.getTitle() === title)!
+        const width = await wc.executeJavaScript('innerWidth')
+        const x = width - 4
+        if (action === 'interfere') {
+          wc.sendInputEvent({ type: 'mouseDown', x, y: 28, button: 'left', clickCount: 1 })
+          wc.sendInputEvent({ type: 'mouseMove', x, y: 190, modifiers: ['leftButtonDown'] })
+          wc.sendInputEvent({ type: 'mouseUp', x, y: 190, button: 'left', clickCount: 1 })
+          wc.sendInputEvent({ type: 'keyDown', keyCode: 'PageDown' })
+          wc.sendInputEvent({ type: 'keyUp', keyCode: 'PageDown' })
+        }
+        if (action === 'interfere' || action === 'wheel') {
+          wc.sendInputEvent({ type: 'mouseWheel', x: 75, y: 110, deltaY: -145, deltaX: 0 })
+        }
+        if (action === 'edge' || action === 'away') {
+          wc.sendInputEvent({ type: 'mouseMove', x: action === 'edge' ? width - 13 : 80, y: 80 })
+        }
+        return wc.executeJavaScript(`({
+          alpha: getComputedStyle(document.documentElement).getPropertyValue('--cat-thumb-opacity'),
+          top: scrollY, locked: document.documentElement.hasAttribute('data-cat-scroll-lock'),
+          width: document.documentElement.clientWidth, bar: getComputedStyle(document.documentElement,'::-webkit-scrollbar').width,
+          thumb: getComputedStyle(document.documentElement,'::-webkit-scrollbar-thumb').backgroundColor
+        })`)
+      }, { title, action })
+      await expect.poll(async () => (await inspect('state')).locked).toBe(true)
+      const init = await inspect('interfere')
+      expect(init.bar).toBe('8px')
+      await page.waitForTimeout(310)
+      expect(await inspect('state')).toMatchObject({ top: 0, alpha: '0' })
+      expect(await tool('browser_scroll', { direction: 'down', viewId })).toMatchObject({ moved: true })
+      expect((await inspect('state')).top).toBeGreaterThan(100)
+      await tool('browser_scroll', { direction: 'up', viewId })
+      expect(await lock(viewId, 'unlock')).toMatchObject({ locked: false })
+      await expect.poll(async () => (await inspect('state')).locked).toBe(false)
+      await inspect('edge')
+      await expect.poll(async () => (await inspect('state')).thumb).toBe('rgba(128, 128, 128, 0.68)')
+      await inspect('away')
+      await expect.poll(async () => (await inspect('state')).alpha).toBe('0')
+      expect((await inspect('state')).thumb).toMatch(/, 0\)$/)
+      expect((await inspect('state')).width).toBe(init.width)
+      await inspect('wheel')
+      await expect.poll(async () => (await inspect('state')).top).toBeGreaterThan(0)
+    }
     const full = await tool('browser_take_screenshot', { viewId: long.viewId, fullPage: true })
     expect(full.screenshotJpeg).toBeTruthy()
     const jpeg = sharp(Buffer.from(full.screenshotJpeg, 'base64'))
@@ -1120,9 +1169,46 @@ test('video links open inside the workspace and return to their still-shared ope
       const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
       const control = elements.find((e: any) => e.label.startsWith(name))
       expect(control, JSON.stringify(elements)).toBeDefined()
+      // Sample rendered pixels in the native overlay while the actual tool runs.
+      const frames = path === 'three' ? electronApp.evaluate(async ({ webContents }, id) => {
+        const wc = webContents.fromId(id!)!
+        const pictures = []
+        for (let index = 0; index < 12; index++) {
+          pictures.push((await wc.capturePage()).toPNG().toString('base64'))
+          await new Promise(resolve => setTimeout(resolve, 48))
+        }
+        return pictures
+      }, overlayId) : undefined
       const click = tool('browser_click', { viewId, snapshotId, target: control.ref })
       if (path !== 'one') await expect(page.getByText(/Agent 即将点击/)).toBeVisible()
       expect(await click).toEqual({ status: 'navigated', navigation: mode })
+      if (frames) {
+        const points = []
+        for (const frame of await frames) {
+          const png = Buffer.from(frame, 'base64')
+          const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+          const { width, height } = info
+          // Topmost fully inked pixel, excluding the bottom stop control.
+          let point
+          for (let i = 0; i < width * (height - 60) * 4; i += 4) {
+            if (data[i + 3] > 205 && data[i] < 60 && data[i + 1] < 60 && data[i + 2] < 60) {
+              point = [i / 4 % width, Math.floor(i / 4 / width)]
+              break
+            }
+          }
+          if (process.env.CATIMATION_MOTION_DIR) await writeFile(join(process.env.CATIMATION_MOTION_DIR, 'frame-' + points.length + '.png'), png)
+          points.push(point)
+        }
+        console.log('Pointer frames', JSON.stringify(points))
+        const reduced = await electronApp.evaluate(({ webContents }, id) =>
+          webContents.fromId(id!)!.executeJavaScript('matchMedia("(prefers-reduced-motion: reduce)").matches'), overlayId)
+        if (!reduced) {
+          const horizontal = points.filter(p => p != null).map(p => p[0])
+          const left = Math.min(...horizontal), right = Math.max(...horizontal)
+          expect(right - left).toBeGreaterThan(24)
+          expect(horizontal.some(x => x > left + 4 && x < right - 4)).toBe(true)
+        }
+      }
       await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url + path)
       const player = await tool('browser_read')
       expect(player.untrustedText).toContain('Now playing /' + path)
@@ -1216,7 +1302,9 @@ test('video links open inside the workspace and return to their still-shared ope
     for (const [label, text] of [['普通输入', ' 中文  & café 🐱 '], ['多行', '一\n二'], ['编辑器', '三\n四']]) {
       expect(await perform(label, text)).toMatchObject({ status: 'verified', observedState: 'value=matched' })
     }
-    // Click the rendered stop control with native events, outside the Agent route.
+    // Exercise the non-exclusive, read-only activity indicator as well.
+    await lock((await tool('browser_read')).viewId, 'unlock')
+    await tool('browser_read')
     await electronApp.evaluate(({ BrowserWindow }) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List') as any
@@ -1246,5 +1334,19 @@ test('video links open inside the workspace and return to their still-shared ope
     expect(await tool('browser_read')).toMatchObject({ access: 'read', untrustedText: 'Now playing /manual' })
     await expect(page.getByText(/新窗口已拦截/)).toHaveCount(0)
     await expect(page.getByRole('tab', { name: 'Player', exact: true })).toHaveCount(3)
+    const web = await tool('browser_open', { url: url + 'long' })
+    expect(web.display.state).toBe('displayed')
+    const active = await tool('browser_read')
+    await lock(active.viewId)
+    await checkInput('Long', active.viewId)
+    const dir = join(await electronApp.evaluate(({ app }) => app.getPath('userData')), 'agent', 'uploads')
+    await mkdir(dir, { recursive: true })
+    const file = join(dir, 'scroll-fixture.html')
+    await writeFile(file, '<!doctype html><title>Scroll preview</title><button>Here</button><div style="height:2700px">Top</div>')
+    expect((await tool('present', { files: [{ path: file }], open: true })).display.state).toBe('displayed')
+    const html = await tool('browser_read')
+    const snapshot = await tool('browser_snapshot', { viewId: html.viewId })
+    expect(snapshot.acquiredLock).toBe(true)
+    await checkInput('Scroll preview', html.viewId)
   } finally { server.close() }
 })
