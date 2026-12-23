@@ -193,6 +193,15 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
     }
   })
 
+  it('includes the guide in the first auto-locked snapshot, alongside the requested image', async () => {
+    const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }), { locked: true, acquiredLock: true, screenshotJpeg: 'YWJjZA==' })
+    const session = await openSession(h)
+    const args = { viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05', take_screenshot_afterwards: true }
+    const response = await callTool(h, session, 'browser_snapshot', args, plainMeta('codex-A'))
+    expect(response).toContain('media.currentTime')
+    expect(response).toContain('image/jpeg')
+  })
+
   it('returns requested screenshots once, as MCP image content only', async () => {
     const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }), { screenshotJpeg: 'YWJjZA==', elements: [] })
     const session = await openSession(h)

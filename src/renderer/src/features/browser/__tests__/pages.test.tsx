@@ -240,7 +240,7 @@ describe('foreground shared browser', () => {
     expect(assist).not.toHaveBeenCalled()
     assist.mockResolvedValueOnce({ status: 'verified', observedState: 'open=true' })
     const pending = assistBrowser('browser_click', { ...args, x: 0.5, access: 'full', threadId: 'other' }, 'a')
-    expect(assist).toHaveBeenCalledWith({ action: 'assist', operation: 'click', ...args, id: status.id,
+    expect(assist).toHaveBeenCalledWith({ action: 'assist', operation: 'click', autoLock: true, ...args, id: status.id,
       owner: status.owner, requestId: status.requestId, revision: status.revision, threadId: 'a' })
     displayStatus({ ...status, revision: 3 }, true)
     await expect(pending).resolves.toEqual({ status: 'unverified' })

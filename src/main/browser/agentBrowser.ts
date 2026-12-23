@@ -4,6 +4,7 @@ import { BaseWindow, ipcMain, session, WebContentsView, type BrowserWindow, type
 import { MAX_LIVE_PAGES, webAddress, type BrowserTabEvent, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
 import { ensureVisibleGuest, sameBounds } from './visibleGuest'
 import { BrowserRuntime } from './browserRuntime'
+import { GuestScroll } from './guestScroll'
 import { LockSurface } from './lockSurface'
 import { BrowserActivity } from './browserActivity'
 import { PageActions } from './pageActions'
@@ -28,6 +29,7 @@ type Page = {
   handoff: PageHandoff
   actions: PageActions
   activity: BrowserActivity
+  scroll?: GuestScroll
   target: PreviewTarget
   revision: number
   documentRevision?: number
@@ -81,7 +83,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   function foreground(page: Page) {
     if (runtime.detached(page)) return !win.isDestroyed() && runtime.locked(page)
     return visible === page && requested === page.id && !win.isDestroyed() &&
-      (win.isMinimized() ? !page.local : win.isVisible())
+      (win.isMinimized() ? page.target.kind !== 'file' : win.isVisible())
   }
 
   // Windows collapses a minimized HWND to 0x0. New WebContentsViews
@@ -142,7 +144,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   function mount(page: Page, refresh = false) {
     if (runtime.detached(page) || !foreground(page) || !page.bounds) return
     const { view } = page
-    const minimized = win.isMinimized() && !page.local
+    const minimized = win.isMinimized() && page.target.kind !== 'file'
     if (!minimized) {
       releaseBacking()
     } else if (!backing) {
@@ -177,7 +179,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   async function syncGuest(page: Page, current: () => boolean) {
     const { view } = page
     const wc = view.webContents
-    if (!page.local && (!win.isFocused() || win.isMinimized() || runtime.detached(page)) && current() &&
+    if (page.target.kind !== 'file' && (!win.isFocused() || win.isMinimized() || runtime.detached(page)) && current() &&
         wc.getBackgroundThrottling()) wc.setBackgroundThrottling(false)
     const expected = () => runtime.detached(page) ? view.getBounds() : contentBounds(page.bounds!, host.getZoomFactor(), layoutSize())
     await ensureVisibleGuest({
@@ -186,7 +188,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       mount: () => mount(page),
       refresh: () => {
         mount(page, true)
-        if (current() && isVisible(page) && (!page.local || win.isFocused())) wc.setBackgroundThrottling(false)
+        if (current() && isVisible(page) && (page.target.kind !== 'file' || win.isFocused())) wc.setBackgroundThrottling(false)
       },
       measure: async () => {
         const size = expected()
@@ -214,6 +216,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     }
     const share = page.handoff.state
     if (share && runtime.locked(page)) share.locked = true
+    page.scroll?.setLocked(!!share?.locked)
     if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
     if (share?.locked && isVisible(page) && wc.getBackgroundThrottling()) wc.setBackgroundThrottling(false)
     syncSurface()
@@ -325,6 +328,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     const page: Page = {
       id, owner, target, view, local, actions: new PageActions(view.webContents), handoff: new PageHandoff(), revision: 0, requestId: cmd.requestId,
       ready: false, latestUrl: '', navigation: 0,
+      scroll: target.kind === 'file' ? undefined : new GuestScroll(view.webContents),
       activity: new BrowserActivity(view.webContents, () => {
         if (isVisible(page) && page.handoff.takeOver()) {
           runtime.unlock(page.owner)
@@ -611,7 +615,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       const native = page
       const { handoff, actions } = native
       try {
-        const needsFocus = native.local || cmd.operation === 'select'
+        const needsFocus = native.target.kind === 'file' || cmd.operation === 'select'
         if (needsFocus && !win.isFocused()) throw new Error('请将 CATIMATION 窗口切到前台，再重新读取网页。')
         return await handoff.run(cmd, () => current() && (!needsFocus || win.isFocused()), async active => {
           if (runtime.detached(native) && !runtime.locked(native)) throw new Error('后台操作已结束')
@@ -624,7 +628,11 @@ export function attachAgentBrowser(win: BrowserWindow): void {
             native.activity.set(false)
             return { locked: runtime.locked(native) }
           }
-          if (runtime.locked(native)) runtime.renew(native)
+          const acquire = cmd.autoLock === true && !runtime.locked(native) && handoff.activeThread === cmd.threadId &&
+            ['snapshot', 'click', 'fill', 'up', 'down', 'left', 'right', 'back'].includes(cmd.operation)
+          if (acquire || runtime.locked(native)) runtime.renew(native)
+          if (acquire) emit(native)
+          const receipt = acquire ? { locked: true, acquiredLock: true } : {}
           await syncGuest(native, active)
           if (!active() || !isVisible(native)) throw new Error('页面已切换，操作已取消。')
           native.activity.set(!runtime.locked(native) && cmd.operation !== 'select' && cmd.operation !== 'back' && !native.local)
@@ -639,12 +647,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
           }
           if (cmd.operation === 'screenshot' || cmd.operation === 'snapshot') {
             const controls = cmd.operation === 'snapshot' ? await actions.snapshot(cmd.viewId, active) : {}
-            if (cmd.operation === 'snapshot' && !cmd.screenshot) return controls
+            if (cmd.operation === 'snapshot' && !cmd.screenshot) return { ...controls, ...receipt }
             const fullPage = cmd.operation === 'screenshot' && cmd.fullPage === true
             const screenshotJpeg = !native.local && active()
               ? await Promise.race([visualCheck(wc, active, fullPage).catch(() => undefined), wait(fullPage ? 9000 : 3000, undefined)])
               : undefined
-            return screenshotJpeg ? { ...controls, screenshotJpeg } : { ...controls, screenshotUnavailable: true }
+            return screenshotJpeg ? { ...controls, ...receipt, screenshotJpeg } : { ...controls, ...receipt, screenshotUnavailable: true }
           }
           if (cmd.operation === 'click' || cmd.operation === 'fill') {
             return actions.click(cmd, active, target => handoff.previewClick(target, () => emit(native)),
@@ -655,7 +663,12 @@ export function attachAgentBrowser(win: BrowserWindow): void {
             return freezeSelection(native, active)
           }
           if (cmd.operation !== 'read') actions.invalidate()
-          return sharedViewport(wc, cmd.operation)
+          const result = await sharedViewport(wc, cmd.operation)
+          if (result.moved && active() && visible === native && cmd.operation !== 'read') {
+            if (runtime.locked(native)) surface?.scroll(cmd.operation)
+            else native.activity.scroll(cmd.operation)
+          }
+          return { ...result, ...receipt }
         })
       } finally {
         if (handoff.state?.control !== 'active') runtime.unlock(native.owner, cmd.threadId)
@@ -739,7 +752,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (foreground(page)) {
       const wc = page.view.webContents
       wc.setAudioMuted(win.isMinimized())
-      if (!page.local && !win.isFocused() && page.handoff.state?.control === 'active' &&
+      if (page.target.kind !== 'file' && !win.isFocused() && page.handoff.state?.control === 'active' &&
         (page.activity.isActive() || page.handoff.state.clicking)) wc.setBackgroundThrottling(false)
       try { mount(page) } catch { /* React will remeasure after the resize. */ }
     } else {

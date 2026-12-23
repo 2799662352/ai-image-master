@@ -1418,7 +1418,8 @@ export class CodexNotificationRouter {
             const error = typeof item.error === 'string' ? item.error : item.error?.message
             const explicitError = typeof error === 'string' && error.length > 0 ? error : undefined
             // Report delivery separately from a file read. Do not persist tool output.
-            const browserSkillDelivered = label === 'mcp:catimation/browser_lock' && !explicitError &&
+            const browserSkillDelivered = !!label && ['browser_lock', 'browser_snapshot', 'browser_scroll']
+              .some(tool => label === 'mcp:catimation/' + tool) && !explicitError &&
               (statusFromItem(item) ?? 'success') === 'success' && hasBrowserGuide(item.result)
             const presentation = !explicitError && (statusFromItem(item) ?? 'success') === 'success'
               && (label === 'mcp:catimation/present' || label === 'mcp:catimation/browser_open')

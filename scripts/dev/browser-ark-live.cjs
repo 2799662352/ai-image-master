@@ -54,8 +54,17 @@ async function main() {
     await expect(picker).toHaveAttribute('aria-label', label, { timeout: 15000 })
     console.log('SELECTED', await picker.getAttribute('aria-label'))
     await page.evaluate(() => {
-      const { agent } = window.electronAPI
-      window.arkProbe = { tools: [], state: 'running' }
+      const { agent, agentBrowser } = window.electronAPI
+      const probe = window.arkProbe = { tools: [], state: 'running', controlled: false, acquired: 0, released: 0 }
+      agentBrowser.subscribe(status => {
+        if (!status.visible || !status.share) return
+        const next = status.share.locked === true
+        if (next !== probe.controlled) {
+          if (next) probe.acquired++
+          else probe.released++
+          probe.controlled = next
+        }
+      })
       agent.onToolRequest(({ toolName, params }) => {
         window.arkProbe.tools.push(toolName === 'browser_lock' ? toolName + '/' + params.action : toolName)
       })
@@ -115,12 +124,17 @@ async function main() {
         ranges.set(sample.id, { start, end: sample.seconds, watched, time: now, title: sample.title })
       }
     } while (probe.state === 'running' && Date.now() < deadline)
-    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted, skillRead: !!probe.skillRead, guideDelivered: !!probe.guideDelivered }, Object.fromEntries(ranges))
+    if (probe.state === 'turn_completed') {
+      await expect.poll(() => page.evaluate(() => window.arkProbe.controlled)).toBe(false)
+      probe = await page.evaluate(() => window.arkProbe)
+    }
+    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted, skillRead: !!probe.skillRead,
+      guideDelivered: !!probe.guideDelivered, acquired: probe.acquired, released: probe.released }, Object.fromEntries(ranges))
     expect(probe.rerouted).toBeFalsy()
     expect(probe.state).toBe('turn_completed')
-    expect(probe.tools.filter(name => name.startsWith('browser_lock/'))).toEqual(['browser_lock/lock', 'browser_lock/unlock'])
-    expect(probe.tools.indexOf('browser_lock/lock')).toBeLessThan(probe.tools.indexOf('browser_click'))
-    expect(probe.tools.indexOf('browser_lock/unlock')).toBeGreaterThan(probe.tools.lastIndexOf('browser_click'))
+    // Explicit locks and automatic acquisition share the same actual UI lifecycle.
+    expect(probe.acquired).toBe(1)
+    expect(probe.released).toBe(1)
     expect(probe.tools).toContain('browser_click')
     expect(probe.tools).toContain('browser_read')
     expect(searched).toBe(true)

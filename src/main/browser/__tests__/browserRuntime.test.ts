@@ -45,6 +45,22 @@ it('renews only the exact live conversation lease and releases its final partiti
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('keeps full-access HTML previews in the same lease without sharing the web partition', () => {
+  const web = guest('web', 'profile', 'a')
+  const html = { ...guest('preview', 'profile', 'a'), target: { kind: 'html' }, local: {} }
+  const file = { ...guest('file', 'profile', 'a'), target: { kind: 'file' }, local: {} }
+  const runtime = new BrowserRuntime<typeof web | typeof html>(() => {})
+  for (const page of [web, html, file]) runtime.pages.set(page.id, page)
+  runtime.renew(html)
+  expect(runtime.locked(web)).toBe(true)
+  expect(runtime.locked(file)).toBe(false)
+  expect(() => runtime.renew(file)).toThrow()
+  runtime.remove(web)
+  expect(runtime.locked(html)).toBe(true)
+  runtime.remove(html)
+  expect(runtime.hasLease('profile')).toBe(false)
+})
+
 it('cannot lock an inactive, manually controlled or unregistered guest', () => {
   const page = guest('page', 'profile', 'a')
   const runtime = new BrowserRuntime<typeof page>(() => {})
