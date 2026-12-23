@@ -17,7 +17,7 @@ export async function ensureVisibleGuest(surface: Surface): Promise<void> {
   }
   check()
   if (!surface.attached()) surface.mount()
-  for (const ms of [0, 45, 85, 160, 300]) {
+  for (const ms of [0, 45, 85, 160, 300, 500, 800, 1000]) {
     if (ms) await wait(ms)
     check()
     const ready = await surface.measure()
@@ -25,7 +25,8 @@ export async function ensureVisibleGuest(surface: Surface): Promise<void> {
     if (ready && surface.attached()) return
     // Allow normal layout to finish first. Re-attach exactly once, never
     // reload the URL, renew a grant or replay a dispatched action.
-    if (ms === 45) surface.refresh()
+    if (ms === 160 && !ready) surface.refresh()
+    else if (!surface.attached()) surface.mount()
   }
   throw new Error('网页尚未恢复显示，未执行操作。请将此标签切回前台再读取。')
 }

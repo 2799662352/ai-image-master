@@ -35,7 +35,8 @@ export type PageShare = {
   viewId: string
   access: 'read' | 'scroll' | 'full'
   control: 'active' | 'paused' | 'manual'
-  lastAction?: 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
+  locked?: boolean
+  lastAction?: 'lock' | 'unlock' | 'screenshot' | 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'snapshot' | 'click' | 'select'
   waiting?: boolean
   clicking?: ClickPreview
   outcome?: ClickStatus
@@ -44,8 +45,10 @@ export type ShareChange = 'startFull' | 'allowFull' | 'start' | 'allowScroll' | 
 type ShareScope = PageKey & { requestId: string; revision: number; threadId: string }
 export type AssistCommand = ShareScope & {
   action: 'assist'
+  fullPage?: boolean
+  screenshot?: boolean
   text?: string
-  operation: 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
+  operation: 'lock' | 'unlock' | 'screenshot' | 'left' | 'right' | 'fill' | 'back' | 'read' | 'up' | 'down' | 'handoff' | 'snapshot' | 'click' | 'select'
   snapshotId?: string
   target?: string
   viewId: string
@@ -67,6 +70,8 @@ export type ViewportResult = {
   media?: { paused: boolean; currentTime: number; ended: boolean }
 }
 type PreviewCommand = PageKey & (
+  | { action: 'prepare'; target: { kind: 'web'; url: string }; requestId: string; threadId: string }
+  | { action: 'endTurn'; threadId: string }
   | { action: 'show'; target: PreviewTarget; bounds: PageBounds; requestId: string }
   | { action: 'navigate'; url: string }
   | { action: 'locate'; requestId: string; revision: number; ref: ShotRef }
@@ -76,6 +81,10 @@ type PreviewCommand = PageKey & (
 export type PageCommand = PreviewCommand | AssistCommand
   | (ShareScope & { action: 'share'; change: ShareChange; viewId?: string })
 export interface PageStatus extends PageKey {
+  /** Stable through same-document history updates, unlike action revisions. */
+  documentRevision?: number
+  preparing?: boolean
+  retained?: boolean
   title: string
   url: string
   requestId: string
@@ -90,10 +99,13 @@ export interface PageStatus extends PageKey {
   shotRefs?: ShotRef[]
   share?: PageShare
 }
-// The host alone handles the screenshot. No image is part of the model-facing result.
+// Annotation captures stay in the host. Optional visual checks use a separate JPEG.
 export type BrowserAssistResult = ViewportResult & {
   // Native tab identity is used only for routing the navigation receipt.
   destinationId?: string
+  locked?: boolean
+  screenshotJpeg?: string
+  screenshotUnavailable?: boolean
   returnToOpener?: boolean
   selection?: CaptureResult & { width: number; height: number }
 }

@@ -5,6 +5,9 @@ type Live = Receipt & {
   id: string
   owner: string
   revision: number
+  documentRevision?: number
+  retained?: boolean
+  sharing?: boolean
   autoShare: boolean
   address?: string
   shotRefs?: PageStatus['shotRefs']
@@ -43,11 +46,13 @@ export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
   const { id, requestId, owner, revision, error } = status
   const prev = useReceipts.getState().pages[id]
   if (!prev || prev.requestId !== requestId || prev.owner !== owner || prev.revision > revision) return false
-  const state = error ? 'failed' : !status.visible || !uncovered ? 'hidden'
+  const state = error ? 'failed' : status.preparing ? 'requested' : !status.visible || !uncovered ? 'hidden'
     : !status.ready || status.loading ? 'loading' : 'displayed'
   const address = status.ready && status.url ? status.url : prev.address
-  const share = state === 'displayed' ? status.share : undefined
-  const page: Live = { ...prev, revision, state, error, address, share, shotRefs: status.shotRefs, mtime: status.mtime }
+  const retained = status.retained === true && (uncovered || !!status.share?.locked) && !error && status.ready && !status.loading
+  const share = state === 'displayed' || retained ? status.share : undefined
+  const sharing = !!status.share && status.share.control === 'active'
+  const page: Live = { ...prev, sharing, revision, documentRevision: status.documentRevision, retained, state, error, address, share, shotRefs: status.shotRefs, mtime: status.mtime }
   useReceipts.setState(s => ({ pages: { ...s.pages, [id]: page } }))
   return true
 }
@@ -55,7 +60,7 @@ export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
 export function markDisplay(id: string, requestId: string, state: 'hidden' | 'failed', error?: string) {
   const prev = useReceipts.getState().pages[id]
   if (prev?.requestId !== requestId || (state === 'hidden' && prev.state === 'failed')) return
-  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state, error, share: undefined } } }))
+  useReceipts.setState(s => ({ pages: { ...s.pages, [id]: { ...prev, state, retained: false, error, share: undefined } } }))
 }
 
 export function matchesTarget(original: PreviewTarget, target: PreviewTarget, page?: Live) {
@@ -78,17 +83,19 @@ export function waitForDisplay(id: string, target: PreviewTarget, active: () => 
       unsubscribe()
       resolve({ requestId, state })
     }
-    let firstRevision: number | undefined
-    const check = () => {
+    let firstDocument: number | undefined
+    const check = (deadline = false) => {
       const page = useReceipts.getState().pages[id]
       if (!page || page.owner !== owner || page.requestId !== requestId) return finish('expired')
       if (!active()) return finish('hidden')
-      if (page.revision > 0 && page.state === 'loading') firstRevision ??= page.revision
-      if (firstRevision != null && firstRevision !== page.revision) return finish('expired')
-      if (page.state !== 'requested' && page.state !== 'loading') finish(page.state)
+      const doc = page.documentRevision ?? page.revision
+      if (doc > 0 && page.state === 'loading') firstDocument ??= doc
+      if (firstDocument != null && firstDocument !== doc) return finish('expired')
+      if (deadline || (page.state !== 'requested' && page.state !== 'loading')) finish(page.state)
     }
-    const timer = setTimeout(() => finish('expired'), timeout)
-    const unsubscribe = useReceipts.subscribe(check)
+    // A slow response or a minimized window does not supersede a request.
+    const timer = setTimeout(() => check(true), timeout)
+    const unsubscribe = useReceipts.subscribe(() => check())
     check()
   })
 }

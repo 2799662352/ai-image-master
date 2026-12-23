@@ -350,6 +350,9 @@ export class AgentToolExecutor {
         return this.queryHistory(params as QueryHistoryToolParams)
       case 'open_image_viewer':
         return this.openImageViewer(params as OpenImageViewerToolParams)
+      case 'browser_tabs':
+      case 'browser_lock':
+      case 'browser_take_screenshot':
       case 'browser_read':
       case 'browser_snapshot':
       case 'browser_select':

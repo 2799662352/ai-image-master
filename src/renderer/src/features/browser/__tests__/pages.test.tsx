@@ -90,6 +90,24 @@ describe('foreground shared browser', () => {
     expect(files.getState().tabs).toHaveLength(1)
   })
 
+  it('routes only live chat tabs by stable ID and omits paths, stopped tabs and frozen pages', async () => {
+    chat.setState({ isRunning: true })
+    const status = open()
+    displayStatus({ ...status, url: 'https://example.org/page?private=1', share: { ...share, access: 'full' } }, true)
+    const tabs = (action: string, tabId?: string) => assistBrowser('browser_tabs', { action, tabId }, 'a')
+    const local = openBrowser({ kind: 'html', path: '/file.html' })
+    await expect(tabs('list')).resolves.toEqual({ tabs: [{ tabId: status.id, active: false, origin: 'https://example.org', state: 'displayed' }] })
+    await expect(tabs('close', local)).rejects.toThrow()
+    await expect(assistBrowser('browser_tabs', { action: 'close', tabId: status.id }, 'b')).rejects.toThrow()
+    await tabs('select', status.id)
+    displayStatus({ ...status, share: { ...share, control: 'manual' } }, true)
+    await expect(tabs('list')).resolves.toEqual({ tabs: [] })
+    await expect(tabs('close', status.id)).rejects.toThrow()
+    displayStatus({ ...status, share: { ...share, access: 'full' } }, true)
+    await expect(tabs('close', status.id)).resolves.toMatchObject({ closed: true })
+    expect(files.getState().tabs.map(t => t.id)).toEqual([local])
+  })
+
   it('waits for the sharing handshake but does not restart stopped access', async () => {
     const status = open()
     assist.mockResolvedValueOnce({ untrustedText: 'Ready' })
@@ -102,6 +120,71 @@ describe('foreground shared browser', () => {
     displayStatus(status, true)
     await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('停止共享')
     expect(request).not.toHaveBeenCalled()
+  })
+
+  it('waits for the retained snapshot view after temporary occlusion, without queueing a click', async () => {
+    const status = { ...open(), share: { ...share, access: 'full' as const } }
+    chat.setState({ isRunning: true })
+    displayStatus(status, true)
+    displayStatus(status, false)
+    const args = { viewId: share.viewId }
+    const pending = assistBrowser('browser_snapshot', args, 'a')
+    await expect(assistBrowser('browser_click', { ...args, snapshotId: 'last', target: 'e1' }, 'a')).rejects.toThrow('遮挡')
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ elements: [], snapshotId: 'fresh' })
+    displayStatus(status, true)
+    await expect(pending).resolves.toMatchObject({ snapshotId: 'fresh' })
+    expect(assist).toHaveBeenCalledOnce()
+  })
+
+  it('retains a minimized tab, sending pixels only on request and never after takeover', async () => {
+    const full = { ...share, access: 'full' as const }
+    const status = { ...open(), visible: false, retained: true, share: full }
+    displayStatus(status, true)
+    const result = { elements: [], screenshotJpeg: 'jpeg' }
+    const args = { viewId: share.viewId, take_screenshot_afterwards: true }
+    assist.mockResolvedValueOnce(result)
+    expect(await assistBrowser('browser_snapshot', { viewId: share.viewId }, 'a')).not.toHaveProperty('screenshotJpeg')
+    assist.mockResolvedValueOnce(result)
+    expect(await assistBrowser('browser_snapshot', args, 'a')).toMatchObject(result)
+    expect(assist).toHaveBeenLastCalledWith(expect.objectContaining({ screenshot: true }))
+    assist.mockResolvedValueOnce(result)
+    const pending = assistBrowser('browser_snapshot', args, 'a')
+    displayStatus({ ...status, share: { ...full, viewId: 'manual', control: 'manual' } }, true)
+    await expect(pending).rejects.toThrow('切换')
+    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('接管')
+  })
+
+  it('does not wait for a live page during frozen annotation or continue a stopped turn', async () => {
+    const status = open()
+    chat.setState({ isRunning: true })
+    displayStatus(status, false)
+    const frozen = document.createElement('div')
+    frozen.dataset.browserEditor = 'active'
+    document.body.append(frozen)
+    try {
+      await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('标注')
+    } finally { frozen.remove() }
+    const pending = assistBrowser('browser_read', {}, 'a')
+    chat.setState({ isRunning: false })
+    displayStatus({ ...status, share }, true)
+    await expect(pending).rejects.toThrow('回复已结束')
+    expect(assist).not.toHaveBeenCalled()
+  })
+
+  it('rejects a different view on restore and never follows another tab while waiting', async () => {
+    const status = { ...open(), share: { ...share, access: 'full' as const } }
+    displayStatus(status, false)
+    const pending = assistBrowser('browser_snapshot', { viewId: share.viewId }, 'a')
+    displayStatus({ ...status, share: { ...status.share, viewId: 'new' } }, true)
+    await expect(pending).rejects.toThrow('重新读取')
+    displayStatus(status, false)
+    const read = assistBrowser('browser_read', {}, 'a')
+    files.setState({ activeTabId: null })
+    files.setState({ activeTabId: status.id })
+    displayStatus(status, true)
+    await expect(read).rejects.toThrow('切换')
+    expect(assist).not.toHaveBeenCalled()
   })
 
   it('follows the actual child, returns to its opener, and drops unrelated native events', async () => {
@@ -183,8 +266,9 @@ describe('foreground shared browser', () => {
     assist.mockResolvedValueOnce({ status: 'verified' })
     await assistBrowser('browser_click', { viewId: share.viewId, snapshotId: 'snap', target: 'e2' }, 'a')
     window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'other' }))
-    chat.setState({ isRunning: false })
     expect(request).not.toHaveBeenCalled()
+    chat.setState({ isRunning: false })
+    expect(request).toHaveBeenCalledExactlyOnceWith({ action: 'endTurn', id: status.id, owner: status.owner, threadId: 'a' })
     expect(useReceipts.getState().pages[status.id].share?.access).toBe('full')
     window.dispatchEvent(new CustomEvent('catimation:browser-stop-turn', { detail: 'a' }))
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ change: 'interrupt', id: status.id }))

@@ -5,7 +5,7 @@ type Operation = 'annotate' | 'snapshot' | 'preview' | 'check' | 'arm' | 'fill' 
 type Input = { operation: Operation; snapshotId?: string; target?: string; zoom?: number; text?: string }
 type Entry = { node: HTMLElement; item: BrowserElement; url?: string; linkTarget?: string; path: string; hit: Element; point: { x: number; y: number }; initial?: string; custom?: boolean }
 type Frame = {
-  id: string; viewport: string; entries: Map<string, Entry>
+  id: string; viewport: string; address: string; entries: Map<string, Entry>
   cancel?: () => void; received?: boolean
 }
 type Observation = {
@@ -229,6 +229,7 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
       if (checks > budget) { clipped = true; break }
       if (entry) {
         if (isField(entry.item)) entry.initial = fieldText(entry.node)
+        if (entry.item.opensNewTab && (entry.node.textContent?.length ?? 0) <= 512) entry.initial = entry.node.textContent ?? ''
         entries.set(entry.item.ref, entry)
       }
     }
@@ -241,7 +242,7 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
         if (entry) entries.set(entry.item.ref, entry)
       }
     }
-    world.__catFrame = { id: snapshotId, viewport, entries }
+    world.__catFrame = { id: snapshotId, viewport, address: location.href, entries }
     return { elements: Array.from(entries.values(), entry => entry.item), clipped }
   }
   if (!frame || frame.id !== snapshotId || !target) return
@@ -257,12 +258,22 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
       return { observedState: after }
     return
   }
-  if (viewport !== frame.viewport) return
+  if (frame.address !== location.href) return
   const now = describe(node, target)
-  if (!now || now.url !== entry.url || now.linkTarget !== entry.linkTarget || now.path !== entry.path || now.hit !== entry.hit ||
-    JSON.stringify(now.item) !== JSON.stringify(item)) return
+  if (!now || now.url !== entry.url || now.linkTarget !== entry.linkTarget || now.path !== entry.path) return
+  // A video title can wrap differently while a restored pane settles. Before
+  // dispatch, remeasure only the identical anchor with unchanged text and
+  // destination. The final arm still requires the exact point and hit node.
+  if (entry.item.opensNewTab && (operation === 'preview' || operation === 'check') &&
+      entry.initial !== undefined && node.textContent === entry.initial &&
+      now.item.state === item.state && now.item.role === item.role) {
+    entry.point = now.point
+    entry.hit = now.hit
+    entry.item = now.item
+    frame.viewport = viewport
+  } else if (viewport !== frame.viewport || now.hit !== entry.hit || JSON.stringify(now.item) !== JSON.stringify(item) ||
+      now.point.x !== entry.point.x || now.point.y !== entry.point.y) return
   const point = now.point
-  if (point.x !== entry.point.x || point.y !== entry.point.y) return
   if (isField(item) && fieldText(node) !== entry.initial) return
   if (operation === 'fill') {
     if (!isField(item) || typeof inputText !== 'string' || inputText.length > 50000) return
@@ -296,14 +307,14 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     // a different element even if the original fractional centre still matches.
     if (!zoom || zoom <= 0 || document.elementFromPoint(
       Math.round(point.x * zoom) / zoom, Math.round(point.y * zoom) / zoom,
-    ) !== entry.hit) return
+    ) !== entry.hit || (entry.url && entry.initial !== undefined && node.textContent !== entry.initial)) return
     world.__catActivity?.press()
     if (entry.custom) entry.initial = JSON.stringify(fieldSet())
     const observe = (e: MouseEvent) => { frame.received = e.isTrusted && e.composedPath().includes(node) }
     window.addEventListener('click', observe, { capture: true, once: true })
     frame.cancel = () => window.removeEventListener('click', observe, true)
   }
-  return { item, destination: now.url ? new URL(now.url).origin : undefined, point }
+  return { item: now.item, destination: now.url ? new URL(now.url).origin : undefined, point }
 }
 
 export async function observeElements(wc: WebContents, args: Input): Promise<Observation | undefined> {

@@ -14,7 +14,7 @@ interface FakeCodexServer {
 // Minimal app-server fake that responds to initialize / turn/start / turn/steer.
 // turn/start deliberately does NOT stream a turn_completed so the turn stays
 // "active", which is the precondition turn/steer requires.
-async function startFakeCodexServer(options: { rejectFirstInterrupt?: boolean } = {}): Promise<FakeCodexServer> {
+async function startFakeCodexServer(options: { rejectFirstInterrupt?: boolean; delayCreation?: number; holdCreation?: boolean } = {}): Promise<FakeCodexServer> {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
   await new Promise<void>((resolve) => wss.once('listening', () => resolve()))
   const port = (wss.address() as AddressInfo).port
@@ -34,7 +34,10 @@ async function startFakeCodexServer(options: { rejectFirstInterrupt?: boolean } 
           result: { userAgent: 'fake', codexHome: '/tmp', platformFamily: 'unix', platformOs: 'linux' },
         }))
       } else if (msg.method === 'thread/start') {
-        ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { thread: { id: 'thread-A' } } }))
+        if (options.holdCreation) return
+        const reply = () => ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { thread: { id: 'thread-A' } } }))
+        if (options.delayCreation) setTimeout(reply, options.delayCreation)
+        else reply()
       } else if (msg.method === 'turn/interrupt') {
         const reject = options.rejectFirstInterrupt && received.filter((m) => m.method === 'turn/interrupt').length === 1
         ws.send(JSON.stringify({
@@ -141,6 +144,35 @@ describe('CodexProtocolClient.steer (turn/steer)', () => {
     expect(server.receivedFromClient.filter((m) => m.method === 'turn/start')).toHaveLength(1)
     await client.stop()
     await pending
+  })
+
+  it('lets new interactive threads outlast the ordinary RPC deadline without replaying', async () => {
+    server = await startFakeCodexServer({ delayCreation: 300 })
+    client = new CodexProtocolClient({ url: server.url, rpcTimeoutMs: 150, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const input = { ...textInput('start'), ownerDbThreadId: 'db-A' }
+    const iterator = client.send(undefined, input)[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toMatchObject({ type: 'thread_created', threadId: 'thread-A' })
+    await iterator.return?.()
+    expect(server.receivedFromClient.filter(m => m.method === 'thread/start')).toHaveLength(1)
+    await expect(client.listThreads()).rejects.toThrow(/thread\/list timed out/)
+  })
+
+  it('allows Stop even if a new interactive thread never acknowledges creation', async () => {
+    server = await startFakeCodexServer({ holdCreation: true })
+    client = new CodexProtocolClient({ url: server.url, clientInfo: { name: 't', version: '0' } })
+    await client.start()
+    const active = client
+    const events: string[] = []
+    const stream = (async () => {
+      for await (const event of active.send(undefined, { ...textInput('start'), ownerDbThreadId: 'db-A' }))
+        events.push(event.type)
+    })()
+    await waitUntil(() => server!.receivedFromClient.some(m => m.method === 'thread/start'))
+    await active.cancel('db-A')
+    await stream
+    expect(events).toEqual(['cancelled'])
+    expect(server.receivedFromClient.some(m => m.method === 'turn/start')).toBe(false)
   })
 
   it('cancels a fresh thread before turn/start without sending a DB id to Codex', async () => {

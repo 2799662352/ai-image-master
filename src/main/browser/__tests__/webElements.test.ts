@@ -128,6 +128,21 @@ describe('visible web objects', () => {
     expect(check()).toBeUndefined()
   })
 
+  it('remeasures a new-tab link after reflow only before dispatch, without retargeting', () => {
+    document.body.innerHTML = '<a href="/watch" target="_blank">Video</a>'
+    snapshot()
+    rect = new DOMRect(0, 15, 100, 28)
+    expect(check()?.point).toEqual({ x: 50, y: 29 })
+    const arm = () => inspectElements({ operation: 'arm', snapshotId, target: 'e1', zoom: 1 })
+    rect = new DOMRect(0, 55, 100, 28)
+    expect(arm()).toBeUndefined()
+    expect(check()?.point).toEqual({ x: 50, y: 69 })
+    expect(arm()?.point).toEqual({ x: 50, y: 69 })
+    snapshot()
+    document.querySelector('a')!.replaceWith(document.querySelector('a')!.cloneNode(true))
+    expect(check()).toBeUndefined()
+  })
+
   it('uses a visible line for wrapped links with whitespace between lines', () => {
     document.body.innerHTML = '<a href="https://example.org/video/1" target="_blank">Heading</a>'
     const link = document.querySelector('a')!

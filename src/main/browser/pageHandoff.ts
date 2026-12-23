@@ -10,8 +10,21 @@ const expired = '页面或共享状态已变化，请重新读取当前页面。
 export class PageHandoff {
   private grant?: Grant
   private busy?: Grant
+  // Adapted from DSH SessionResources.run (MIT, LICENSE-DeepSeek-Harness.txt).
+  // The queue belongs to this page's live grant, never to a global browser.
+  private observing = false
+  private readonly observers: Array<(ready: boolean) => void> = []
+
+  private cancelObservers() {
+    for (const resolve of this.observers.splice(0)) resolve(false)
+  }
   private cancelPreview?: () => void
   private epoch = 0
+
+  get activeThread() {
+    const g = this.grant
+    return g?.access === 'full' && g.control === 'active' ? g.threadId : undefined
+  }
 
   get state(): PageShare | undefined {
     if (!this.grant) return
@@ -20,6 +33,7 @@ export class PageHandoff {
   }
 
   revoke() {
+    this.cancelObservers()
     this.cancelPreview?.()
     this.grant = undefined
   }
@@ -49,8 +63,9 @@ export class PageHandoff {
    * page. Ordinary browsing keeps the grant and full permissions intact; only
    * the conflicting Agent action is cancelled. */
   interrupt() {
-    if (!this.busy && !this.grant?.clicking) return false
+    if (!this.busy && !this.grant?.clicking && !this.observers.length) return false
     this.epoch++
+    this.cancelObservers()
     this.cancelPreview?.()
     if (this.grant) {
       this.grant.clicking = undefined
@@ -60,6 +75,7 @@ export class PageHandoff {
   }
 
   private replace(change: Partial<Grant>) {
+    this.cancelObservers()
     this.cancelPreview?.()
     this.grant = { ...this.grant!, waiting: undefined, ...change, viewId: randomUUID(), lastAction: undefined,
       clicking: undefined, outcome: undefined }
@@ -124,15 +140,22 @@ export class PageHandoff {
       return { handedOff: true }
     }
     const canScroll = ['up', 'down', 'left', 'right'].includes(cmd.operation) && g.access !== 'read'
-    const canClick = (cmd.operation === 'fill' || cmd.operation === 'back' || cmd.operation === 'snapshot' || cmd.operation === 'click') && g.access === 'full'
-    const canSelect = cmd.operation === 'select' && g.access === 'full'
-    if (cmd.operation !== 'read' && !canScroll && !canClick && !canSelect) {
+    const full = g.access === 'full' && ['screenshot', 'lock', 'unlock', 'fill', 'back', 'snapshot', 'click', 'select'].includes(cmd.operation)
+    if (cmd.operation !== 'read' && !canScroll && !full) {
       throw new Error('当前共享权限不允许此操作。')
     }
-    if (this.busy) throw new Error('请等待上一次网页操作完成。')
-    this.busy = g
     const epoch = this.epoch
+    const observing = cmd.operation === 'screenshot' || cmd.operation === 'read' || cmd.operation === 'snapshot'
+    if (this.busy) {
+      // Never defer a press, a fill or a navigation. Passive calls may
+      // follow another observation only while its exact grant remains live.
+      if (!observing || !this.observing || this.busy !== g) throw new Error('请等待上一次网页操作完成。')
+      if (!await new Promise<boolean>(resolve => this.observers.push(resolve))) throw new Error(expired)
+    }
+    this.busy = g
+    this.observing = observing
     try {
+      if (this.grant !== g || epoch !== this.epoch || !current()) throw new Error(expired)
       const active = () => this.grant === g && this.busy === g && this.epoch === epoch && current()
       const result = await execute(active)
       // A real navigation changes the document or hides its opener. Forward
@@ -142,6 +165,7 @@ export class PageHandoff {
         this.grant.access === 'full' && this.grant.control === 'active') {
         return { status: 'navigated', navigation: result.navigation, destinationId: result.destinationId }
       }
+      if (cmd.operation === 'unlock' && result.locked === false && this.grant === g && this.epoch === epoch) return { locked: false }
       if (!active()) {
         if (cmd.operation === 'click' || cmd.operation === 'fill') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
         throw new Error(expired)
@@ -153,7 +177,14 @@ export class PageHandoff {
       this.cancelPreview?.()
       this.cancelPreview = undefined
       g.clicking = undefined
-      this.busy = undefined
+      // Reserve the slot until the next continuation starts. A failed read
+      // must not poison the next one, even if a tool rejects synchronously.
+      const next = this.observers.shift()
+      if (next) next(true)
+      else {
+        this.busy = undefined
+        this.observing = false
+      }
     }
   }
 }

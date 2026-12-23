@@ -6,6 +6,7 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
   const world = globalThis as typeof globalThis & {
     __catActivity?: {
       close(stop: boolean): void
+      stopAt(x: number, y: number): void
       hit(x: number, y: number): Element | null
       move(x: number, y: number, label: string): void
       press(): void
@@ -179,6 +180,10 @@ export function activitySurface(show: boolean): Promise<boolean> | undefined {
     })
     world.__catActivity = {
       close,
+      stopAt(x, y) {
+        const box = stop.getBoundingClientRect()
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) close(true)
+      },
       hit(x, y) {
         const top = document.elementFromPoint(x, y)
         return top === surface ? document.elementsFromPoint(x, y).find(el => el !== surface) ?? null : top
@@ -238,6 +243,16 @@ export class BrowserActivity {
   private visible = false
 
   constructor(private wc: WebContents, private takeOver: () => void) {}
+
+  stopAt(x: number, y: number) {
+    if (!this.visible || this.wc.isDestroyed()) return
+    const zoom = this.wc.getZoomFactor()
+    void this.wc.executeJavaScriptInIsolatedWorld(1042, [{
+      code: 'globalThis.__catActivity?.stopAt(' + Number(x / zoom) + ',' + Number(y / zoom) + ')',
+    }]).catch(() => {})
+  }
+
+  isActive() { return this.visible }
 
   set(show: boolean) {
     if (this.visible === show || this.wc.isDestroyed()) return

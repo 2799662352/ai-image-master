@@ -2,7 +2,7 @@ import { Eye, Hand, MousePointerClick, Pause, Play } from 'lucide-react'
 import type { PageShare, ShareChange } from '../../../../shared/agentBrowser'
 
 const button = 'inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-lg px-2 hover:bg-zinc-800 focus-visible:outline-cyan-300'
-const last = { left: '已向左翻页', right: '已向右翻页', fill: '已结束输入', back: '返回来源网页', read: '已读取当前屏', up: '已向上翻页', down: '已向下翻页', snapshot: '已读取控件', click: '已结束操作', select: '自动点击已开启，可随时接管' }
+const last = { lock: '已开启独占操作', unlock: '已结束独占操作', screenshot: '已请求网页截图', left: '已向左翻页', right: '已向右翻页', fill: '已结束输入', back: '返回来源网页', read: '已读取当前屏', up: '已向上翻页', down: '已向下翻页', snapshot: '已读取控件', click: '已结束操作', select: '自动点击已开启，可随时接管' }
 const outcome = { navigated: '已观察到网页跳转', verified: '已确认控件状态变化', unverified: '结果待核对，请勿重复点击', stale: '页面已变化，未点击', blocked: '本次未点击' }
 
 /** Keep preview and outcome in one fixed row so targets never shift on dispatch. */
@@ -26,6 +26,7 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
   const host = clicking?.destination && clicking.destination !== source ? '前往 ' + clicking.destination : source
   return <div role="group" aria-label="网页共享控制" className={bar}>
     <div role="status" aria-live="polite" className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap @max-[355px]:basis-full">
+      {active && share.locked && <span className="shrink-0 rounded bg-cyan-300/10 px-1.5 py-1 text-cyan-200" title="按 Esc 或点接管即可恢复手动操作">独占</span>}
       <Icon size={14} aria-hidden="true" className="shrink-0" />
       <span className={active && full && (lastAction || clicking)
         ? 'shrink-0 text-zinc-400 @max-[680px]:sr-only' : 'truncate'}>{title}</span>
@@ -48,7 +49,7 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
           <Pause size={13} />暂停
         </button>
         <button type="button" className={button + ' bg-zinc-800'} onClick={() => change('takeOver')}
-          title="由你接管自动操作，普通点击和滚动不会改变共享状态"><Hand size={14} />接管</button>
+          title={share.locked ? '接管并结束独占操作' : '由你接管自动操作，普通点击和滚动不会改变共享状态'}><Hand size={14} />接管</button>
       </> : <>
         <button type="button" className={button + ' bg-zinc-800'} onClick={() => change('resume')}>
           {control === 'manual' ? '交还 Agent' : '恢复共享'} · {mode}
