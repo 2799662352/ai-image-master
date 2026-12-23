@@ -153,6 +153,9 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
     ['present', { files: [{ path: '/work/提案.html' }], open: true }],
     ['browser_open', { url: 'http://localhost:4173' }],
     ['browser_read', {}],
+    ['browser_tabs', { action: 'list' }],
+    ['browser_lock', { action: 'lock', viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }],
+    ['browser_take_screenshot', { fullPage: true, viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }],
     ['browser_snapshot', { viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }],
     ['browser_select', { viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }],
     ['browser_annotate', { selectionId: '21c1d5fc-4302-4265-a130-9a86ff84e38c',
@@ -187,6 +190,9 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
     expect(response).toContain('"mimeType":"image/jpeg"')
     expect(response.match(/YWJjZA==/g)).toHaveLength(1)
     expect(response).not.toContain('screenshotJpeg')
+    const entire = await callTool(h, session, 'browser_take_screenshot', { ...args, fullPage: true }, plainMeta('codex-A'))
+    expect(entire.match(/YWJjZA==/g)).toHaveLength(1)
+    expect(entire).not.toContain('screenshotJpeg')
   })
 
   it('two chats calling the same tool through one server each get their own chat', async () => {

@@ -69,6 +69,9 @@ export function activityBucket(item: ActivityItem): 'search' | 'read' | 'other' 
 const toolLabels = new Map([
   ['present', '提交交付文件'],
   ['browser_open', '请求打开网页'],
+  ['browser_tabs', '管理当前对话的网页标签'],
+  ['browser_lock', '切换网页独占操作'],
+  ['browser_take_screenshot', '截取共享网页'],
   ['browser_read', '读取共享页可见文字'],
   ['browser_snapshot', '查看共享页可操作控件'],
   ['browser_select', '选取网页元素'],

@@ -7,6 +7,7 @@ type Live = Receipt & {
   revision: number
   documentRevision?: number
   retained?: boolean
+  sharing?: boolean
   autoShare: boolean
   address?: string
   shotRefs?: PageStatus['shotRefs']
@@ -45,12 +46,13 @@ export function displayStatus(status: PageStatus, uncovered: boolean): boolean {
   const { id, requestId, owner, revision, error } = status
   const prev = useReceipts.getState().pages[id]
   if (!prev || prev.requestId !== requestId || prev.owner !== owner || prev.revision > revision) return false
-  const state = error ? 'failed' : !status.visible || !uncovered ? 'hidden'
+  const state = error ? 'failed' : status.preparing ? 'requested' : !status.visible || !uncovered ? 'hidden'
     : !status.ready || status.loading ? 'loading' : 'displayed'
   const address = status.ready && status.url ? status.url : prev.address
-  const retained = status.retained === true && uncovered && !error && status.ready && !status.loading
+  const retained = status.retained === true && (uncovered || !!status.share?.locked) && !error && status.ready && !status.loading
   const share = state === 'displayed' || retained ? status.share : undefined
-  const page: Live = { ...prev, revision, documentRevision: status.documentRevision, retained, state, error, address, share, shotRefs: status.shotRefs, mtime: status.mtime }
+  const sharing = !!status.share && status.share.control === 'active'
+  const page: Live = { ...prev, sharing, revision, documentRevision: status.documentRevision, retained, state, error, address, share, shotRefs: status.shotRefs, mtime: status.mtime }
   useReceipts.setState(s => ({ pages: { ...s.pages, [id]: page } }))
   return true
 }

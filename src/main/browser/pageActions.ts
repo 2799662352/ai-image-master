@@ -12,7 +12,7 @@ type Preview = (target: ClickPreview) => Promise<boolean>
 export class PageActions {
   private frame?: { viewId: string; snapshotId: string }
   private previewId?: string
-  private sending?: Point
+  private sending?: MouseInputEvent
   private dispatched?: { navigation?: BrowserAssistResult }
 
   // Record a native event only between dispatch and completion. Do not infer
@@ -40,21 +40,24 @@ export class PageActions {
 
   // On Electron 45 before-mouse-event runs *inside* sendInputEvent. Consume
   // exactly one matching press. Asynchronous/unexpected input wins by default.
-  ownPress(mouse: MouseInputEvent) {
+  ownInput(mouse: MouseInputEvent) {
     const p = this.sending
-    if (!p || mouse.type !== 'mouseDown' || mouse.button !== 'left' ||
-        mouse.x !== p.x || mouse.y !== p.y || mouse.clickCount !== 1) return false
+    if (!p || mouse.type !== p.type || mouse.x !== p.x || mouse.y !== p.y ||
+        (p.type !== 'mouseMove' && (mouse.button !== 'left' || mouse.clickCount !== 1))) return false
     this.sending = undefined
     return true
   }
 
+  private send(input: MouseInputEvent) {
+    this.sending = input
+    try { this.wc.sendInputEvent(input) } finally { this.sending = undefined }
+  }
+
   private press(point: Point) {
-    this.sending = point
     try {
-      this.wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
+      this.send({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
     } finally {
-      this.sending = undefined
-      if (!this.wc.isDestroyed()) this.wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
+      if (!this.wc.isDestroyed()) this.send({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
     }
   }
 
@@ -106,7 +109,7 @@ export class PageActions {
       if (!before?.point || !active()) return stale
       const zoom = wc.getZoomFactor()
       const point = { x: Math.round(before.point.x * zoom), y: Math.round(before.point.y * zoom) }
-      wc.sendInputEvent({ type: 'mouseMove', ...point })
+      this.send({ type: 'mouseMove', ...point })
       await wait(80)
       if (!active()) return stale
       const final = await read('arm', zoom)

@@ -5,7 +5,7 @@ import { useAgentChatStore } from '../agent-chat/store'
 import { useBrowserNotes } from './drafts'
 import { annotateSelection, listSelection, openSelection, stopAnnotation } from './annotationAssist'
 import { purgeSnapshots } from './snapshots'
-import { beginDisplay, forgetDisplay, matchesTarget, resumeDisplay, useReceipts, waitForDisplay } from './receipts'
+import { displayStatus, beginDisplay, forgetDisplay, matchesTarget, resumeDisplay, useReceipts, waitForDisplay } from './receipts'
 
 export const browserApi = () => (window as Window & { electronAPI?: { agentBrowser?: BrowserBridge } }).electronAPI?.agentBrowser
 export const pageOwner = () => useAgentChatStore.getState().threadId ?? 'new-chat'
@@ -146,10 +146,20 @@ function handleNativeTab(event: BrowserTabEvent) {
 /** Release native surfaces even if the chat panel is currently unmounted. */
 export function observePages() {
   const offTab = browserApi()?.onTab?.(handleNativeTab)
+  // A parked guest continues to publish receipts without a mounted pane.
+  const offRuntime = browserApi()?.subscribe?.(status => {
+    if (status.retained && status.share?.locked) displayStatus(status, true)
+    else if (!status.visible && !status.retained) displayStatus(status, false)
+  })
+  const endTurn = (threadId: string) => {
+    const tab = useFileExplorerStore.getState().tabs.find(t => t.browser?.owner === threadId)
+    if (tab?.browser) void browserApi()?.request({ action: 'endTurn', id: tab.id,
+      owner: tab.browser.nativeOwner, threadId }).catch(() => {})
+  }
   const unsubscribe = useFileExplorerStore.subscribe((next, prev) => {
     if (next.activeTabId !== prev.activeTabId || (!next.fxOpen && prev.fxOpen) ||
       (next.fxCollapsed && !prev.fxCollapsed) || (next.fxViewerCollapsed && !prev.fxViewerCollapsed)) {
-      foregroundEpoch++
+      if (next.activeTabId !== prev.activeTabId || !sharedPage()?.share?.locked) foregroundEpoch++
       stopAnnotation()
     }
     if (next.tabs === prev.tabs) return
@@ -176,6 +186,7 @@ export function observePages() {
   }
   const stopTurn = (event: Event) => {
     const owner = (event as CustomEvent<string>).detail
+    endTurn(owner)
     if (owner !== pageOwner()) return
     stopAnnotation(owner)
     const page = sharedPage()
@@ -184,6 +195,8 @@ export function observePages() {
   window.addEventListener('catimation:browser-stop-turn', stopTurn)
   window.addEventListener('catimation:browser-dispose-thread', remove)
   const chat = useAgentChatStore.subscribe((next, prev) => {
+    if (prev.threadId && ((prev.isRunning && !next.isRunning) || next.threadId !== prev.threadId ||
+      (prev.isOpen && !next.isOpen))) endTurn(prev.threadId)
     if (prev.isRunning && !next.isRunning && next.threadId && next.threadId === prev.threadId) {
       const page = sharedPage()
       if (page?.share?.lastAction && page.share.control === 'active') interruptSharing(page.id, next.threadId)
@@ -227,6 +240,7 @@ export function observePages() {
   })
   return () => {
     offTab?.()
+    offRuntime?.()
     unsubscribe()
     chat()
     window.removeEventListener('catimation:browser-stop-turn', stopTurn)
@@ -302,18 +316,68 @@ export async function continueAfterResume(previous: PageStatus, owner: string, v
   return accepted
 }
 
-/** The tool supplies no tab, owner or authority. Re-check foreground after IPC
+function prepareWebTab(id: string, threadId: string) {
+  const b = useFileExplorerStore.getState().tabs.find(t => t.id === id)?.browser
+  const page = useReceipts.getState().pages[id]
+  if (b?.target.kind !== 'web' || b.owner !== threadId || !page?.autoShare || page.revision >= 0) return
+  return browserApi()?.request({ action: 'prepare', id, requestId: b.requestId, threadId,
+    owner: b.nativeOwner, target: b.target })
+}
+
+async function manageTabs(params: Record<string, unknown>, threadId?: string) {
+  const chat = useAgentChatStore.getState()
+  const fx = useFileExplorerStore.getState()
+  if (!browserApi() || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen ||
+      !chat.isRunning || document.querySelector('[data-browser-editor="active"]')) throw new Error('需要当前对话和正在进行的回复。')
+  const tabs = fx.tabs.flatMap(t => {
+    const b = t.browser
+    const p = useReceipts.getState().pages[t.id]
+    if (b?.owner !== threadId || b.target.kind !== 'web' || !b.target.url || !p?.autoShare ||
+        p.owner !== b.nativeOwner || p.requestId !== b.requestId || p.sharing === false) return []
+    const url = webAddress(p.address ?? b.target.url)
+    return [{ tabId: t.id, active: t.id === fx.activeTabId, origin: url ? new URL(url).origin : '', state: p.state,
+      ...(p.retained && { retained: true }) }]
+  })
+  const { action, tabId } = params
+  if (action === 'list') return { tabs }
+  const active = foregroundPage()
+  if (active && (!active.autoShare || active.share && active.share.control !== 'active')) throw new Error('用户已暂停、接管或停止共享。')
+  if (action === 'new') {
+    const url = typeof params.url === 'string' && webAddress(params.url)
+    if (!url) throw new Error('新建标签需要 HTTP(S) 网址')
+    const id = openBrowser({ kind: 'web', url }, true)
+    try { await prepareWebTab(id, threadId) } catch (error) {
+      await fx.closeTab(id)
+      throw error
+    }
+    return { tabId: id, opened: true }
+  }
+  if (typeof tabId !== 'string' || !tabs.some(t => t.tabId === tabId)) throw new Error('请从当前对话的共享标签列表选择。')
+  if (action === 'close') return { tabId, closed: await fx.closeTab(tabId) }
+  if (action !== 'select') throw new Error('不支持的标签操作。')
+  fx.setFxOpen(true)
+  if (fx.activeTabId !== tabId) {
+    resumeDisplay(tabId)
+    fx.setActiveTab(tabId)
+    fx.requestScrollActiveTabIntoView()
+  }
+  return { tabId, selected: true }
+}
+
+/** The tool supplies no owner or authority. Re-check foreground after IPC
  * too, as a thread switch can beat React's native-view cleanup. */
-export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'browser_back' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
+export async function assistBrowser(tool: 'browser_tabs' | 'browser_lock' | 'browser_take_screenshot' | 'browser_read' | 'browser_fill' | 'browser_back' | 'browser_scroll' | 'browser_handoff' | 'browser_snapshot' | 'browser_click' | 'browser_select' | 'browser_annotate',
   params: Record<string, unknown>, threadId?: string) {
+  if (tool === 'browser_tabs') return manageTabs(params, threadId)
   const api = browserApi()
   const epoch = foregroundEpoch
   const current = () => {
     const chat = useAgentChatStore.getState()
     const fx = useFileExplorerStore.getState()
-    if (epoch !== foregroundEpoch || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !fx.fxOpen ||
-      fx.fxCollapsed || fx.fxViewerCollapsed || document.querySelector('[data-browser-editor="active"]')) return
+    if (epoch !== foregroundEpoch || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen ||
+      document.querySelector('[data-browser-editor="active"]')) return
     const page = sharedPage()
+    if ((!fx.fxOpen || fx.fxCollapsed || fx.fxViewerCollapsed) && !(page?.share?.locked && page.retained && chat.isRunning)) return
     return page?.retained || (page?.state === 'displayed' && !document.hidden) ? page : undefined
   }
   if (tool === 'browser_annotate' || tool === 'browser_select') {
@@ -331,7 +395,7 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
   }
   // Only passive requests may wait across transient occlusion. Never queue
   // an input event, follow a tab switch or substitute a different viewId.
-  if ((tool === 'browser_read' || tool === 'browser_snapshot') && threadId && !sharedPage()) {
+  if ((tool === 'browser_read' || tool === 'browser_take_screenshot' || tool === 'browser_snapshot') && threadId && !sharedPage()) {
     const running = useAgentChatStore.getState().isRunning
     await waitForAccess(threadId, epoch)
     if (running && !useAgentChatStore.getState().isRunning) throw new Error('当前回复已结束，网页请求已取消。')
@@ -355,6 +419,15 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
   let operation: AssistCommand['operation']
   let click: Pick<AssistCommand, 'target' | 'snapshotId' | 'text'> | undefined
   if (tool === 'browser_read') operation = 'read'
+  else if (tool === 'browser_lock') {
+    if (access !== 'full' || !useAgentChatStore.getState().isRunning ||
+        (params.action !== 'lock' && params.action !== 'unlock')) throw new Error('独占操作需要当前回复和全部权限。')
+    operation = params.action
+  }
+  else if (tool === 'browser_take_screenshot') {
+    if (access !== 'full') throw new Error('截图需要全部权限。')
+    operation = 'screenshot'
+  }
   else if (tool === 'browser_back') {
     if (access !== 'full' || !useAgentChatStore.getState().isRunning) throw new Error('返回需要当前回复和全部权限。')
     operation = 'back'
@@ -393,6 +466,7 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
   let result
   try {
     result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click,
+      ...(operation === 'screenshot' && { fullPage: params.fullPage === true }),
       ...(operation === 'snapshot' && params.take_screenshot_afterwards === true && { screenshot: true }) })
   } finally {
     unsubscribe?.()
@@ -409,6 +483,7 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
     }
     return { status: 'unverified' }
   }
+  if (operation === 'unlock' && result.locked === false) return { locked: false }
   const next = current()
   if (next?.id !== id || next.revision !== revision || next.requestId !== requestId ||
     (next.share?.viewId !== viewId && !(result.handedOff && next.share?.control === 'manual'))) {
@@ -441,7 +516,8 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
   // Never forward a host-only capture (even on an unexpected IPC response).
   const { screenshotJpeg, selection: _private, destinationId: _tab, returnToOpener: _opener, ...publicResult } = result
   return { ...publicResult, viewId, access,
-    ...(operation === 'snapshot' && params.take_screenshot_afterwards === true && screenshotJpeg && { screenshotJpeg }) }
+    ...(operation === 'read' && page.share.locked && { locked: true }),
+    ...((operation === 'screenshot' || operation === 'snapshot' && params.take_screenshot_afterwards === true) && screenshotJpeg && { screenshotJpeg }) }
 }
 
 type FileBridge = { fs: { stat(path: string): Promise<{ ok: boolean; size: number; mtime: number }> } }
@@ -461,6 +537,12 @@ export async function present(tool: string, params: Record<string, unknown>, own
   async function report(target: PreviewTarget, allowShared = false) {
     if (!foreground(allowShared)) return { display: { state: 'hidden' as const, requestId: crypto.randomUUID() } }
     const id = openBrowser(target)
+    if (target.kind === 'web' && owner && owner !== 'new-chat') {
+      try { await prepareWebTab(id, owner) } catch (error) {
+        await useFileExplorerStore.getState().closeTab(id)
+        throw error
+      }
+    }
     const active = () => {
       const fx = useFileExplorerStore.getState()
       return !document.hidden && foreground(allowShared) && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed

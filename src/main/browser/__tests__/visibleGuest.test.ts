@@ -32,10 +32,10 @@ describe('foreground guest synchronization', () => {
     view.measure.mockResolvedValueOnce(false)
     await ensureVisibleGuest(view)
     expect(view.refresh).not.toHaveBeenCalled()
-    view.measure.mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+    for (let i = 0; i < 5; i++) view.measure.mockResolvedValueOnce(false)
     await ensureVisibleGuest(view)
     expect(view.refresh).toHaveBeenCalledOnce()
-    expect(view.measure).toHaveBeenCalledTimes(5)
+    expect(view.measure).toHaveBeenCalledTimes(8)
   })
 
   it('does not unhide or use a guest after takeover, a switch, blur or navigation', async () => {
@@ -56,6 +56,6 @@ describe('foreground guest synchronization', () => {
     view.measure.mockResolvedValue(false)
     await expect(ensureVisibleGuest(view)).rejects.toThrow('未执行操作')
     expect(view.refresh).toHaveBeenCalledOnce()
-    expect(view.measure).toHaveBeenCalledTimes(5)
+    expect(view.measure).toHaveBeenCalledTimes(8)
   })
 })

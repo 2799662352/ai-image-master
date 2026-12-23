@@ -21,6 +21,11 @@ export class PageHandoff {
   private cancelPreview?: () => void
   private epoch = 0
 
+  get activeThread() {
+    const g = this.grant
+    return g?.access === 'full' && g.control === 'active' ? g.threadId : undefined
+  }
+
   get state(): PageShare | undefined {
     if (!this.grant) return
     const { viewId, access, control, lastAction, waiting, clicking, outcome } = this.grant
@@ -135,13 +140,12 @@ export class PageHandoff {
       return { handedOff: true }
     }
     const canScroll = ['up', 'down', 'left', 'right'].includes(cmd.operation) && g.access !== 'read'
-    const canClick = (cmd.operation === 'fill' || cmd.operation === 'back' || cmd.operation === 'snapshot' || cmd.operation === 'click') && g.access === 'full'
-    const canSelect = cmd.operation === 'select' && g.access === 'full'
-    if (cmd.operation !== 'read' && !canScroll && !canClick && !canSelect) {
+    const full = g.access === 'full' && ['screenshot', 'lock', 'unlock', 'fill', 'back', 'snapshot', 'click', 'select'].includes(cmd.operation)
+    if (cmd.operation !== 'read' && !canScroll && !full) {
       throw new Error('当前共享权限不允许此操作。')
     }
     const epoch = this.epoch
-    const observing = cmd.operation === 'read' || cmd.operation === 'snapshot'
+    const observing = cmd.operation === 'screenshot' || cmd.operation === 'read' || cmd.operation === 'snapshot'
     if (this.busy) {
       // Never defer a press, a fill or a navigation. Passive calls may
       // follow another observation only while its exact grant remains live.
@@ -161,6 +165,7 @@ export class PageHandoff {
         this.grant.access === 'full' && this.grant.control === 'active') {
         return { status: 'navigated', navigation: result.navigation, destinationId: result.destinationId }
       }
+      if (cmd.operation === 'unlock' && result.locked === false && this.grant === g && this.epoch === epoch) return { locked: false }
       if (!active()) {
         if (cmd.operation === 'click' || cmd.operation === 'fill') return { status: result.status === 'blocked' ? 'blocked' : 'unverified' }
         throw new Error(expired)

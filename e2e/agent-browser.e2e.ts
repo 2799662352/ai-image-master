@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures/electron'
 import { CodexNotificationRouter } from '../src/main/agent/codexNotificationRouter'
 import { createServer } from 'node:http'
+import sharp from 'sharp'
 import { once } from 'node:events'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -960,6 +961,7 @@ test('workspace tabs expose a draggable scrollbar only when overflowing', async 
 test('video links open inside the workspace and return to their still-shared opener', async ({ page, electronApp }) => {
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.url === '/long') return res.end('<title>Long</title><body style="margin:0"><div style="height:2200px">Top</div><div style="height:120px;background:red">Bottom</div></body>')
     if (req.url !== '/') return res.end('<title>Player</title><p>Now playing ' + req.url + '</p>')
     res.end('<title>List</title><script>history.replaceState({}, "", location.href)</script><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
       '<button onclick="window.open(\'/two\')">第二条</button>' +
@@ -1042,6 +1044,48 @@ test('video links open inside the workspace and return to their still-shared ope
     await page.waitForTimeout(250)
     await page.evaluate(() => document.getElementById('transient-cover')?.remove())
     expect((await pending).elements.some((e: any) => e.label.startsWith('第一条'))).toBe(true)
+    const lock = (viewId: string, action = 'lock') => tool('browser_lock', { action, viewId })
+    const tabs = (action: string, tabId?: string) => tool('browser_tabs', { action, tabId })
+    expect(await lock(original.viewId)).toMatchObject({ locked: true })
+    await expect(page.getByText('独占', { exact: true })).toBeVisible()
+    const first = (await tabs('list')).tabs.find((t: any) => t.active)
+    expect(first.origin).toBe(url.slice(0, -1))
+    await page.evaluate(() => {
+      const cover = document.createElement('dialog')
+      cover.id = 'busy-cover'
+      document.body.append(cover)
+      cover.showModal()
+      window.dispatchEvent(new Event('workspace:overlay'))
+    })
+    await expect.poll(isVisible).toBeFalsy()
+    expect((await tool('browser_read')).viewId).toBe(original.viewId)
+    await page.evaluate(() => document.getElementById('busy-cover')?.remove())
+    await expect.poll(isVisible).toBe(true)
+    const extra = await tool('browser_tabs', { action: 'new', url: url + 'long' })
+    const long = await tool('browser_read')
+    expect(long.untrustedText).toContain('Top')
+    const full = await tool('browser_take_screenshot', { viewId: long.viewId, fullPage: true })
+    expect(full.screenshotJpeg).toBeTruthy()
+    const jpeg = sharp(Buffer.from(full.screenshotJpeg, 'base64'))
+    const { width, height } = await jpeg.metadata()
+    expect(height).toBeGreaterThan(2000)
+    const pixel = await jpeg.extract({ top: height! - 20, left: Math.floor(width! / 2), width: 1, height: 1 }).raw().toBuffer()
+    expect(pixel[0]).toBeGreaterThan(220)
+    expect(pixel[1]).toBeLessThan(30)
+    expect((await tool('browser_read')).atTop).toBe(true)
+    expect((await tabs('list')).tabs).toHaveLength(2)
+    expect((await tabs('select', first.tabId)).selected).toBe(true)
+    expect((await tool('browser_read')).viewId).toBe(original.viewId)
+    expect((await tabs('close', extra.tabId)).closed).toBe(true)
+    expect((await tabs('list')).tabs).toHaveLength(1)
+    // A real non-agent mouse event must not click through a lease.
+    await electronApp.evaluate(async ({ webContents }) => {
+      const wc = webContents.getAllWebContents().find(w => w.getTitle() === 'List')!
+      const point = await wc.executeJavaScript('(()=>{const b=document.querySelector("a").getBoundingClientRect();return {x:Math.round(b.x+4),y:Math.round(b.y+6)}})()')
+      for (const type of ['mouseDown', 'mouseUp'] as const) wc.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
+    })
+    await page.waitForTimeout(250)
+    expect((await tabs('list')).tabs).toHaveLength(1)
     const minimize = (value: boolean) => electronApp.evaluate(({ BrowserWindow }, value) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       if (value) host.minimize()
@@ -1076,10 +1120,20 @@ test('video links open inside the workspace and return to their still-shared ope
       }
       expect(player.viewId).not.toBe(viewId)
       expect(player.access).toBe('full')
+      expect(player.locked).toBe(true)
       expect(await tool('browser_back', { viewId: player.viewId })).toMatchObject({ status: 'navigated' })
       await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url)
       expect((await tool('browser_read')).untrustedText).toContain('第一条')
     }
+    const latest = await tool('browser_read')
+    expect(await lock(latest.viewId, 'unlock')).toMatchObject({ locked: false })
+    await expect(page.getByText('独占', { exact: true })).toHaveCount(0)
+    await lock(latest.viewId)
+    await page.getByRole('button', { name: '接管', exact: true }).click()
+    await expect(page.getByText('独占', { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: /交还 Agent/ }).click()
+    await expect(page.getByRole('button', { name: '暂停共享' })).toBeVisible()
+    expect((await tool('browser_read')).locked).toBeUndefined()
     const perform = async (label: string, text?: string) => {
       const { viewId } = await tool('browser_read')
       const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
