@@ -1072,6 +1072,21 @@ describe('CodexNotificationRouter', () => {
   // any item.type the router doesn't have a bespoke renderer for now goes
   // through the generic activity card instead of being silently dropped.
   describe('generic activity fallback (mcpToolCall, webSearch, contextCompaction, etc.)', () => {
+    it('reports browser guide delivery only from a completed CATIMATION lock result', () => {
+      const router = new CodexNotificationRouter()
+      const route = (tool: string, status: string, text: string) => {
+        const event = router.route('item/completed', { threadId: 'a', turnId: 'b', item: {
+          type: 'mcpToolCall', id: 'c', server: 'catimation', tool, status, result: { content: [{ type: 'text', text }] },
+        } })
+        return event?.type === 'item_completed' && event.final.browserSkillDelivered
+      }
+      const guide = 'catimation-browser\nmedia.currentTime ... unlock'
+      expect(route('browser_lock', 'completed', guide)).toBe(true)
+      expect(route('browser_read', 'completed', guide)).toBeFalsy()
+      expect(route('browser_lock', 'failed', guide)).toBeFalsy()
+      expect(route('browser_lock', 'completed', 'catimation-browser')).toBeFalsy()
+    })
+
     it('keeps complete presentation results outside the truncated argument summary', () => {
       const router = new CodexNotificationRouter()
       const info = { files: [{ path: '/workspace/提案.html', size: 123, mtime: 42 }], opened: false }

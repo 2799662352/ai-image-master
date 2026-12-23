@@ -89,6 +89,12 @@ function parseUserMessageReconcile(item: CodexItem, turnIdRaw: unknown): CodexUs
   }
 }
 
+function hasBrowserGuide(result: unknown): boolean {
+  if (!result || typeof result !== 'object' || !('content' in result) || !Array.isArray(result.content)) return false
+  return result.content.some(part => part?.type === 'text' && typeof part.text === 'string' &&
+    part.text.startsWith('catimation-browser\n') && part.text.includes('media.currentTime') && part.text.includes('unlock'))
+}
+
 /**
  * Build the `{ label, detail }` pair shown on the generic `ActivityItem`
  * card for any Codex `item.type` we don't have a bespoke renderer for. The
@@ -1411,6 +1417,9 @@ export class CodexNotificationRouter {
             const { label, detail } = summarizeActivity(item)
             const error = typeof item.error === 'string' ? item.error : item.error?.message
             const explicitError = typeof error === 'string' && error.length > 0 ? error : undefined
+            // Report delivery separately from a file read. Do not persist tool output.
+            const browserSkillDelivered = label === 'mcp:catimation/browser_lock' && !explicitError &&
+              (statusFromItem(item) ?? 'success') === 'success' && hasBrowserGuide(item.result)
             const presentation = !explicitError && (statusFromItem(item) ?? 'success') === 'success'
               && (label === 'mcp:catimation/present' || label === 'mcp:catimation/browser_open')
               ? presentationFromResult(item.result) : undefined
@@ -1429,6 +1438,7 @@ export class CodexNotificationRouter {
                   : statusFromItem(item) ?? (explicitError ? 'error' : 'success'),
                 ...(explicitError ? { error: explicitError } : {}),
                 ...(presentation ? { presentation } : {}),
+                ...(browserSkillDelivered ? { browserSkillDelivered } : {}),
                 ...(delegation ? { delegation } : {}),
               },
             }

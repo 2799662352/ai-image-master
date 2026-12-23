@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CATIMATION_BROWSER_SKILL_CONTENT } from '../../agent/generated/firstPartySkills.generated'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { ToolRouter } from '../ToolRouter'
 import { READ_ONLY, WRITE_ADDITIVE, WRITE_ADDITIVE_REMOTE, WRITE_IDEMPOTENT } from './annotations'
@@ -8,6 +9,12 @@ export function registerUiTools(server: McpServer, router: ToolRouter): void {
     const result = await router.call(tool, params) as Record<string, unknown>
     const { screenshotJpeg, ...data } = result
     const text = { type: 'text' as const, text: JSON.stringify(data) }
+    // Send the built-in workflow once at lock acquisition. Page data and
+    // any locally edited user skill never supply these instructions.
+    if (tool === 'browser_lock' && params.action === 'lock' && data.locked === true) {
+      const guide = CATIMATION_BROWSER_SKILL_CONTENT.split('<!-- skill-budget: fast -->').at(-1)!.trim()
+      return { content: [text, { type: 'text' as const, text: 'catimation-browser\n' + guide }], structuredContent: data }
+    }
     if ((tool === 'browser_take_screenshot' || (tool === 'browser_snapshot' && params.take_screenshot_afterwards === true)) && typeof screenshotJpeg === 'string') {
       return { content: [text, { type: 'image' as const, mimeType: 'image/jpeg', data: screenshotJpeg }], structuredContent: data }
     }
@@ -43,7 +50,7 @@ export function registerUiTools(server: McpServer, router: ToolRouter): void {
       url: z.string().url().regex(/^https?:\/\//i).max(8192).optional() }).strict(),
   }, params => deliver('browser_tabs', params))
   server.registerTool('browser_lock', {
-    description: 'With full access lock the shared browser for a multi-step task to prevent accidental input. Keep one lock across reloads, navigation and same-chat web tabs. Refresh viewId with browser_read after each change. Use current viewId from browser_read. Unlock when finished. User takeover, pause or stop cancels immediately.',
+    description: 'Lock the shared browser with full access for a multi-step task. The lock response includes the built-in catimation-browser workflow. Keep one lock across reloads, navigation and same-chat web tabs. Refresh viewId with browser_read after each change. Use current viewId from browser_read. Unlock when finished. User takeover, pause or stop cancels immediately.',
     annotations: WRITE_IDEMPOTENT,
     inputSchema: z.object({ action: z.enum(['lock', 'unlock']), viewId: z.string().uuid() }).strict(),
   }, params => deliver('browser_lock', params))

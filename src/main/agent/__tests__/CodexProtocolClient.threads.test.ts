@@ -314,7 +314,7 @@ describe('CodexProtocolClient thread history wrappers', () => {
     await client!.resumeThread('codex-thread-1', { ownerDbThreadId: 'db-stdio-C' })
 
     const startReq = server!.receivedFromClient.find((m) => m.method === 'thread/start')
-    expect(startReq?.params.config.developer_instructions).toMatch(/^CHANNEL\n\n.*catimation-browser.*browser_lock once.*unlock/)
+    expect(startReq?.params.config.developer_instructions).toMatch(/^CHANNEL\n\n.*browser_lock once.*catimation-browser.*unlock/)
     expect(startReq?.params.config['mcp_servers.catimation.env.CATIMATION_OWNER_THREAD_ID']).toBe('db-stdio-A')
     expect('ownerDbThreadId' in startReq?.params).toBe(false)
 

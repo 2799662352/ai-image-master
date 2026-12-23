@@ -66,6 +66,8 @@ async function main() {
             /catimation-browser[\\/]SKILL\.md/i.test(event.payload.command || '')) skillReads.add(event.itemId)
         if (event.itemType === 'shell' && event.type === 'item_completed' &&
             skillReads.has(event.itemId) && event.final.exitCode === 0) window.arkProbe.skillRead = true
+        if (event.type === 'item_completed' && event.itemType === 'activity' && event.final.browserSkillDelivered)
+          window.arkProbe.guideDelivered = true
         if (event.type === 'notice' && event.notice.kind === 'modelRerouted') window.arkProbe.rerouted = true
         if (['turn_completed', 'cancelled'].includes(event.type) || (event.type === 'error' && !event.willRetry))
           window.arkProbe.state = event.type
@@ -82,7 +84,7 @@ async function main() {
     do {
       await sleep(750)
       probe = await page.evaluate(() => window.arkProbe)
-      if (probe.tools.length > count) console.log('TOOLS', ...probe.tools.slice(count), { skillRead: !!probe.skillRead })
+      if (probe.tools.length > count) console.log('TOOLS', ...probe.tools.slice(count), { skillRead: !!probe.skillRead, guideDelivered: !!probe.guideDelivered })
       count = probe.tools.length
       // Observe only the displayed public result and video progress. Never
       // dispatch a tool request, click a link or interact with the player.
@@ -113,7 +115,7 @@ async function main() {
         ranges.set(sample.id, { start, end: sample.seconds, watched, time: now, title: sample.title })
       }
     } while (probe.state === 'running' && Date.now() < deadline)
-    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted, skillRead: !!probe.skillRead }, Object.fromEntries(ranges))
+    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted, skillRead: !!probe.skillRead, guideDelivered: !!probe.guideDelivered }, Object.fromEntries(ranges))
     expect(probe.rerouted).toBeFalsy()
     expect(probe.state).toBe('turn_completed')
     expect(probe.tools.filter(name => name.startsWith('browser_lock/'))).toEqual(['browser_lock/lock', 'browser_lock/unlock'])
@@ -123,7 +125,7 @@ async function main() {
     expect(probe.tools).toContain('browser_read')
     expect(searched).toBe(true)
     expect([...ranges.values()].filter(v => v.watched >= 5).length).toBeGreaterThanOrEqual(2)
-    expect(probe.skillRead, 'No successful shell read of the browser skill was observed').toBe(true)
+    expect(probe.guideDelivered, 'No browser guide in the completed MCP result').toBe(true)
     console.log('PASS')
   } catch (error) {
     console.error(error.message.slice(0, 450))
