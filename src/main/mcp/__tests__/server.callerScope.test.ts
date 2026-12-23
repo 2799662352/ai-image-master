@@ -178,6 +178,21 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
     expect(request!.threadId).toBe('db-chat-A')
   })
 
+  it('delivers the browser skill body only on a successful lock', async () => {
+    const args = { viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }
+    for (const locked of [true, false]) {
+      const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }), { locked })
+      const session = await openSession(h)
+      const call = (action: string) => callTool(h, session, 'browser_lock', { action, ...args }, plainMeta('codex-A'))
+      const response = await call('lock')
+      expect(response.includes('catimation-browser')).toBe(locked)
+      expect(response.includes('media.currentTime')).toBe(locked)
+      expect(response).not.toContain('skill-budget: fast')
+      expect(await call('unlock')).not.toContain('catimation-browser')
+      expect(await callTool(h, session, 'browser_read', {}, plainMeta('codex-A'))).not.toContain('catimation-browser')
+    }
+  })
+
   it('returns requested screenshots once, as MCP image content only', async () => {
     const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }), { screenshotJpeg: 'YWJjZA==', elements: [] })
     const session = await openSession(h)

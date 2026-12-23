@@ -12,7 +12,7 @@ async function main() {
   const dir = mkdtempSync(join(tmpdir(), 'cat-ark-browser-'))
   const app = await _electron.launch({ args: ['.', '--user-data-dir=' + dir], timeout: 60000 })
   try {
-    const page = await app.firstWindow()
+    const page = await app.firstWindow({ timeout: 90000 })
     await expect(page.getByRole('main')).toBeVisible({ timeout: 60000 })
     const skip = page.locator('#cat-startup-root .dsu-skip')
     if (await skip.isVisible()) await skip.click()
@@ -20,19 +20,24 @@ async function main() {
     await page.locator('#cat-startup-root').waitFor({ state: 'hidden', timeout: 60000 })
     await app.evaluate(({ BrowserWindow }) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))
-      host?.setTitle('CATIMATION · 火山 DeepSeek 浏览器验收')
+      host?.setTitle('CATIMATION · 火山 DeepSeek 浏览器验收 · SYSTEM')
     })
     const available = () => page.evaluate(async id => {
       const { agent, auth } = window.electronAPI
-      if (!(await auth.getState()).authenticated) return false
+      if (!(await auth.getState()).authenticated) return 'login'
       const { data } = await agent.getModelSettingsCatalog()
       return data?.models.some(m => m.id === id && m.availability.status === 'available' &&
-        m.route.channelId.endsWith('-deepseek-miau'))
+        m.route.channelId.endsWith('-deepseek-miau')) ? 'ready' : 'model'
     }, model)
-    if (!await available()) {
-      console.log('WAITING_FOR_LOGIN', model)
-      await expect.poll(available, { timeout: 600000, intervals: [3000] }).toBe(true)
+    let waiting
+    while (!page.isClosed()) {
+      const state = await available()
+      if (state === 'ready') break
+      if (state !== waiting) console.log('WAITING_FOR_' + state.toUpperCase(), model)
+      waiting = state
+      await sleep(3000)
     }
+    if (page.isClosed()) return
     const composer = page.locator('[data-agent-composer]')
     if (!await composer.isVisible()) await page.keyboard.press('Control+Shift+A')
     await expect(composer).toBeVisible()
@@ -54,13 +59,21 @@ async function main() {
       agent.onToolRequest(({ toolName, params }) => {
         window.arkProbe.tools.push(toolName === 'browser_lock' ? toolName + '/' + params.action : toolName)
       })
+      const skillReads = new Set()
       agent.onEvent(event => {
+        // Record only a successful skill-file read, never shell output or arguments.
+        if (event.itemType === 'shell' && event.type === 'item_started' &&
+            /catimation-browser[\\/]SKILL\.md/i.test(event.payload.command || '')) skillReads.add(event.itemId)
+        if (event.itemType === 'shell' && event.type === 'item_completed' &&
+            skillReads.has(event.itemId) && event.final.exitCode === 0) window.arkProbe.skillRead = true
+        if (event.type === 'item_completed' && event.itemType === 'activity' && event.final.browserSkillDelivered)
+          window.arkProbe.guideDelivered = true
         if (event.type === 'notice' && event.notice.kind === 'modelRerouted') window.arkProbe.rerouted = true
         if (['turn_completed', 'cancelled'].includes(event.type) || (event.type === 'error' && !event.willRetry))
           window.arkProbe.state = event.type
       })
     })
-    await composer.fill('只用 CATIMATION 内置浏览器工具，在 B 站搜索可灵4.5生成的视频，选两条不同的作品，分别点进去看至少5秒。核实播放进度，回复视频标题、链接和两次进度。多步操作期间使用独占锁，完成后解锁。无需登录、互动或下载。')
+    await composer.fill('只用 CATIMATION 内置浏览器工具，在 B 站搜索可灵4.5生成的视频，选两条不同的作品，分别点进去看至少5秒。核实播放进度，回复视频标题、链接和两次进度。无需登录、互动或下载。')
     await page.locator('.agent-composer button[type=submit]').last().click()
     await expect(composer).toHaveValue('')
     const ranges = new Map()
@@ -71,7 +84,7 @@ async function main() {
     do {
       await sleep(750)
       probe = await page.evaluate(() => window.arkProbe)
-      if (probe.tools.length > count) console.log('TOOLS', ...probe.tools.slice(count))
+      if (probe.tools.length > count) console.log('TOOLS', ...probe.tools.slice(count), { skillRead: !!probe.skillRead, guideDelivered: !!probe.guideDelivered })
       count = probe.tools.length
       // Observe only the displayed public result and video progress. Never
       // dispatch a tool request, click a link or interact with the player.
@@ -89,7 +102,7 @@ async function main() {
         const seconds = await wc.executeJavaScriptInIsolatedWorld(1043, [{
           code: 'Array.from(document.querySelectorAll("video")).find(v => !v.paused && v.clientWidth > 120)?.currentTime',
         }]).catch(() => undefined)
-        if (Number.isFinite(seconds)) return { id, seconds, title: wc.getTitle().slice(0, 100) }
+        if (Number.isFinite(seconds) && wc.getURL() === url.href) return { id, seconds, title: wc.getTitle().slice(0, 100) }
       })
       if (sample?.search) searched = true
       if (sample?.id) {
@@ -102,15 +115,18 @@ async function main() {
         ranges.set(sample.id, { start, end: sample.seconds, watched, time: now, title: sample.title })
       }
     } while (probe.state === 'running' && Date.now() < deadline)
-    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted }, Object.fromEntries(ranges))
+    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted, skillRead: !!probe.skillRead, guideDelivered: !!probe.guideDelivered }, Object.fromEntries(ranges))
     expect(probe.rerouted).toBeFalsy()
     expect(probe.state).toBe('turn_completed')
-    expect(probe.tools).toContain('browser_lock/lock')
-    expect(probe.tools.lastIndexOf('browser_lock/unlock')).toBeGreaterThan(probe.tools.lastIndexOf('browser_lock/lock'))
+    expect(probe.tools.filter(name => name.startsWith('browser_lock/'))).toEqual(['browser_lock/lock', 'browser_lock/unlock'])
+    expect(probe.tools.indexOf('browser_lock/lock')).toBeLessThan(probe.tools.indexOf('browser_click'))
+    expect(probe.tools.indexOf('browser_lock/unlock')).toBeGreaterThan(probe.tools.lastIndexOf('browser_click'))
     expect(probe.tools).toContain('browser_click')
     expect(probe.tools).toContain('browser_read')
     expect(searched).toBe(true)
     expect([...ranges.values()].filter(v => v.watched >= 5).length).toBeGreaterThanOrEqual(2)
+    expect(probe.guideDelivered, 'No browser guide in the completed MCP result').toBe(true)
+    console.log('PASS')
   } catch (error) {
     console.error(error.message.slice(0, 450))
     process.exitCode = 1

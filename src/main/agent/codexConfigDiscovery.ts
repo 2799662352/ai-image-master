@@ -1,5 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import YAML from 'yaml'
+import { filterBundledMirrors } from './skillMirrors'
 import { parse as parseToml } from 'toml'
 import type { Dirent } from 'node:fs'
 import type {
@@ -192,7 +194,7 @@ export async function discoverCodexSkills({
   mergedUser.sort((a, b) => a.name.localeCompare(b.name))
 
   return {
-    skills: [...repo, ...mergedUser, ...system],
+    skills: [...repo, ...await filterBundledMirrors(mergedUser, system), ...system],
     warnings,
   }
 }
@@ -319,38 +321,19 @@ async function discoverSkillsInRoot(
 function parseSkillFrontmatter(content: string):
   | { ok: true; name?: string; description: string }
   | { ok: false; warning: string } {
-  if (!content.startsWith('---\n')) return { ok: true, description: '' }
-  const end = content.indexOf('\n---', 4)
-  if (end < 0) return { ok: false, warning: 'missing closing marker' }
-
-  const metadata: Record<string, string> = {}
-  const lines = content.slice(4, end).split(/\r?\n/)
-  for (const line of lines) {
-    if (line.trim().length === 0) continue
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line)
-    if (!match) return { ok: false, warning: `invalid line "${line}"` }
-    const [, key, rawValue] = match
-    const parsedValue = parseFrontmatterValue(rawValue)
-    if (parsedValue == null) return { ok: false, warning: `invalid value for ${key}` }
-    metadata[key] = parsedValue
+  if (!/^---\r?\n/.test(content)) return { ok: true, description: '' }
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!match) return { ok: false, warning: 'missing closing marker' }
+  try {
+    const metadata = asRecord(YAML.parse(match[1], { logLevel: 'error' }))
+    return {
+      ok: true,
+      name: typeof metadata?.name === 'string' ? metadata.name : undefined,
+      description: typeof metadata?.description === 'string' ? metadata.description : '',
+    }
+  } catch {
+    return { ok: false, warning: 'invalid YAML' }
   }
-
-  return {
-    ok: true,
-    name: metadata.name,
-    description: metadata.description ?? '',
-  }
-}
-
-function parseFrontmatterValue(rawValue: string): string | undefined {
-  const value = rawValue.trim()
-  if (value.length === 0) return ''
-  const quote = value[0]
-  if (quote === '"' || quote === "'") {
-    if (!value.endsWith(quote) || value.length === 1) return undefined
-    return value.slice(1, -1)
-  }
-  return value
 }
 
 function asRecord(value: unknown): UnknownRecord | undefined {

@@ -85,6 +85,11 @@ extraResources:
     to: .agents/skills
     filter:
       - "**/*.md"
+  # Same source as the runtime-managed copy discovered by Codex.
+  - from: resources/first-party-skills/catimation-browser
+    to: .agents/skills/catimation-browser
+    filter:
+      - "SKILL.md"
   # NOTE: bundled Codex-only skills (codex-research-grounded-prompting + the
   # 19 cookbook skills under `resources/codex-skills/`) used to be shipped in
   # the installer and auto-mirrored to `$HOME/.agents/skills/` on every

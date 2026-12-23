@@ -299,6 +299,7 @@ describe('CodexProtocolClient thread history wrappers', () => {
       attachments: [],
       items: [{ type: 'text', text: 'hi' }],
       ownerDbThreadId: 'db-stdio-A',
+      channelIdentityNote: 'CHANNEL',
     })) { /* drain */ }
 
     await client!.forkThread('codex-thread-1', {
@@ -313,6 +314,7 @@ describe('CodexProtocolClient thread history wrappers', () => {
     await client!.resumeThread('codex-thread-1', { ownerDbThreadId: 'db-stdio-C' })
 
     const startReq = server!.receivedFromClient.find((m) => m.method === 'thread/start')
+    expect(startReq?.params.config.developer_instructions).toMatch(/^CHANNEL\n\n.*browser_lock once.*catimation-browser.*unlock/)
     expect(startReq?.params.config['mcp_servers.catimation.env.CATIMATION_OWNER_THREAD_ID']).toBe('db-stdio-A')
     expect('ownerDbThreadId' in startReq?.params).toBe(false)
 
@@ -350,6 +352,7 @@ describe('CodexProtocolClient thread history wrappers', () => {
     await client!.resumeThread('codex-thread-1', { ownerDbThreadId: 'db-http-3' })
 
     const startReq = server!.receivedFromClient.find((m) => m.method === 'thread/start')
+    expect(startReq?.params.config.developer_instructions).toContain('catimation-browser')
     expect(startReq?.params.config['mcp_servers.catimation.http_headers.x-catimation-thread-id']).toBe('db-http-1')
     expect('mcp_servers.catimation.env.CATIMATION_OWNER_THREAD_ID' in startReq?.params.config).toBe(false)
 

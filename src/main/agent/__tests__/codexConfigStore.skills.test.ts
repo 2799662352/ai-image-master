@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import YAML from 'yaml'
+import { discoverCodexSkills } from '../codexConfigDiscovery'
+import { CATIMATION_BROWSER_SKILL, installFirstPartySkills } from '../firstPartySkills'
 import {
   listSkills, getSkillDetail, saveSkill, deleteSkill, resolveWorkspacePaths,
 } from '../codexConfigStore'
@@ -88,6 +91,34 @@ describe('skills CRUD', () => {
     expect(sys?.scope).toBe('system')
     expect(sys?.readOnly).toBe(true)
     expect(sys?.path.endsWith('SKILL.md')).toBe(true)
+  })
+
+  it('ships one read-only browser entry in both pickers and preserves edited runtime copies', async () => {
+    const paths = await setupBundled()
+    const home = path.join(tmp, 'h'), cwd = path.join(tmp, 'p'), resourcesPath = path.join(tmp, 'r')
+    const { extraResources } = YAML.parse(await readFile('electron-builder.yml', 'utf8'))
+    const dest = '.agents/skills/catimation-browser'
+    const entry = extraResources.find((item: { to?: string }) => item.to === dest)
+    expect(entry.filter).toContain('SKILL.md')
+    const source = await readFile(path.join(entry.from, 'SKILL.md'), 'utf8')
+    const file = path.join(resourcesPath, dest, 'SKILL.md')
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, source.replace(/\r?\n/g, '\r\n'))
+    await installFirstPartySkills({ officialRoot: paths.personalSkillsRoot, skills: [CATIMATION_BROWSER_SKILL] })
+    const discover = () => discoverCodexSkills({ cwd, home, resourcesPath })
+    const summary = await discover()
+    expect(summary.warnings).toEqual([])
+    expect(summary.skills).toEqual([expect.objectContaining({
+      scope: 'system', path: file, description: expect.stringContaining('点击视频'),
+    })])
+    expect(await listSkills(paths)).toEqual([expect.objectContaining({
+      id: 'system:catimation-browser', path: file, readOnly: true,
+    })])
+    expect((await getSkillDetail(paths, 'system:catimation-browser'))?.instructions).toContain('browser_lock')
+    const personal = path.join(paths.personalSkillsRoot, 'catimation-browser', 'SKILL.md')
+    await writeFile(personal, source + '\nLocal edits')
+    expect((await listSkills(paths)).some(item => item.id === 'user:catimation-browser')).toBe(true)
+    expect((await discover()).skills.some(item => item.scope === 'user' && item.path === personal)).toBe(true)
   })
 
   it('rejects save and delete for system scope', async () => {

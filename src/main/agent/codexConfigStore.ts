@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
+import { filterBundledMirrors } from './skillMirrors'
 import type {
   CodexAuditLogEntry,
   CodexConfigScope,
@@ -278,7 +279,7 @@ export async function listSkills(paths: CodexWorkspacePaths): Promise<CodexSkill
     }
   }
 
-  return [...userScope, ...repo, ...system].sort((a, b) => a.name.localeCompare(b.name))
+  return [...await filterBundledMirrors(userScope, system), ...repo, ...system].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 function skillDirName(skillFilePath: string): string {
