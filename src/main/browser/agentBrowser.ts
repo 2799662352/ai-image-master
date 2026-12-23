@@ -4,6 +4,7 @@ import { BaseWindow, ipcMain, session, WebContentsView, type BrowserWindow, type
 import { MAX_LIVE_PAGES, webAddress, type BrowserTabEvent, type PageCommand, type PageBounds, type PageStatus, type PreviewTarget } from '../../shared/agentBrowser'
 import { ensureVisibleGuest, sameBounds } from './visibleGuest'
 import { BrowserRuntime } from './browserRuntime'
+import { LockSurface } from './lockSurface'
 import { BrowserActivity } from './browserActivity'
 import { PageActions } from './pageActions'
 import { visualCheck } from './visualCheck'
@@ -71,6 +72,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   const runtime = new BrowserRuntime<Page>(owner => endTurn(owner))
   const pages = runtime.pages
   let visible: Page | undefined
+  let surface: LockSurface | undefined
   let serial = 0
   let revision = 0
 
@@ -103,6 +105,32 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       (win.contentView.children.includes(page.view) || !!backing?.contentView.children.includes(page.view))
   }
 
+  function syncSurface() {
+    const page = visible
+    const locked = page && runtime.locked(page)
+    if (surface && (!runtime.hasLease(surface.owner) || (page && surface.owner !== page.owner))) {
+      surface.close()
+      surface = undefined
+    }
+    if (!page || !locked || !isVisible(page) || win.isMinimized()) {
+      surface?.detach()
+      return
+    }
+    if (!surface) {
+      const overlay = new LockSurface(win, page.owner, () => {
+        const current = visible
+        if (surface !== overlay || !current || !runtime.locked(current) || !isVisible(current)) return
+        if (current.handoff.takeOver()) {
+          runtime.unlock(current.owner)
+          current.actions.invalidate()
+          emit(current)
+        }
+      })
+      surface = overlay
+    }
+    surface.attach(page.view)
+  }
+
   function layoutSize(): number[] {
     if (!win.isMinimized()) {
       const size = win.getContentSize()
@@ -133,6 +161,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     }
     if (!sameBounds(view.getBounds(), rect)) view.setBounds(rect)
     if (!view.getVisible()) view.setVisible(true)
+    syncSurface()
     if (refresh) view.webContents.invalidate()
   }
 
@@ -187,10 +216,10 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     if (share && runtime.locked(page)) share.locked = true
     if (!share || share.access !== 'full' || share.control !== 'active') page.actions.invalidate()
     if (share?.locked && isVisible(page) && wc.getBackgroundThrottling()) wc.setBackgroundThrottling(false)
-    if (!share || share.control !== 'active' || !isVisible(page) || !page.ready) {
-      if (!share?.locked || !isVisible(page)) releasePaint(page)
-      page.activity.set(false)
-    }
+    syncSurface()
+    const inactive = share?.control !== 'active' || !isVisible(page) || !page.ready
+    if (inactive && (!share?.locked || !isVisible(page))) releasePaint(page)
+    if (inactive || share?.locked) page.activity.set(false)
     const status: PageStatus = {
       id, owner, error, preparing: page.preparing, revision: page.revision, documentRevision: page.documentRevision, requestId: page.requestId,
       ready: page.ready && !page.error && !wc.isCrashed(),
@@ -232,6 +261,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
 
   function endTurn(owner: string, thread?: string) {
     runtime.unlock(owner, thread)
+    syncSurface()
     for (const p of pages.values()) {
       if (p.owner !== owner || (thread && p.handoff.activeThread !== thread)) continue
       if (runtime.detached(p)) unpark(owner)
@@ -268,6 +298,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
     hide(page)
     page.handoff.revoke()
     runtime.remove(page)
+    syncSurface()
     if (!win.isDestroyed()) win.contentView.removeChildView(page.view)
     const wc = page.view.webContents
     if (!wc.isDestroyed()) {
@@ -372,6 +403,7 @@ export function attachAgentBrowser(win: BrowserWindow): void {
       }
       page.handoff.revoke()
       runtime.remove(page)
+      syncSurface()
       if (!win.isDestroyed()) win.contentView.removeChildView(view)
       notifyTab({ action: 'closed', id, owner, requestId: page.requestId })
     })
@@ -589,13 +621,13 @@ export function attachAgentBrowser(win: BrowserWindow): void {
               runtime.unlock(native.owner, cmd.threadId)
               releasePaint(native)
             }
-            native.activity.set(cmd.operation === 'lock')
+            native.activity.set(false)
             return { locked: runtime.locked(native) }
           }
           if (runtime.locked(native)) runtime.renew(native)
           await syncGuest(native, active)
           if (!active() || !isVisible(native)) throw new Error('页面已切换，操作已取消。')
-          native.activity.set(cmd.operation !== 'select' && cmd.operation !== 'back' && !native.local)
+          native.activity.set(!runtime.locked(native) && cmd.operation !== 'select' && cmd.operation !== 'back' && !native.local)
           if (cmd.operation === 'back') {
             if (native.local || !active()) throw new Error('当前页无法返回。')
             actions.invalidate()
@@ -615,7 +647,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
             return screenshotJpeg ? { ...controls, screenshotJpeg } : { ...controls, screenshotUnavailable: true }
           }
           if (cmd.operation === 'click' || cmd.operation === 'fill') {
-            return actions.click(cmd, active, target => handoff.previewClick(target, () => emit(native)))
+            return actions.click(cmd, active, target => handoff.previewClick(target, () => emit(native)),
+              runtime.locked(native) && visible === native ? surface : undefined)
           }
           if (cmd.operation === 'select') {
             actions.invalidate()
@@ -695,6 +728,8 @@ export function attachAgentBrowser(win: BrowserWindow): void {
   const reset = () => {
     serial++
     requested = undefined
+    surface?.close()
+    surface = undefined
     for (const p of pages.values()) close(p)
     releaseBacking()
   }

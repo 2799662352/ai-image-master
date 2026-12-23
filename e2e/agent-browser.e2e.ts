@@ -959,8 +959,16 @@ test('workspace tabs expose a draggable scrollbar only when overflowing', async 
 })
 
 test('video links open inside the workspace and return to their still-shared opener', async ({ page, electronApp }) => {
+  let holdReload = false
+  let finishReload: (() => void) | undefined
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (holdReload && req.url === '/') {
+      holdReload = false
+      res.write('<title>Reloading</title><body>Loading')
+      finishReload = () => res.end('<script>document.title="List"</script><a href="/three">第三条</a>')
+      return
+    }
     if (req.url === '/long') return res.end('<title>Long</title><body style="margin:0"><div style="height:2200px">Top</div><div style="height:120px;background:red">Bottom</div></body>')
     if (req.url !== '/') return res.end('<title>Player</title><p>Now playing ' + req.url + '</p>')
     res.end('<title>List</title><script>history.replaceState({}, "", location.href)</script><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
@@ -1048,6 +1056,15 @@ test('video links open inside the workspace and return to their still-shared ope
     const tabs = (action: string, tabId?: string) => tool('browser_tabs', { action, tabId })
     expect(await lock(original.viewId)).toMatchObject({ locked: true })
     await expect(page.getByText('独占', { exact: true })).toBeVisible()
+    const overlay = () => electronApp.evaluate(async ({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      const view = host.contentView.children.at(-1) as Electron.WebContentsView | undefined
+      const wc = view?.webContents
+      if (!wc || !view?.getVisible() || wc.getTitle() !== 'CATIMATION Browser Control') return null
+      return await wc.executeJavaScript('!!document.querySelector("aside[aria-label=智能体浏览器操作]")') ? wc.id : null
+    })
+    await expect.poll(overlay).toBeTruthy()
+    const overlayId = await overlay()
     const first = (await tabs('list')).tabs.find((t: any) => t.active)
     expect(first.origin).toBe(url.slice(0, -1))
     await page.evaluate(() => {
@@ -1063,6 +1080,7 @@ test('video links open inside the workspace and return to their still-shared ope
     await expect.poll(isVisible).toBe(true)
     const extra = await tool('browser_tabs', { action: 'new', url: url + 'long' })
     const long = await tool('browser_read')
+    await expect.poll(overlay).toBe(overlayId)
     expect(long.untrustedText).toContain('Top')
     const full = await tool('browser_take_screenshot', { viewId: long.viewId, fullPage: true })
     expect(full.screenshotJpeg).toBeTruthy()
@@ -1118,6 +1136,7 @@ test('video links open inside the workspace and return to their still-shared ope
           .some(w => w.isMinimized()))).toBe(false)
         expect((await tool('browser_read')).viewId).toBe(player.viewId)
       }
+      await expect.poll(overlay).toBe(overlayId)
       expect(player.viewId).not.toBe(viewId)
       expect(player.access).toBe('full')
       expect(player.locked).toBe(true)
@@ -1125,12 +1144,51 @@ test('video links open inside the workspace and return to their still-shared ope
       await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url)
       expect((await tool('browser_read')).untrustedText).toContain('第一条')
     }
+    const beforeReload = await tool('browser_read')
+    await electronApp.evaluate(async ({ webContents }, id) => {
+      await webContents.fromId(id!)!.executeJavaScript('globalThis.firstSurface = document.querySelector("aside"), true')
+    }, overlayId)
+    holdReload = true
+    const reload = () => electronApp.evaluate(({ webContents }) => {
+      webContents.getAllWebContents().find(w => w.getTitle() === 'List')!.reload()
+    })
+    await reload()
+    try {
+      await expect.poll(() => !!finishReload).toBe(true)
+      await expect.poll(() => electronApp.evaluate(({ webContents }) =>
+        webContents.getAllWebContents().some(w => w.getTitle() === 'Reloading' && w.isLoadingMainFrame()))).toBe(true)
+      await expect(page.getByText('独占', { exact: true })).toBeVisible()
+      await expect(page.getByText('Agent 操作中', { exact: true })).toBeVisible()
+      expect(await overlay()).toBe(overlayId)
+    } finally { finishReload?.() }
+    await expect.poll(() => electronApp.evaluate(({ webContents }) =>
+      webContents.getAllWebContents().some(w => w.getTitle() === 'List' && !w.isLoadingMainFrame()))).toBe(true)
+    expect(await overlay()).toBe(overlayId)
+    expect(await electronApp.evaluate(({ webContents }, id) =>
+      webContents.fromId(id!)!.executeJavaScript('globalThis.firstSurface?.isConnected'), overlayId)).toBe(true)
+    expect((await tool('browser_read')).viewId).not.toBe(beforeReload.viewId)
+    await reload()
+    await expect.poll(async () => (await tool('browser_read')).untrustedText).toContain('第一条')
     const latest = await tool('browser_read')
+    expect(latest.locked).toBe(true)
     expect(await lock(latest.viewId, 'unlock')).toMatchObject({ locked: false })
     await expect(page.getByText('独占', { exact: true })).toHaveCount(0)
+    await expect.poll(overlay).toBeNull()
     await lock(latest.viewId)
+    await expect.poll(overlay).toBeTruthy()
     await page.getByRole('button', { name: '接管', exact: true }).click()
     await expect(page.getByText('独占', { exact: true })).toHaveCount(0)
+    await expect.poll(overlay).toBeNull()
+    await page.getByRole('button', { name: /交还 Agent/ }).click()
+    await lock((await tool('browser_read')).viewId)
+    await expect.poll(overlay).toBeTruthy()
+    await electronApp.evaluate(async ({ webContents }, id) => {
+      const wc = webContents.fromId(id!)!
+      const point = await wc.executeJavaScript('({ x: Math.round(innerWidth/2 + 60), y: innerHeight - 22 })')
+      for (const type of ['mouseDown', 'mouseUp'] as const) wc.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
+    }, await overlay())
+    await expect(page.getByText('你已接管')).toBeVisible()
+    await expect.poll(overlay).toBeNull()
     await page.getByRole('button', { name: /交还 Agent/ }).click()
     await expect(page.getByRole('button', { name: '暂停共享' })).toBeVisible()
     expect((await tool('browser_read')).locked).toBeUndefined()

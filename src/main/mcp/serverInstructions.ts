@@ -14,20 +14,11 @@
  * (developers.openai.com/codex/mcp)。所以选择表排在最前面,寒暄一律没有。
  */
 export const CATIMATION_SERVER_INSTRUCTIONS = [
-  'Workbench card edits — pick the tool by SIZE OF CHANGE: a few words of a prompt → '
-  + 'video_workbench_patch_prompt; one card, several fields → video_workbench_update_task; '
-  + 'the same spec across many cards → video_workbench_set_spec; reordering a whole page → '
-  + 'video_workbench_reorder (one call); moving a single card → video_workbench_move_task; '
-  + 'adding or removing cards → video_workbench_add_tasks / '
-  + 'video_workbench_remove_tasks. video_workbench_apply is STRUCTURE ONLY: it rejects prompt '
-  + 'edits to existing cards with zero writes, and exists for atomic whole-board rebuilds.',
+  'In-app browsing (catimation-browser skill) — read current tab. With full access for multiple steps, use browser_lock once, keep through navigation, unlock at end. Re-read, snapshot, act, verify. Respect user takeover.',
 
-  'Per-card writes touch different cards and are safe in parallel. Reordering is order-dependent '
-  + 'and is the exception: never issue video_workbench_move_task calls in parallel.',
+  'Workbench — prompt fragment → video_workbench_patch_prompt, one card → video_workbench_update_task, shared spec → video_workbench_set_spec, one move → video_workbench_move_task. video_workbench_apply is STRUCTURE ONLY and rejects existing prompt edits with zero writes.',
 
-  'Every tool result is silently truncated at ~10k tokens, so read the workbench in layers: projects, '
-  + 'page summaries, video_workbench_status fields:"concise", then detailed cards or full prompts only '
-  + 'for cards you name. Engineered prompts all open alike, so a truncated head barely distinguishes '
-  + 'cards — the one-line notes (video_workbench_set_project_summary / _set_board_summary / '
-  + '_set_card_summary) are what keep the upper layers worth reading.',
+  'Use video_workbench_reorder for a whole page and video_workbench_add_tasks / video_workbench_remove_tasks for membership. Reserve apply for atomic rebuilds. Writes to different cards are safe in parallel. Never run moves in parallel.',
+
+  'Results truncate at ~10k tokens. Read projects, page summaries, video_workbench_status fields:"concise", then detailed cards or full prompts by ID. Maintain one-line notes via video_workbench_set_project_summary / _set_board_summary / _set_card_summary.',
 ].join('\n\n')

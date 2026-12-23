@@ -84,7 +84,8 @@ export class PageActions {
     return { snapshotId, elements: result.elements, truncated: result.clipped }
   }
 
-  async click(cmd: AssistCommand, active: () => boolean, showPreview: Preview): Promise<BrowserAssistResult> {
+  async click(cmd: AssistCommand, active: () => boolean, showPreview: Preview,
+    pointer?: { move(point: Point, zoom: number, label: string): void; press(): void }): Promise<BrowserAssistResult> {
     const { viewId, snapshotId, target } = cmd
     const stale = { status: 'stale' } as const
     const uncertain = { status: 'unverified' } as const
@@ -101,6 +102,7 @@ export class PageActions {
       if (!preview?.item || !active()) return stale
       const filling = cmd.operation === 'fill'
       if (filling !== ['textbox', 'searchbox'].includes(preview.item.role)) return stale
+      if (preview.point) pointer?.move(preview.point, wc.getZoomFactor(), (filling ? 'Fill ' : 'Click ') + preview.item.label)
       if (!await showPreview({ filling, label: preview.item.label, ref: target, destination: preview.destination }) || !active())
         return { status: 'blocked' }
 
@@ -116,6 +118,7 @@ export class PageActions {
       if (!final?.point || !active() || Math.abs(zoom - wc.getZoomFactor()) > 0.0001 ||
         Math.round(final.point.x * zoom) !== point.x || Math.round(final.point.y * zoom) !== point.y) return stale
 
+      pointer?.press()
       sent = true
       const pending: { navigation?: BrowserAssistResult } = {}
       this.dispatched = pending

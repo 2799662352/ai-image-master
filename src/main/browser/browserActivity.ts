@@ -252,6 +252,18 @@ export class BrowserActivity {
     }]).catch(() => {})
   }
 
+  move(x: number, y: number, label: string) {
+    if (!this.visible || this.wc.isDestroyed()) return
+    void this.wc.executeJavaScriptInIsolatedWorld(1042, [{
+      code: 'globalThis.__catActivity?.move(...' + JSON.stringify([x, y, label]) + ')',
+    }]).catch(() => {})
+  }
+
+  press() {
+    if (!this.visible || this.wc.isDestroyed()) return
+    void this.wc.executeJavaScriptInIsolatedWorld(1042, [{ code: 'globalThis.__catActivity?.press()' }]).catch(() => {})
+  }
+
   isActive() { return this.visible }
 
   set(show: boolean) {

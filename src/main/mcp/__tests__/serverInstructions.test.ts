@@ -31,8 +31,13 @@ describe('CATIMATION_SERVER_INSTRUCTIONS', () => {
     expect(head).toMatch(/STRUCTURE ONLY|rejects/)
   })
 
-  // 官方反模式:「too long and detailed（500 words）」。instructions 每次会话都注入，
-  // 长度就是常驻成本。
+  it('keeps continuous browser guidance discoverable in the short prefix', () => {
+    const head = CATIMATION_SERVER_INSTRUCTIONS.slice(0, 512)
+    expect(head).toContain('catimation-browser')
+    expect(head).toMatch(/browser_lock once.*navigation.*unlock/)
+  })
+
+  // instructions 每次会话都注入，长度就是常驻成本。
   it('保持简短', () => {
     expect(CATIMATION_SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1200)
   })

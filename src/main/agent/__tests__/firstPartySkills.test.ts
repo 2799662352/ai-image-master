@@ -406,6 +406,17 @@ describe('installFirstPartySkills', () => {
     })
   })
 
+  it('installs the browser workflow under the name exposed by MCP', async () => {
+    const officialRoot = await makeTempRoot()
+    const report = await installFirstPartySkills({ officialRoot })
+    expect(report.installed).toContain('catimation-browser')
+    const skill = await readFile(path.join(officialRoot, 'catimation-browser', 'SKILL.md'), 'utf8')
+    expect(skill).toContain('name: catimation-browser')
+    for (const token of ['browser_lock', 'browser_read', 'browser_snapshot', 'browser_handoff', 'media.currentTime', 'unlock']) {
+      expect(skill).toContain(token)
+    }
+  })
+
   describe('CATIMATION_FFMPEG_WIN_SKILL', () => {
     it('is shipped in FIRST_PARTY_SKILLS with valid frontmatter', () => {
       expect(FIRST_PARTY_SKILLS).toContain(CATIMATION_FFMPEG_WIN_SKILL)

@@ -19,18 +19,20 @@ export function ShareBar({ share, source, change, canClick, resumeAndContinue }:
   const full = access === 'full'
   const scroll = access === 'scroll'
   const mode = full ? '全部权限' : scroll ? '可翻页' : '只读'
-  const title = active ? 'Agent ' + mode : control === 'paused' ? '共享已暂停' : waiting ? '等待你操作' : '你已接管'
+  const locked = active && full && share.locked
+  const title = locked ? 'Agent 操作中' : active ? 'Agent ' + mode : control === 'paused' ? '共享已暂停' : waiting ? '等待你操作' : '你已接管'
   const Icon = active ? full ? MousePointerClick : Eye : control === 'manual' ? Hand : Pause
   const message = !active ? title : clicking ? (clicking.filling ? 'Agent 即将填写 · ' : 'Agent 即将点击 · ') + clicking.label + ' (' + clicking.ref + ')' :
     share.outcome ? outcome[share.outcome] : lastAction ? last[lastAction] : '自动点击已开启，可随时接管'
+  const showAction = !!clicking || (locked ? share.outcome && ['blocked', 'unverified', 'stale'].includes(share.outcome) : !!lastAction)
   const host = clicking?.destination && clicking.destination !== source ? '前往 ' + clicking.destination : source
   return <div role="group" aria-label="网页共享控制" className={bar}>
     <div role="status" aria-live="polite" className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap @max-[355px]:basis-full">
       {active && share.locked && <span className="shrink-0 rounded bg-cyan-300/10 px-1.5 py-1 text-cyan-200" title="按 Esc 或点接管即可恢复手动操作">独占</span>}
       <Icon size={14} aria-hidden="true" className="shrink-0" />
-      <span className={active && full && (lastAction || clicking)
+      <span className={active && full && showAction
         ? 'shrink-0 text-zinc-400 @max-[680px]:sr-only' : 'truncate'}>{title}</span>
-      {active && full && (lastAction || clicking) &&
+      {active && full && showAction &&
         <bdi className="min-w-0 truncate text-zinc-100" title={message}>{message}</bdi>}
       {active && !full && lastAction && <span className="truncate text-zinc-400 @max-[510px]:sr-only">· {last[lastAction]}</span>}
       {active && full && <bdi title={host} className={'ml-auto max-w-[42%] truncate text-zinc-400 ' +
