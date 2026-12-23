@@ -38,7 +38,7 @@ async function main() {
     await expect(composer).toBeVisible()
     await expect(composer).toHaveValue('')
     const picker = page.getByRole('button', { name: /^选择模型/ })
-    const label = /DeepSeek.*Flash.*1214.*火山/i
+    const label = /DeepSeek.*Flash.*1214(?!.*经济).*火山/i
     if (!label.test(await picker.getAttribute('aria-label'))) {
       await picker.click()
       await page.locator('[data-submenu=model]').click()
@@ -51,7 +51,9 @@ async function main() {
     await page.evaluate(() => {
       const { agent } = window.electronAPI
       window.arkProbe = { tools: [], state: 'running' }
-      agent.onToolRequest(({ toolName }) => window.arkProbe.tools.push(toolName))
+      agent.onToolRequest(({ toolName, params }) => {
+        window.arkProbe.tools.push(toolName === 'browser_lock' ? toolName + '/' + params.action : toolName)
+      })
       agent.onEvent(event => {
         if (event.type === 'notice' && event.notice.kind === 'modelRerouted') window.arkProbe.rerouted = true
         if (['turn_completed', 'cancelled'].includes(event.type) || (event.type === 'error' && !event.willRetry))
@@ -76,11 +78,13 @@ async function main() {
       const sample = await app.evaluate(async ({ BrowserWindow }) => {
         const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))
         const wc = host?.contentView.children.find(v => v.getVisible() && v.webContents?.getURL().startsWith('https://') &&
-          ['www.bilibili.com', 'search.bilibili.com'].includes(new URL(v.webContents.getURL()).hostname))?.webContents
+          ['www.bilibili.com', 'search.bilibili.com', 'player.bilibili.com'].includes(new URL(v.webContents.getURL()).hostname))?.webContents
         if (!wc) return
         const url = new URL(wc.getURL())
         if (url.hostname === 'search.bilibili.com') return { search: /可灵|kling/i.test(url.searchParams.get('keyword') || '') }
-        const id = url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]+)/)?.[1]
+        const id = url.hostname === 'player.bilibili.com'
+          ? url.searchParams.get('bvid')?.match(/^BV[a-zA-Z0-9]+$/)?.[0]
+          : url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]+)/)?.[1]
         if (!id) return
         const seconds = await wc.executeJavaScriptInIsolatedWorld(1043, [{
           code: 'Array.from(document.querySelectorAll("video")).find(v => !v.paused && v.clientWidth > 120)?.currentTime',
@@ -92,7 +96,7 @@ async function main() {
         const previous = ranges.get(sample.id)
         const now = Date.now()
         const start = previous?.start ?? sample.seconds
-        const consecutive = previous && sample.seconds > previous.end &&
+        const consecutive = previous && now - previous.time < 2500 && sample.seconds > previous.end &&
           sample.seconds - previous.end <= (now - previous.time) / 1000 * 2 + 0.5
         const watched = (previous?.watched ?? 0) + (consecutive ? sample.seconds - previous.end : 0)
         ranges.set(sample.id, { start, end: sample.seconds, watched, time: now, title: sample.title })
@@ -101,12 +105,20 @@ async function main() {
     console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted }, Object.fromEntries(ranges))
     expect(probe.rerouted).toBeFalsy()
     expect(probe.state).toBe('turn_completed')
+    expect(probe.tools).toContain('browser_lock/lock')
+    expect(probe.tools.lastIndexOf('browser_lock/unlock')).toBeGreaterThan(probe.tools.lastIndexOf('browser_lock/lock'))
     expect(probe.tools).toContain('browser_click')
     expect(probe.tools).toContain('browser_read')
     expect(searched).toBe(true)
     expect([...ranges.values()].filter(v => v.watched >= 5).length).toBeGreaterThanOrEqual(2)
+  } catch (error) {
+    console.error(error.message.slice(0, 450))
+    process.exitCode = 1
   } finally {
-    await app.close()
+    // Keep the interactive acceptance window available for inspection.
+    console.log('Close the test window manually when finished.')
+    if (app.process().exitCode === null && !app.process().signalCode)
+      await new Promise(resolve => app.once('close', resolve))
   }
 }
 

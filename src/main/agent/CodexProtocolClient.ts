@@ -223,11 +223,12 @@ const TEMPORARY_THREAD_CONFIG: Readonly<Record<string, unknown>> = Object.freeze
 type PendingRpc = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
+  timer?: ReturnType<typeof setTimeout>
 }
 
 type StartingTurn = {
   cancelled: boolean
+  cancelCreation?: () => void
   ready: Promise<TurnQueue | undefined>
 }
 
@@ -482,8 +483,19 @@ export class CodexProtocolClient {
     let fastThreadId: string | undefined
     try {
       if (!actualThreadId) {
-        const response = await this.rpc<ThreadStartResponse>('thread/start', this.threadStartParams(input))
-        actualThreadId = response.thread.id
+        // A first interactive thread may still be starting MCP servers after
+        // the ordinary RPC deadline. Stop and disconnect remain authoritative.
+        try {
+          const response = await this.rpc<ThreadStartResponse>('thread/start', this.threadStartParams(input),
+            undefined, owner ? starting : undefined)
+          actualThreadId = response.thread.id
+        } catch (error) {
+          if (!starting.cancelled || !owner) throw error
+          yield { type: 'cancelled', threadId: owner }
+          return
+        } finally {
+          starting.cancelCreation = undefined
+        }
         this.startingTurns.set(actualThreadId, starting)
         yield { type: 'thread_created', threadId: actualThreadId }
         if (starting.cancelled) {
@@ -787,7 +799,10 @@ export class CodexProtocolClient {
   async cancel(threadId: string): Promise<void> {
     const starting = this.startingTurns.get(threadId)
     // 若 thread/start 尚未返回，send 会跳过 turn/start。否则等这次的 turnId。
-    if (starting) starting.cancelled = true
+    if (starting) {
+      starting.cancelled = true
+      starting.cancelCreation?.()
+    }
     const queue = starting ? await starting.ready : this.activeQueue(threadId)
     if (!queue || queue.closed) return
 
@@ -1253,7 +1268,7 @@ export class CodexProtocolClient {
     this.ws.send(JSON.stringify(payload))
   }
 
-  private rpc<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
+  private rpc<T>(method: string, params: unknown, timeoutMs?: number, creation?: StartingTurn): Promise<T> {
     if (this.ws?.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('Codex websocket is not connected'))
     }
@@ -1262,14 +1277,26 @@ export class CodexProtocolClient {
     const effectiveTimeout = timeoutMs ?? this.rpcTimeoutMs
 
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new Error(`Codex RPC ${method} timed out after ${effectiveTimeout}ms`))
-      }, effectiveTimeout)
-      this.pending.set(id, { resolve: (value) => resolve(value as T), reject, timer })
+      const pending: PendingRpc = { resolve: (value) => resolve(value as T), reject }
+      this.pending.set(id, pending)
+      if (creation) {
+        // Preserve a racing thread_created receipt, but never block Stop
+        // indefinitely if the server fails to acknowledge this request.
+        creation.cancelCreation = () => {
+          if (!this.pending.has(id) || pending.timer) return
+          pending.timer = setTimeout(() => {
+            if (this.pending.delete(id)) reject(new Error('Thread creation cancelled'))
+          }, CANCEL_GRACE_MS)
+        }
+      } else {
+        pending.timer = setTimeout(() => {
+          this.pending.delete(id)
+          reject(new Error(`Codex RPC ${method} timed out after ${effectiveTimeout}ms`))
+        }, effectiveTimeout)
+      }
       this.ws!.send(JSON.stringify(payload), (error) => {
         if (!error) return
-        clearTimeout(timer)
+        clearTimeout(pending.timer)
         this.pending.delete(id)
         reject(error)
       })
