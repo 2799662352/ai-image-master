@@ -412,6 +412,8 @@ describe('installFirstPartySkills', () => {
     expect(report.installed).toContain('catimation-browser')
     const skill = await readFile(path.join(officialRoot, 'catimation-browser', 'SKILL.md'), 'utf8')
     expect(skill).toContain('name: catimation-browser')
+    expect(skill).toContain('仅在用户明确要求框选或标注时')
+    expect(skill).toContain('bilibiliVideoId')
     for (const token of ['browser_lock', 'browser_read', 'browser_snapshot', 'browser_handoff', 'media.currentTime', 'unlock']) {
       expect(skill).toContain(token)
     }
