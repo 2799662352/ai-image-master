@@ -1223,7 +1223,7 @@ export class CodexProtocolClient {
     // A short routing hint survives clients that omit MCP server instructions.
     // Keep the workflow in the skill and preserve the channel and project notes.
     const browserHint = this.options.catimationMcpTransport
-      ? 'For multi-step in-app browsing with full access, use browser_lock once and follow the included catimation-browser skill. Keep control through navigation, verify results and unlock at the end. Respect user takeover.'
+      ? 'In-app browsing with full access locks automatically on the first snapshot. If needed earlier, use browser_lock once. Follow the catimation-browser skill, keep control through navigation and unlock at the end. Open links with browser_click. Use browser_select only for explicit annotation requests. Respect user takeover.'
       : undefined
     const developerInstructions = [input.channelIdentityNote?.trim(), browserHint, extraRootsInstructions]
       .filter((part): part is string => Boolean(part))

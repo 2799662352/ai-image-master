@@ -179,6 +179,11 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     const label = labelOf(node)
     if (!label) return
     const item: BrowserElement = { ref, role, label, bounds: rect.bounds, state: stateOf(node) }
+    // Only the public video identifier from a visible link, never href or query parameters.
+    if (node instanceof HTMLAnchorElement && node.origin === 'https://www.bilibili.com') {
+      const id = node.pathname.match(/^\/video\/(BV[a-zA-Z0-9]{10})\/?$/)?.[1]
+      if (id) item.bilibiliVideoId = id
+    }
     if (linkTarget?.toLowerCase() === '_blank') item.opensNewTab = true
     if (custom && /^(短信|密码|扫码|簡訊|密碼)(登录|登錄)$/.test(label)) item.role = 'tab'
     return { node, item, url, linkTarget, path: pathOf(node), hit: rect.hit, point: rect.point, custom }

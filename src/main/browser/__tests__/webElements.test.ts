@@ -112,6 +112,16 @@ describe('visible web objects', () => {
     expect(field.value).toBe('')
   })
 
+  it('reports only the public BV identifier on a visible official video link', () => {
+    document.body.innerHTML = '<a href="https://www.bilibili.com/video/BV1EgSFzgEQ3/?from=private">第一条视频</a>'
+    expect(snapshot()?.elements?.[0]).toMatchObject({ bilibiliVideoId: 'BV1EgSFzgEQ3' })
+    expect(JSON.stringify(snapshot())).not.toMatch(/private|https:/)
+    for (const href of ['https://www.bilibili.com.example.org/video/BV1EgSFzgEQ3/', 'https://www.bilibili.com/video/BVshort']) {
+      document.querySelector('a')!.href = href
+      expect(snapshot()?.elements?.[0]).not.toHaveProperty('bilibiliVideoId')
+    }
+  })
+
   it('exposes new-tab video titles without exposing URLs and rechecks target identity', () => {
     document.body.innerHTML = '<a href="https://example.org/video/1?query=private" target="_BLANK">第一条视频</a>'
     expect(snapshot()?.elements).toMatchObject([{ label: '第一条视频', opensNewTab: true }])

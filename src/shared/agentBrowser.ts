@@ -22,6 +22,7 @@ export type BrowserElement = {
   bounds: PageBounds
   state?: string
   opensNewTab?: boolean
+  bilibiliVideoId?: string
 }
 export type ClickStatus = 'navigated' | 'verified' | 'unverified' | 'blocked' | 'stale'
 export type ClickPreview = { filling?: boolean; label: string; ref: string; destination?: string }
@@ -69,6 +70,7 @@ export type ViewportResult = {
   status?: ClickStatus
   observedState?: string
   navigation?: 'newTab' | 'sameTab'
+  bilibiliVideoId?: string
   media?: { paused: boolean; currentTime: number; ended: boolean }
 }
 type PreviewCommand = PageKey & (

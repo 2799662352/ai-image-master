@@ -72,7 +72,13 @@ export function inspectViewport(operation: 'read' | 'up' | 'down' | 'left' | 'ri
     area = width * height
     media = { paused: video.paused, ended: video.ended, currentTime: Math.round(video.currentTime * 100) / 100 }
   }
-  return { ...edges(), untrustedText: text.slice(0, 4000), truncated: truncated || text.length > 4000, ...(media && { media }) }
+  let bilibiliVideoId: string | undefined
+  if (location.origin === 'https://www.bilibili.com') {
+    bilibiliVideoId = location.pathname.match(/^\/video\/(BV[a-zA-Z0-9]{10})\/?$/)?.[1]
+  } else if (location.origin === 'https://player.bilibili.com' && location.pathname === '/player.html') {
+    bilibiliVideoId = new URLSearchParams(location.search).get('bvid')?.match(/^BV[a-zA-Z0-9]{10}$/)?.[0]
+  }
+  return { ...edges(), ...(bilibiliVideoId && { bilibiliVideoId }), untrustedText: text.slice(0, 4000), truncated: truncated || text.length > 4000, ...(media && { media }) }
 }
 
 export async function sharedViewport(wc: WebContents, op: AssistCommand['operation']): Promise<ViewportResult> {
