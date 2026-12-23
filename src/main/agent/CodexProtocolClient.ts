@@ -1220,7 +1220,12 @@ export class CodexProtocolClient {
     )
     // The channel note comes first: it is short and corrects how the model
     // reads its own setup, while the extra-roots block can be very long.
-    const developerInstructions = [input.channelIdentityNote?.trim(), extraRootsInstructions]
+    // A short routing hint survives clients that omit MCP server instructions.
+    // Keep the workflow in the skill and preserve the channel and project notes.
+    const browserHint = this.options.catimationMcpTransport
+      ? 'For multi-step in-app browsing, load the catimation-browser skill. With full access use browser_lock once, keep it through navigation, verify results and unlock at the end. Respect user takeover.'
+      : undefined
+    const developerInstructions = [input.channelIdentityNote?.trim(), browserHint, extraRootsInstructions]
       .filter((part): part is string => Boolean(part))
       .join('\n\n') || undefined
     // Per-thread routing (Plan B): `modelProvider` pins the new thread to a
