@@ -37,6 +37,7 @@ export const FIRST_PARTY_SKILL_SOURCES = [
     source: 'resources/plugins/catimation-core/skills/catimation-brainstorm/SKILL.md',
   },
   { name: 'catimation-canvas', source: 'resources/first-party-skills/catimation-canvas/SKILL.md' },
+  { name: 'catimation-browser', source: 'resources/first-party-skills/catimation-browser/SKILL.md' },
   { name: 'catimation-understand', source: 'resources/first-party-skills/catimation-understand/SKILL.md' },
   {
     // 看图不烧上下文的纪律。`codexLaunch.ts` 早就注入了 agents.max_threads=8 供扇出,

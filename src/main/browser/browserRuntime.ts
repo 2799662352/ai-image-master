@@ -20,6 +20,8 @@ export class BrowserRuntime<T extends Guest> {
     return session
   }
 
+  hasLease(owner: string) { return this.leases.has(owner) }
+
   locked(page: T) {
     const lease = this.leases.get(page.owner)
     return !!lease && !page.local && lease.thread === page.handoff.activeThread
