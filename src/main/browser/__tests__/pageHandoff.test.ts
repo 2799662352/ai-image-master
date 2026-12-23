@@ -73,6 +73,50 @@ describe('per-page browser grants', () => {
       await expect(run()).resolves.toBeDefined()
     })
 
+  it('serializes passive observations, recovers from a rejection and never queues input', async () => {
+    const { page, change, cmd, run } = fixture()
+    change('startFull')
+    const order: string[] = []
+    let resume!: () => void
+    const first = page.run(cmd(), () => true, async () => {
+      order.push('read')
+      await new Promise<void>(resolve => { resume = resolve })
+      throw new Error('transient')
+    })
+    const second = page.run(cmd('snapshot'), () => true, async () => {
+      order.push('snapshot')
+      return { snapshotId: 'new' }
+    })
+    const third = page.run(cmd(), () => true, async () => {
+      order.push('verify')
+      return { untrustedText: 'done' }
+    })
+    await expect(run(cmd('click'))).rejects.toThrow('等待')
+    expect(order).toEqual(['read'])
+    resume()
+    await expect(first).rejects.toThrow('transient')
+    await expect(second).resolves.toMatchObject({ snapshotId: 'new' })
+    await expect(third).resolves.toMatchObject({ untrustedText: 'done' })
+    expect(order).toEqual(['read', 'snapshot', 'verify'])
+  })
+
+  it('withdraws queued screenshots immediately on interruption, even if the active read has not settled', async () => {
+    const { page, change, cmd, run, execute } = fixture()
+    change('startFull')
+    let resume!: () => void
+    const first = page.run(cmd(), () => true, async () => {
+      await new Promise<void>(resolve => { resume = resolve })
+      return { untrustedText: 'old' }
+    })
+    const queued = run({ ...cmd('snapshot'), screenshot: true })
+    change('interrupt')
+    await expect(queued).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+    resume()
+    await expect(first).rejects.toThrow()
+    await expect(run()).resolves.toMatchObject({ untrustedText: 'Visible' })
+  })
+
   it('automatically previews successive clicks with a single full grant', async () => {
     vi.useFakeTimers()
     try {
