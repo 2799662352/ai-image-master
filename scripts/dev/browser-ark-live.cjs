@@ -1,0 +1,116 @@
+// Manual live acceptance. Run after build:vite via node scripts/dev/browser-ark-live.cjs.
+// Opens a clean profile. Sign in normally and enable platform billing in
+// this window. One real chat turn, billed by the selected provider.
+const { _electron, expect } = require('@playwright/test')
+const { mkdtempSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const model = 'deepseek-v4-1-flash-261214'
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function main() {
+  const dir = mkdtempSync(join(tmpdir(), 'cat-ark-browser-'))
+  const app = await _electron.launch({ args: ['.', '--user-data-dir=' + dir], timeout: 60000 })
+  try {
+    const page = await app.firstWindow()
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 60000 })
+    const skip = page.locator('#cat-startup-root .dsu-skip')
+    if (await skip.isVisible()) await skip.click()
+    else await page.keyboard.press('Escape')
+    await page.locator('#cat-startup-root').waitFor({ state: 'hidden', timeout: 60000 })
+    await app.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))
+      host?.setTitle('CATIMATION · 火山 DeepSeek 浏览器验收')
+    })
+    const available = () => page.evaluate(async id => {
+      const { agent, auth } = window.electronAPI
+      if (!(await auth.getState()).authenticated) return false
+      const { data } = await agent.getModelSettingsCatalog()
+      return data?.models.some(m => m.id === id && m.availability.status === 'available' &&
+        m.route.channelId.endsWith('-deepseek-miau'))
+    }, model)
+    if (!await available()) {
+      console.log('WAITING_FOR_LOGIN', model)
+      await expect.poll(available, { timeout: 600000, intervals: [3000] }).toBe(true)
+    }
+    const composer = page.locator('[data-agent-composer]')
+    if (!await composer.isVisible()) await page.keyboard.press('Control+Shift+A')
+    await expect(composer).toBeVisible()
+    await expect(composer).toHaveValue('')
+    const picker = page.getByRole('button', { name: /^选择模型/ })
+    const label = /DeepSeek.*Flash.*1214.*火山/i
+    if (!label.test(await picker.getAttribute('aria-label'))) {
+      await picker.click()
+      await page.locator('[data-submenu=model]').click()
+      const option = page.getByRole('option').filter({ has: page.getByText(model, { exact: true }) })
+      await expect(option).toHaveAttribute('aria-disabled', 'false')
+      await option.click()
+    }
+    await expect(picker).toHaveAttribute('aria-label', label, { timeout: 15000 })
+    console.log('SELECTED', await picker.getAttribute('aria-label'))
+    await page.evaluate(() => {
+      const { agent } = window.electronAPI
+      window.arkProbe = { tools: [], state: 'running' }
+      agent.onToolRequest(({ toolName }) => window.arkProbe.tools.push(toolName))
+      agent.onEvent(event => {
+        if (event.type === 'notice' && event.notice.kind === 'modelRerouted') window.arkProbe.rerouted = true
+        if (['turn_completed', 'cancelled'].includes(event.type) || (event.type === 'error' && !event.willRetry))
+          window.arkProbe.state = event.type
+      })
+    })
+    await composer.fill('只用 CATIMATION 内置浏览器工具，在 B 站搜索可灵4.5生成的视频，选两条不同的作品，分别点进去看至少5秒。核实播放进度，回复视频标题、链接和两次进度。多步操作期间使用独占锁，完成后解锁。无需登录、互动或下载。')
+    await page.locator('.agent-composer button[type=submit]').last().click()
+    await expect(composer).toHaveValue('')
+    const ranges = new Map()
+    let searched = false
+    const deadline = Date.now() + 480000
+    let probe
+    let count = 0
+    do {
+      await sleep(750)
+      probe = await page.evaluate(() => window.arkProbe)
+      if (probe.tools.length > count) console.log('TOOLS', ...probe.tools.slice(count))
+      count = probe.tools.length
+      // Observe only the displayed public result and video progress. Never
+      // dispatch a tool request, click a link or interact with the player.
+      const sample = await app.evaluate(async ({ BrowserWindow }) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))
+        const wc = host?.contentView.children.find(v => v.getVisible() && v.webContents?.getURL().startsWith('https://') &&
+          ['www.bilibili.com', 'search.bilibili.com'].includes(new URL(v.webContents.getURL()).hostname))?.webContents
+        if (!wc) return
+        const url = new URL(wc.getURL())
+        if (url.hostname === 'search.bilibili.com') return { search: /可灵|kling/i.test(url.searchParams.get('keyword') || '') }
+        const id = url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]+)/)?.[1]
+        if (!id) return
+        const seconds = await wc.executeJavaScriptInIsolatedWorld(1043, [{
+          code: 'Array.from(document.querySelectorAll("video")).find(v => !v.paused && v.clientWidth > 120)?.currentTime',
+        }]).catch(() => undefined)
+        if (Number.isFinite(seconds)) return { id, seconds, title: wc.getTitle().slice(0, 100) }
+      })
+      if (sample?.search) searched = true
+      if (sample?.id) {
+        const previous = ranges.get(sample.id)
+        const now = Date.now()
+        const start = previous?.start ?? sample.seconds
+        const consecutive = previous && sample.seconds > previous.end &&
+          sample.seconds - previous.end <= (now - previous.time) / 1000 * 2 + 0.5
+        const watched = (previous?.watched ?? 0) + (consecutive ? sample.seconds - previous.end : 0)
+        ranges.set(sample.id, { start, end: sample.seconds, watched, time: now, title: sample.title })
+      }
+    } while (probe.state === 'running' && Date.now() < deadline)
+    console.log('RESULT', probe.state, { searched, rerouted: !!probe.rerouted }, Object.fromEntries(ranges))
+    expect(probe.rerouted).toBeFalsy()
+    expect(probe.state).toBe('turn_completed')
+    expect(probe.tools).toContain('browser_click')
+    expect(probe.tools).toContain('browser_read')
+    expect(searched).toBe(true)
+    expect([...ranges.values()].filter(v => v.watched >= 5).length).toBeGreaterThanOrEqual(2)
+  } finally {
+    await app.close()
+  }
+}
+
+main().catch(error => {
+  console.error(error.message.slice(0, 450))
+  process.exitCode = 1
+})
