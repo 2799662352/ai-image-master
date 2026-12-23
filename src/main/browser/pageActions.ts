@@ -19,7 +19,9 @@ export class PageActions {
   // a successful page load, playback or remote action from this event.
   navigated(destinationId?: string) {
     const pending = this.dispatched
-    if (pending && !pending.navigation) pending.navigation = {
+    // Sites can rewrite the opener history synchronously before window.open.
+    // The first actual child is a stronger signal than the opener's URL change.
+    if (pending && (!pending.navigation || (destinationId && !pending.navigation.destinationId))) pending.navigation = {
       status: 'navigated', navigation: destinationId ? 'newTab' : 'sameTab', destinationId,
     }
   }

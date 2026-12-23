@@ -62,7 +62,7 @@ export function openBrowser(target: PreviewTarget = { kind: 'web', url: '' }, fr
 function addBrowserTab(target: PreviewTarget, owner: string, nativeOwner: string, child?: Extract<BrowserTabEvent, { action: 'opened' }>) {
   const id = child?.id ?? 'browser-' + crypto.randomUUID()
   const active = !child || (!child.background && owner === pageOwner() &&
-    useFileExplorerStore.getState().activeTabId === child.openerId && !document.hidden &&
+    useFileExplorerStore.getState().activeTabId === child.openerId &&
     !document.querySelector('[data-browser-editor="active"]'))
   const name = target.kind === 'web'
     ? (target.url && webAddress(target.url) ? new URL(webAddress(target.url)!).hostname : '浏览器')
@@ -207,7 +207,7 @@ export function observePages() {
     if (adopt) {
       const id = useFileExplorerStore.getState().activeTabId
       const page = id && useReceipts.getState().pages[id]
-      if (page && page.share && page.state === 'displayed') {
+      if (page && page.share && (page.state === 'displayed' || page.retained)) {
         const { owner: nativeOwner, requestId, revision, share } = page
         const scope = { id: page.id, owner: nativeOwner, action: 'share' as const, threadId: owner, requestId, revision }
         void browserApi()?.request({ ...scope, change: 'adopt', viewId: share.viewId }).catch(() => {
@@ -251,18 +251,34 @@ function sharedPage() {
 // tab and request. Never follow focus changes or try to start a new grant.
 async function waitForAccess(threadId: string, epoch: number) {
   const start = foregroundPage()
-  if (!start || start.share || !start.autoShare || pageOwner() !== threadId) return
+  const fx = useFileExplorerStore.getState()
+  if (!start || start.share || !start.autoShare || pageOwner() !== threadId || !fx.fxOpen ||
+    fx.fxCollapsed || fx.fxViewerCollapsed || document.querySelector('[data-browser-editor="active"]')) return
   await new Promise<void>(resolve => {
-    const done = () => { clearTimeout(timer); unsubscribe(); resolve() }
+    const done = () => {
+      clearTimeout(timer)
+      unsubscribe()
+      offStop()
+      offTab()
+      resolve()
+    }
     const check = () => {
       const page = foregroundPage()
       if (foregroundEpoch !== epoch || pageOwner() !== threadId || page?.id !== start.id ||
         page.requestId !== start.requestId || page.share || !page.autoShare ||
-        page.state === 'failed' || page.state === 'hidden') done()
+        page.state === 'failed' || page.state === 'expired') done()
     }
     const timer = setTimeout(done, start.state === 'displayed' ? 650 : 5000)
     const unsubscribe = useReceipts.subscribe(check)
+    const offStop = useAgentChatStore.subscribe((next, prev) => {
+      if (next.threadId !== threadId || !next.isOpen || (prev.isRunning && !next.isRunning)) done()
+    })
+    const offTab = useFileExplorerStore.subscribe(check)
     check()
+    // Re-measure a retained pane even when no resize or focus event fired.
+    if (start.state === 'hidden' && !document.hidden) {
+      window.dispatchEvent(new CustomEvent('workspace:browser-resync', { detail: start.id }))
+    }
   })
 }
 
@@ -296,9 +312,9 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
     const chat = useAgentChatStore.getState()
     const fx = useFileExplorerStore.getState()
     if (epoch !== foregroundEpoch || !threadId || threadId === 'new-chat' || chat.threadId !== threadId || !chat.isOpen || !fx.fxOpen ||
-      fx.fxCollapsed || fx.fxViewerCollapsed || document.hidden || document.querySelector('[data-browser-editor="active"]')) return
+      fx.fxCollapsed || fx.fxViewerCollapsed || document.querySelector('[data-browser-editor="active"]')) return
     const page = sharedPage()
-    return page?.state === 'displayed' ? page : undefined
+    return page?.retained || (page?.state === 'displayed' && !document.hidden) ? page : undefined
   }
   if (tool === 'browser_annotate' || tool === 'browser_select') {
     const chat = useAgentChatStore.getState()
@@ -313,12 +329,22 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
     if (selection && params.viewId === undefined) return selection
     if (!params.viewId) throw new Error('请用户允许 Agent 标注，或用全部权限共享网页并提供 viewId。')
   }
-  if (tool === 'browser_read' && threadId && !sharedPage()) await waitForAccess(threadId, epoch)
+  // Only passive requests may wait across transient occlusion. Never queue
+  // an input event, follow a tab switch or substitute a different viewId.
+  if ((tool === 'browser_read' || tool === 'browser_snapshot') && threadId && !sharedPage()) {
+    const running = useAgentChatStore.getState().isRunning
+    await waitForAccess(threadId, epoch)
+    if (running && !useAgentChatStore.getState().isRunning) throw new Error('当前回复已结束，网页请求已取消。')
+  }
   const page = current()
   if (!api || !threadId || !page?.share) {
     const tab = threadId === pageOwner() && epoch === foregroundEpoch && foregroundPage()
-    if (!tab || tab.state === 'hidden' || document.hidden) throw new Error('当前对话的网页不可见，请切回网页。')
+    if (!tab) throw new Error('当前对话的浏览器标签已切换或关闭，请重新读取当前页。')
+    if (document.querySelector('[data-browser-editor="active"]')) throw new Error('当前正在标注，请先退出标注再操作网页。')
     if (tab.state === 'failed') throw new Error('网页加载失败，请检查页面提示。')
+    if (!tab.autoShare && !tab.share) throw new Error('当前标签已停止共享，请等待用户重新开启。')
+    if (document.hidden) throw new Error('后台网页尚未就绪，请稍后重新读取当前页。')
+    if (tab.state === 'hidden') throw new Error('浏览器面板被遮挡或尚未恢复显示，请检查弹窗或展开面板。')
     if (tab.state !== 'displayed' || (tab.autoShare && !tab.share)) throw new Error('网页正在加载或同步共享，请稍后重新读取。')
     if (tab.share) throw new Error('当前对话的网页暂不可操作，请恢复可见窗口。')
     throw new Error('当前标签已停止共享，请等待用户重新开启。')
@@ -366,7 +392,8 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
   }) : undefined
   let result
   try {
-    result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click })
+    result = await api.assist({ id, owner, revision, requestId, threadId, action: 'assist', operation, viewId, ...click,
+      ...(operation === 'snapshot' && params.take_screenshot_afterwards === true && { screenshot: true }) })
   } finally {
     unsubscribe?.()
   }
@@ -376,8 +403,8 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
     const expected = result.navigation === 'newTab'
       ? dest?.id === result.destinationId && child?.openerId === id && foregroundEpoch === epoch + 1
       : dest?.id === id && dest.requestId === requestId && foregroundEpoch === epoch
-    if (expected && dest && dest.owner === owner && pageOwner() === threadId && !document.hidden &&
-      dest.state !== 'hidden' && dest.autoShare && (!dest.share || dest.share.control === 'active')) {
+    if (expected && dest && dest.owner === owner && pageOwner() === threadId &&
+      dest.autoShare && (!dest.share || dest.share.control === 'active')) {
       return { status: 'navigated', navigation: result.navigation }
     }
     return { status: 'unverified' }
@@ -412,8 +439,9 @@ export async function assistBrowser(tool: 'browser_read' | 'browser_fill' | 'bro
     } })
   }
   // Never forward a host-only capture (even on an unexpected IPC response).
-  const { selection: _private, destinationId: _tab, returnToOpener: _opener, ...publicResult } = result
-  return { ...publicResult, viewId, access }
+  const { screenshotJpeg, selection: _private, destinationId: _tab, returnToOpener: _opener, ...publicResult } = result
+  return { ...publicResult, viewId, access,
+    ...(operation === 'snapshot' && params.take_screenshot_afterwards === true && screenshotJpeg && { screenshotJpeg }) }
 }
 
 type FileBridge = { fs: { stat(path: string): Promise<{ ok: boolean; size: number; mtime: number }> } }
@@ -435,7 +463,7 @@ export async function present(tool: string, params: Record<string, unknown>, own
     const id = openBrowser(target)
     const active = () => {
       const fx = useFileExplorerStore.getState()
-      return foreground(allowShared) && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+      return !document.hidden && foreground(allowShared) && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
     }
     return { display: await waitForDisplay(id, target, active) }
   }

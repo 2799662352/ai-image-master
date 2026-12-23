@@ -49,12 +49,28 @@ describe('foreground browser receipts', () => {
     expect((await b.pending).state).toBe('failed')
   })
 
+  it('keeps the original delivery through same-document history rewrites while loading', async () => {
+    const a = setup()
+    displayStatus({ ...a.status, documentRevision: 2, loading: true }, true)
+    displayStatus({ ...a.status, documentRevision: 2, revision: 3, loading: true }, true)
+    displayStatus({ ...a.status, documentRevision: 2, revision: 4, url: target.url + '?page=1' }, true)
+    expect((await a.pending).state).toBe('displayed')
+  })
+
+  it('reports loading instead of an expired grant for a slow page', async () => {
+    vi.useFakeTimers()
+    const a = setup()
+    displayStatus({ ...a.status, loading: true }, true)
+    await vi.advanceTimersByTimeAsync(301)
+    expect((await a.pending).state).toBe('loading')
+  })
+
   it('settles once on timeout, even if a success arrives late', async () => {
     vi.useFakeTimers()
     const a = setup()
     await vi.advanceTimersByTimeAsync(301)
     displayStatus(a.status, true)
-    expect((await a.pending).state).toBe('expired')
+    expect((await a.pending).state).toBe('requested')
   })
 
   it('keeps a delivered URL attached across a server-side redirect', async () => {

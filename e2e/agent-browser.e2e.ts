@@ -540,14 +540,11 @@ test('current page sharing defaults to full access, stays continuous and remains
       return page.evaluate(() => (window as any).sharedReply)
     }
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
-    const full = async () => {
-      const stop = page.getByRole('button', { name: '停止共享', exact: true })
-      if (await stop.count() === 0) {
-        // An opened page shares automatically. Give that request a beat before
-        // falling back to the explicit control used after the user pressed Stop.
-        try { await stop.waitFor({ state: 'visible', timeout: 500 }) }
-        catch { await click('共享当前页给 Agent') }
-      }
+    const full = async (restart = false) => {
+      // Re-enable only after an explicit stop. A slow auto-share must pass
+      // on its own, without racing a disappearing button or masking a bug.
+      if (restart) await click('共享当前页给 Agent')
+      await expect(page.getByRole('button', { name: '停止共享', exact: true })).toBeVisible({ timeout: 12000 })
       if (await page.getByRole('button', { name: '交还 Agent · 全部权限', exact: true }).count()) {
         await click('交还 Agent · 全部权限')
       } else if (await page.getByRole('button', { name: '恢复共享 · 全部权限', exact: true }).count()) {
@@ -557,8 +554,8 @@ test('current page sharing defaults to full access, stays continuous and remains
       }
       await expect(page.getByText('Agent 全部权限')).toBeVisible()
     }
-    const share = async () => {
-      await full()
+    const share = async (restart = false) => {
+      await full(restart)
       if (await page.getByRole('button', { name: '改为只读', exact: true }).count()) await click('改为只读')
       await expect(page.getByText('Agent 只读')).toBeVisible()
     }
@@ -826,7 +823,7 @@ test('current page sharing defaults to full access, stays continuous and remains
     }
     await click('停止共享')
     expect((await tool('browser_read')).ok).toBe(false)
-    await share()
+    await share(true)
     await electronApp.evaluate(async ({ BrowserWindow }) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
       const guest = host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'Shared fixture') as any
@@ -873,7 +870,7 @@ test('current page sharing defaults to full access, stays continuous and remains
     await expect(preview).toHaveCount(0)
     expect((await revoked).result.status).toBe('blocked')
     expect(await guest('hits.length')).toBe(countBeforeAnnotation)
-    await share()
+    await share(true)
     const ratio = await viewport.evaluate(el => el.clientWidth / el.clientHeight)
     await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => {
       const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
@@ -964,7 +961,7 @@ test('video links open inside the workspace and return to their still-shared ope
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     if (req.url !== '/') return res.end('<title>Player</title><p>Now playing ' + req.url + '</p>')
-    res.end('<title>List</title><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
+    res.end('<title>List</title><script>history.replaceState({}, "", location.href)</script><div style="width:108px"><a target="_blank" href="/one">第一条会换行的视频标题</a></div>' +
       '<button onclick="window.open(\'/two\')">第二条</button>' +
       '<a href="/three">第三条</a><a target="_blank" href="/manual">手动</a>' +
       '<button style="position:fixed;bottom:11px;left:calc(50% + 36px);width:48px" aria-pressed="false" onclick="this.setAttribute(\'aria-pressed\',\'true\')">底部</button>' +
@@ -1024,18 +1021,59 @@ test('video links open inside the workspace and return to their still-shared ope
       return
     }
     expect((await tool('browser_open', { url })).display.state).toBe('displayed')
+    // A foreground-only snapshot arriving during a short overlay must wait
+    // for the original tab, even without a window resize or a new grant.
+    const original = await tool('browser_read')
+    const shot = await tool('browser_snapshot', { viewId: original.viewId, take_screenshot_afterwards: true })
+    expect(shot.screenshotJpeg?.startsWith('/9j/')).toBe(true)
+    await page.evaluate(() => {
+      const cover = document.createElement('dialog')
+      cover.id = 'transient-cover'
+      document.body.append(cover)
+      cover.showModal()
+      window.dispatchEvent(new Event('workspace:overlay'))
+    })
+    const isVisible = () => electronApp.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      return host.contentView.children.find((v: any) => v.webContents?.getTitle() === 'List')?.getVisible()
+    })
+    await expect.poll(isVisible).toBe(false)
+    const pending = tool('browser_snapshot', { viewId: original.viewId })
+    await page.waitForTimeout(250)
+    await page.evaluate(() => document.getElementById('transient-cover')?.remove())
+    expect((await pending).elements.some((e: any) => e.label.startsWith('第一条'))).toBe(true)
+    const minimize = (value: boolean) => electronApp.evaluate(({ BrowserWindow }, value) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/renderer/index.html'))!
+      if (value) host.minimize()
+      else host.restore()
+    }, value)
     for (const [name, path, mode] of [['第一条', 'one', 'newTab'], ['第二条', 'two', 'newTab'], ['第三条', 'three', 'sameTab']]) {
+      if (path === 'one') {
+        await minimize(true)
+        await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+          .some(w => w.isMinimized()))).toBe(true)
+      }
       const { viewId, access } = await tool('browser_read')
       expect(access).toBe('full')
       const { snapshotId, elements } = await tool('browser_snapshot', { viewId })
       const control = elements.find((e: any) => e.label.startsWith(name))
       expect(control, JSON.stringify(elements)).toBeDefined()
       const click = tool('browser_click', { viewId, snapshotId, target: control.ref })
-      await expect(page.getByText(/Agent 即将点击/)).toBeVisible()
+      if (path !== 'one') await expect(page.getByText(/Agent 即将点击/)).toBeVisible()
       expect(await click).toEqual({ status: 'navigated', navigation: mode })
       await expect(page.getByRole('textbox', { name: '网址' })).toHaveValue(url + path)
       const player = await tool('browser_read')
       expect(player.untrustedText).toContain('Now playing /' + path)
+      if (path === 'one') {
+        const capture = await tool('browser_snapshot', { viewId: player.viewId, take_screenshot_afterwards: true })
+        expect(capture.screenshotJpeg?.startsWith('/9j/')).toBe(true)
+        expect(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+          .some(w => w.isMinimized()))).toBe(true)
+        await minimize(false)
+        await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+          .some(w => w.isMinimized()))).toBe(false)
+        expect((await tool('browser_read')).viewId).toBe(player.viewId)
+      }
       expect(player.viewId).not.toBe(viewId)
       expect(player.access).toBe('full')
       expect(await tool('browser_back', { viewId: player.viewId })).toMatchObject({ status: 'navigated' })

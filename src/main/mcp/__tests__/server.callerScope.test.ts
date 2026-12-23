@@ -40,6 +40,7 @@ interface Harness {
 
 async function boot(
   resolve: (caller: CodexToolCaller) => ToolThreadResolution | undefined,
+  result: Record<string, unknown> = { ok: true },
 ): Promise<Harness> {
   const sent: AgentToolRequest[] = []
   let runtimeRef: NonNullable<McpRuntime> | null = null
@@ -49,7 +50,7 @@ async function boot(
       send: (_channel: string, request: AgentToolRequest) => {
         sent.push(request)
         queueMicrotask(() =>
-          runtimeRef?.router.handleRendererResponse({ id: request.id, ok: true, result: { ok: true } }),
+          runtimeRef?.router.handleRendererResponse({ id: request.id, ok: true, result }),
         )
       },
     },
@@ -112,7 +113,7 @@ async function callTool(
   name: string,
   args: Record<string, unknown>,
   meta?: Record<string, unknown>,
-): Promise<void> {
+): Promise<string> {
   const res = await post(h, sessionId, {
     jsonrpc: '2.0',
     id: nextId++,
@@ -124,6 +125,7 @@ async function callTool(
   // handler has returned — reading it to the end is how we wait for the call.
   const text = await res.text()
   expect(text, `${name} should not fail`).not.toContain('"isError":true')
+  return text
 }
 
 /** `_meta` exactly as codex 0.169.0 sends it (see scripts/smoke-mcp-thread-meta.ts). */
@@ -171,6 +173,20 @@ describe('real MCP server: a tool call is attributed to the chat that made it', 
     const request = h.sent.find((r) => r.toolName === tool)
     expect(request, `${tool} should have been delegated to the renderer`).toBeDefined()
     expect(request!.threadId).toBe('db-chat-A')
+  })
+
+  it('returns requested screenshots once, as MCP image content only', async () => {
+    const h = await boot(ownThreadOnly({ 'codex-A': 'db-chat-A' }), { screenshotJpeg: 'YWJjZA==', elements: [] })
+    const session = await openSession(h)
+    const args = { viewId: 'd95da0c1-6631-4fe5-8c56-93a5067a8c05' }
+    const snapshot = (flag?: boolean) => callTool(h, session, 'browser_snapshot',
+      { ...args, take_screenshot_afterwards: flag }, plainMeta('codex-A'))
+    expect(await snapshot()).not.toContain('YWJjZA==')
+    expect(await snapshot(false)).not.toContain('YWJjZA==')
+    const response = await snapshot(true)
+    expect(response).toContain('"mimeType":"image/jpeg"')
+    expect(response.match(/YWJjZA==/g)).toHaveLength(1)
+    expect(response).not.toContain('screenshotJpeg')
   })
 
   it('two chats calling the same tool through one server each get their own chat', async () => {

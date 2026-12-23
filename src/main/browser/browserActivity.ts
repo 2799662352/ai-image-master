@@ -239,6 +239,8 @@ export class BrowserActivity {
 
   constructor(private wc: WebContents, private takeOver: () => void) {}
 
+  isActive() { return this.visible }
+
   set(show: boolean) {
     if (this.visible === show || this.wc.isDestroyed()) return
     this.visible = show

@@ -10,6 +10,7 @@ files:
   - dist/**/*
   - "!dist/win-unpacked/**"
   - package.json
+  - LICENSE-DeepSeek-Harness.txt
   - "!**/*.ts"
   - "!**/*.tsx"
   - "!**/*.map"

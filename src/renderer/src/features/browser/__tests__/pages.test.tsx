@@ -104,6 +104,71 @@ describe('foreground shared browser', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it('waits for the retained snapshot view after temporary occlusion, without queueing a click', async () => {
+    const status = { ...open(), share: { ...share, access: 'full' as const } }
+    chat.setState({ isRunning: true })
+    displayStatus(status, true)
+    displayStatus(status, false)
+    const args = { viewId: share.viewId }
+    const pending = assistBrowser('browser_snapshot', args, 'a')
+    await expect(assistBrowser('browser_click', { ...args, snapshotId: 'last', target: 'e1' }, 'a')).rejects.toThrow('遮挡')
+    expect(assist).not.toHaveBeenCalled()
+    assist.mockResolvedValueOnce({ elements: [], snapshotId: 'fresh' })
+    displayStatus(status, true)
+    await expect(pending).resolves.toMatchObject({ snapshotId: 'fresh' })
+    expect(assist).toHaveBeenCalledOnce()
+  })
+
+  it('retains a minimized tab, sending pixels only on request and never after takeover', async () => {
+    const full = { ...share, access: 'full' as const }
+    const status = { ...open(), visible: false, retained: true, share: full }
+    displayStatus(status, true)
+    const result = { elements: [], screenshotJpeg: 'jpeg' }
+    const args = { viewId: share.viewId, take_screenshot_afterwards: true }
+    assist.mockResolvedValueOnce(result)
+    expect(await assistBrowser('browser_snapshot', { viewId: share.viewId }, 'a')).not.toHaveProperty('screenshotJpeg')
+    assist.mockResolvedValueOnce(result)
+    expect(await assistBrowser('browser_snapshot', args, 'a')).toMatchObject(result)
+    expect(assist).toHaveBeenLastCalledWith(expect.objectContaining({ screenshot: true }))
+    assist.mockResolvedValueOnce(result)
+    const pending = assistBrowser('browser_snapshot', args, 'a')
+    displayStatus({ ...status, share: { ...full, viewId: 'manual', control: 'manual' } }, true)
+    await expect(pending).rejects.toThrow('切换')
+    await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('接管')
+  })
+
+  it('does not wait for a live page during frozen annotation or continue a stopped turn', async () => {
+    const status = open()
+    chat.setState({ isRunning: true })
+    displayStatus(status, false)
+    const frozen = document.createElement('div')
+    frozen.dataset.browserEditor = 'active'
+    document.body.append(frozen)
+    try {
+      await expect(assistBrowser('browser_read', {}, 'a')).rejects.toThrow('标注')
+    } finally { frozen.remove() }
+    const pending = assistBrowser('browser_read', {}, 'a')
+    chat.setState({ isRunning: false })
+    displayStatus({ ...status, share }, true)
+    await expect(pending).rejects.toThrow('回复已结束')
+    expect(assist).not.toHaveBeenCalled()
+  })
+
+  it('rejects a different view on restore and never follows another tab while waiting', async () => {
+    const status = { ...open(), share: { ...share, access: 'full' as const } }
+    displayStatus(status, false)
+    const pending = assistBrowser('browser_snapshot', { viewId: share.viewId }, 'a')
+    displayStatus({ ...status, share: { ...status.share, viewId: 'new' } }, true)
+    await expect(pending).rejects.toThrow('重新读取')
+    displayStatus(status, false)
+    const read = assistBrowser('browser_read', {}, 'a')
+    files.setState({ activeTabId: null })
+    files.setState({ activeTabId: status.id })
+    displayStatus(status, true)
+    await expect(read).rejects.toThrow('切换')
+    expect(assist).not.toHaveBeenCalled()
+  })
+
   it('follows the actual child, returns to its opener, and drops unrelated native events', async () => {
     const status = open()
     const full = { ...share, access: 'full' as const }

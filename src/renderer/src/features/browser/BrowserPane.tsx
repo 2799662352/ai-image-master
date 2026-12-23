@@ -87,7 +87,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   const uncovered = useRef(false)
   const canShow = () => {
     const fx = useFileExplorerStore.getState()
-    return uncovered.current && !document.hidden && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
+    return uncovered.current && (!document.hidden || target.kind === 'web') && fx.activeTabId === id && fx.fxOpen && !fx.fxCollapsed && !fx.fxViewerCollapsed
   }
   const input = useRef<HTMLInputElement>(null)
   const blank = target.kind === 'web' && !target.url
@@ -115,7 +115,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
   // start sharing again in this tab.
   useEffect(() => {
     if (!autoShare || !api || blank || shot || capturing || !status || status.requestId !== requestId ||
-      !status.ready || !status.visible || status.loading || status.error || status.share) return
+      !status.ready || (!status.visible && !status.retained) || status.loading || status.error || status.share) return
     const attempt = requestId + ':' + status.revision
     if (autoShareAttempt.current === attempt) return
     autoShareAttempt.current = attempt
@@ -148,7 +148,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       // ResizeObserver and visibility changes update immediately. For unrelated
       // overlay transitions, cap fallback hit-testing instead of polling at 60Hz.
       const { x, y, width, height } = node.getBoundingClientRect()
-      const covered = document.hidden || width < 4 || height < 4 ||
+      const covered = (document.hidden && target.kind !== 'web') || width < 4 || height < 4 ||
         Array.from(document.querySelectorAll('[role="dialog"]:not([aria-hidden="true"],[hidden]),dialog[open],[data-workspace-menu]')).some(dialog => {
           const r = dialog.getBoundingClientRect()
           return r.width > 0 && r.height > 0 && r.left < x + width && r.right > x
@@ -183,7 +183,8 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
     }
     const schedule = () => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(sync)
+      if (document.hidden) sync()
+      else frame = requestAnimationFrame(sync)
     }
     // When a previously occluded window is restored the DOM rectangle may
     // be identical. Push a new show receipt anyway, including its current DPI.
@@ -191,6 +192,10 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       previous = 'restore'
       sync()
     }
+    const resyncTab = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === id && useFileExplorerStore.getState().activeTabId === id) resync()
+    }
+    window.addEventListener('workspace:browser-resync', resyncTab)
     const resize = new ResizeObserver(schedule)
     resize.observe(node)
     window.addEventListener('resize', schedule)
@@ -203,6 +208,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       stopped = true
       uncovered.current = false
       markDisplay(id, requestId, 'hidden')
+      window.removeEventListener('workspace:browser-resync', resyncTab)
       resize.disconnect()
       window.removeEventListener('resize', schedule)
       document.removeEventListener('visibilitychange', resync)
