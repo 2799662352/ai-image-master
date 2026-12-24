@@ -149,6 +149,14 @@ const ownThreadOnly = (map: Record<string, string>) =>
 describe('real MCP server: a tool call is attributed to the chat that made it', () => {
   it.each([
     ['director_capture', { mode: 'view' }],
+    ['generate_3d', { prompt: '一盏台灯', estimateOnly: true }],
+    ['import_3d_asset', { path: '/workspace/desk.glb' }],
+    ['list_3d_models', {}],
+    ['list_3d_assets', {}],
+    ['check_3d_task', {id:'d95da0c1-6631-4fe5-8c56-93a5067a8c05'}],
+    ['inspect_3d_asset', {id:'d95da0c1-6631-4fe5-8c56-93a5067a8c05'}],
+    ['optimize_3d_asset', {id:'d95da0c1-6631-4fe5-8c56-93a5067a8c05',ratio:0.5}],
+    ['place_3d_asset', {id:'d95da0c1-6631-4fe5-8c56-93a5067a8c05',target:'director'}],
     ['canvas_snapshot', {}],
     ['present', { files: [{ path: '/work/提案.html' }], open: true }],
     ['browser_open', { url: 'http://localhost:4173' }],

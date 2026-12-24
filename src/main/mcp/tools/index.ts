@@ -1,3 +1,4 @@
+import { registerHy3dTools } from './hy3dTools'
 import { registerAskTools } from './askTools'
 import { registerAudioTools } from './audioTools'
 import { registerCanvasTools } from './canvasTools'
@@ -58,6 +59,7 @@ export function registerTools(
 ): void {
   const scoped = withToolCallerScope(server, options?.pinnedThreadId)
   registerImageTools(scoped, router)
+  registerHy3dTools(scoped, router)
   registerVideoTools(scoped, router)
   registerVideoWorkbenchTools(scoped, router)
   registerAudioTools(scoped, router)

@@ -95,6 +95,7 @@ interface Props {
   /** 截图回调;不传则默认下载 PNG. */
   onCapture?: (shots: DirectorCaptureShot[]) => void;
   onClose: () => void;
+  studioProject?: import('../../../../features/director-launcher/mount').StudioProject;
 }
 
 function downloadDataUrl(dataUrl: string, filename: string): void {
@@ -112,6 +113,7 @@ export default function DirectorEditor({
   theme = 'default',
   onCapture,
   onClose,
+  studioProject,
 }: Props) {
   const stageRef = useRef<DirectorStageHandle>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -594,11 +596,9 @@ export default function DirectorEditor({
   const markSaved = useCallback(() => {
     savedSnapRef.current = projectHash();
   }, [projectHash]);
-  /** 场景就绪:记基线 + 把 handle 注册进 directorBridge(agent 控制通路). */
-  const handleStageReady = useCallback(() => {
-    markSaved();
-    directorBridge.setHandle(stageRef.current);
-  }, [markSaved]);
+  /** 工作台工程恢复完成后再通知 Agent，避免恢复和导入同时修改舞台。 */
+  const [restoring, setRestoring] = useState(!!studioProject?.initial);
+  const [savingStudio, setSavingStudio] = useState(false);
   useEffect(() => () => directorBridge.clearHandle(), []);
   const isDirty = useCallback(() => {
     if (savedSnapRef.current == null) return false; // 场景尚未就绪
@@ -609,9 +609,9 @@ export default function DirectorEditor({
    * 「保存工程」= 序列化整个可编辑场景(模型/位姿/动画状态/机位/相机/灯光/
    * 运镜关键帧/全景来源)为 .json 下载,区别于「保存截图」(导出 PNG)。
    */
-  const saveProject = useCallback(() => {
+  const saveProject = useCallback(async () => {
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!stage) return false;
     const scene = stage.serializeScene();
     const project = {
       app: 'director',
@@ -624,14 +624,32 @@ export default function DirectorEditor({
       scene,
     };
     const json = JSON.stringify(project, null, 2);
+    if (studioProject) {
+      if (restoring || savingStudio) return false;
+      setSavingStudio(true);
+      try {
+        await studioProject.save(json);
+        markSaved();
+        return true;
+      } catch {
+        alert('无法保存到 3D 工作台，请检查磁盘空间。场景已保留。');
+        return false;
+      } finally {
+        setSavingStudio(false);
+      }
+    }
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     downloadDataUrl(url, `director-project-${Date.now()}.json`);
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     markSaved();
-  }, [entry, lens, resolution, markSaved]);
+  }, [entry, lens, resolution, markSaved, studioProject, restoring, savingStudio]);
 
   /** 关闭导演台:有未保存更改先确认,避免误点 × 丢工程. */
-  const requestClose = useCallback(() => {
+  const requestClose = useCallback(async () => {
+    if (studioProject) {
+      if (await saveProject()) onClose();
+      return;
+    }
     if (
       isDirty() &&
       !window.confirm(
@@ -640,7 +658,7 @@ export default function DirectorEditor({
     )
       return;
     onClose();
-  }, [isDirty, onClose]);
+  }, [isDirty, onClose, studioProject, saveProject]);
 
   // 窗口关闭/刷新兜底:有未保存更改时弹系统级确认。
   useEffect(() => {
@@ -716,6 +734,23 @@ export default function DirectorEditor({
     },
     [restorePanorama, markSaved],
   );
+
+  const handleStageReady = useCallback(async () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (studioProject?.initial) {
+      try {
+        await openProjectFile(new File([studioProject.initial], 'studio.json', { type: 'application/json' }));
+      } catch {
+        alert('上次保存的工程暂时无法恢复。');
+      } finally {
+        setRestoring(false);
+      }
+    }
+    if (stage !== stageRef.current) return;
+    markSaved();
+    directorBridge.setHandle(stage);
+  }, [studioProject, openProjectFile, markSaved]);
 
   // ── 录制导出:把关键帧运镜结果下载为视频 ──
   const onExported = useCallback((res: RecordResult) => {
@@ -858,8 +893,8 @@ export default function DirectorEditor({
         <div style={styles.brand}>
           <strong style={{ color: '#22d3ee', letterSpacing: 1 }}>Director</strong>
           <span style={{ opacity: 0.7 }}>导演台</span>
-          <button style={styles.ghostBtn} onClick={saveProject} title="保存整个场景(模型/位姿/机位/相机/灯光)为 .json 工程文件">
-            💾 保存工程
+          <button style={styles.ghostBtn} onClick={saveProject} disabled={savingStudio || restoring} title={studioProject ? '保存当前机位、模型和光照到 3D 工作台' : '保存整个场景为 .json 工程文件'}>
+            {studioProject ? restoring ? '正在恢复…' : savingStudio ? '保存中…' : '保存到工作台' : '💾 保存工程'}
           </button>
           <button
             style={styles.ghostBtn}
@@ -921,7 +956,7 @@ export default function DirectorEditor({
           <button style={styles.ghostBtn} onClick={toggleMainFull} title="主页面全屏">
             {mainFull ? '🗗 退出全屏' : '⛶ 全屏'}
           </button>
-          <button style={styles.closeBtn} onClick={requestClose} aria-label="关闭">
+          <button style={styles.closeBtn} disabled={savingStudio || restoring} onClick={requestClose} aria-label="关闭">
             ×
           </button>
         </div>

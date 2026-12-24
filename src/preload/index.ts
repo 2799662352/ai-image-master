@@ -582,6 +582,7 @@ export type {
 }
 
 export interface ElectronAPI {
+  hy3d: import('../shared/hy3d').HyBridge
   agentBrowser: import('../shared/agentBrowser').BrowserBridge
   isElectron: boolean
   // AI Skills
@@ -1105,6 +1106,7 @@ function safeOnWithCleanup<T>(
  * 所有方法都通过 IPC 与主进程通信
  */
 const electronAPI: ElectronAPI = {
+  hy3d: { request: (cmd) => safeInvoke('hy3d:request', cmd) },
   agentBrowser: {
     request: command => safeInvoke('agent-browser:request', command),
     assist: command => safeInvoke('agent-browser:request', command),

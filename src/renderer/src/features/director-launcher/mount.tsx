@@ -41,7 +41,12 @@ export function closeDirectorOverlay(): void {
   }, 0)
 }
 
-export function openDirectorOverlay(): void {
+export interface StudioProject {
+  initial?: string
+  save: (json: string) => Promise<void>
+}
+
+export function openDirectorOverlay(studioProject?:StudioProject): void {
   if (root) return
   host = document.createElement('div')
   host.id = 'director-overlay-root'
@@ -61,7 +66,7 @@ export function openDirectorOverlay(): void {
     >
       <DirectorErrorBoundary>
         <Suspense fallback={<div style={{ color: '#71717a', fontSize: 14 }}>导演台加载中…</div>}>
-          <DirectorEditor entry="native" onClose={closeDirectorOverlay} />
+          <DirectorEditor entry="native" studioProject={studioProject} onClose={closeDirectorOverlay} />
         </Suspense>
       </DirectorErrorBoundary>
     </div>,

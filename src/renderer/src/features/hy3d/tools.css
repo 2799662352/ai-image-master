@@ -1,0 +1,522 @@
+/* Tool rail remains attached to the standalone viewport. */
+.im3 {
+  --tool-accent: #bda9ff;
+  --tool-edge: #ffffff20;
+  --tool-bg: #131315;
+  --tool-panel: #202023;
+  --tool-width: clamp(318px, 24vw, 386px);
+}
+.im3 .im3-library {
+  white-space: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.im3 .im3-library button {
+  padding: 6px 10px;
+}
+.im3 .im3-library svg {
+  flex: none;
+}
+.im3 .im3-now {
+  max-width: 25vw;
+}
+.im3 .im3-settings {
+  z-index: 65000;
+}
+.im3 .im3-dialog {
+  width: min(410px, 90vw);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  border-radius: 14px;
+  color: #eee;
+  background: var(--tool-panel);
+  border: 1px solid var(--tool-edge);
+}
+.im3 .im3-dialog p {
+  font-size: 12px;
+  color: var(--muted3);
+  margin: 2px 0;
+}
+.im3 .im3-dialog button {
+  background: #ffffff09;
+  border: 1px solid var(--tool-edge);
+  color: inherit;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.im3 .im3-dialog .im3-hrow > button {
+  display: flex;
+  align-items: center;
+}
+.im3 .im3-dialog [role='alert'],
+.im3 .im3-tools [role='alert'] {
+  color: #ffab9e;
+}
+.im3 .im3-tools nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #151517;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--tool-edge);
+  margin-bottom: 10px;
+}
+.im3 .im3-tools nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #babac2;
+  background: transparent;
+  border: none;
+  padding: 8px 2px;
+  min-width: 0;
+  cursor: pointer;
+}
+.im3 .im3-tools nav button:hover {
+  background: #ffffff0e;
+}
+.im3 .im3-tools nav button[aria-pressed='true'] {
+  background: #343039;
+  color: #ebe5ff;
+}
+.im3 .im3-tools nav button[aria-pressed='true'] svg {
+  color: var(--tool-accent);
+}
+.im3 .im3-task {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: #ededee;
+  font:
+    12px/1.55 system-ui,
+    sans-serif;
+}
+.im3 .im3-task strong,
+.im3 .im3-dialog strong {
+  font-weight: 550;
+  font-size: 14px;
+}
+.im3 .im3-task p {
+  margin: 0;
+  font-size: 12px;
+  color: #aaaab0;
+  white-space: normal;
+}
+.im3 .im3-task label:not(.im3-flag),
+.im3 .im3-dialog label:not(.im3-flag) {
+  display: grid;
+  gap: 5px;
+  color: #c0c0c7;
+}
+.im3 .im3-task button,
+.im3 .im3-tools button,
+.im3 .im3-dialog button {
+  margin: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.im3 .im3-task button {
+  background: #ffffff06;
+  border: 1px solid var(--tool-edge);
+  border-radius: 7px;
+  justify-content: center;
+  padding: 7px 8px;
+}
+.im3 .im3-task .im3-hrow button {
+  padding: 4px;
+  min-width: 25px;
+  width: 26px;
+  min-height: 26px;
+  background: none;
+  border: none;
+}
+.im3 .im3-task :is(input:not([type='checkbox'], [type='file']), select, textarea),
+.im3-dialog input:not([type='checkbox']) {
+  width: 100%;
+  margin: 0;
+  padding: 7px 8px;
+  color: #f0f0f1;
+  font: inherit;
+  background: var(--tool-bg);
+  border: 1px solid var(--tool-edge);
+  border-radius: 7px;
+  min-width: 0;
+  accent-color: var(--tool-accent);
+}
+.im3 .im3-task input[type='range'] {
+  padding: 4px 0;
+  cursor: pointer;
+}
+.im3 .im3-task textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+.im3 .im3-task input[type='checkbox'] {
+  accent-color: var(--tool-accent);
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+}
+.im3 .im3-flag,
+.im3 .im3-pills,
+.im3 .im3-pay {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.im3 .im3-flag {
+  cursor: pointer;
+}
+.im3 .im3-flag:has(:disabled) {
+  opacity: 0.5;
+}
+.im3 .im3-pills > * {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.im3 .im3-pills > .im3-flag {
+  flex: 0 1 auto;
+  margin-right: 6px;
+}
+.im3 .im3-formats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+}
+.im3 .im3-task .im3-formats button {
+  min-width: 0;
+  padding: 6px 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.im3 .im3-rig-size {
+  background: var(--tool-bg);
+  border: 1px solid var(--tool-edge);
+  border-radius: 8px;
+  padding: 10px;
+  display: grid;
+  gap: 7px;
+}
+.im3 .im3-rig-size strong {
+  font-size: 12px;
+}
+.im3 .im3-rig-size[data-over='true'] strong {
+  color: #ffc396;
+}
+.im3 .im3-quick-export {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.im3 .hp-files .im3-quick-export button {
+  background: var(--tool-panel);
+  border: 1px solid var(--tool-edge);
+  justify-content: center;
+}
+.im3 .hp-files h3 {
+  margin: 4px 0;
+}
+.im3 .hp-files small {
+  font-size: 11px;
+}
+.im3 .im3-task :is(.im3-pills, .im3-formats) button[aria-pressed='true'] {
+  background: #a986ff22;
+  border-color: #bb9dfc66;
+  color: #d8c9ff;
+}
+.im3 .im3-task button:enabled:hover {
+  background: #ffffff14;
+}
+.im3 .im3-task button.im3-accent,
+.im3 .im3-dialog button.im3-accent {
+  background: #d4c6ff;
+  color: #1d1533;
+  border-color: transparent;
+  font-weight: 600;
+  min-height: 36px;
+}
+.im3 .im3-task button.im3-accent:hover:enabled {
+  background: #e7deff;
+}
+.im3 .im3-pay {
+  justify-content: space-between;
+  color: #aaaab1;
+}
+.im3 .im3-pay button {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--tool-accent);
+  width: auto;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.im3 .im3-task summary {
+  cursor: pointer;
+  color: #bbbcc4;
+}
+.im3 .im3-task details[open] summary {
+  margin-bottom: 6px;
+}
+.im3 .im3-task .hy3d-views {
+  margin: 0;
+}
+.im3 .im3-task .hy3d-views__grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.im3 .im3-task .hy3d-views__grid button {
+  padding: 1px 2px;
+  grid-template-rows: 35px 22px;
+  min-width: 0;
+}
+.im3 .im3-task .hy3d-views__grid img {
+  max-width: 100%;
+  height: 34px;
+}
+.im3 .im3-task .hy3d-views__grid button[aria-pressed='true'] {
+  background: #a986ff22;
+  border-color: var(--tool-accent);
+  color: #ded4ff;
+}
+.im3 .im3-task .hy3d-views__tools > * {
+  width: auto;
+  font-size: 11px;
+}
+.im3 .im3-task .im3-add {
+  width: 65px;
+  border-style: dashed;
+}
+.im3 .im3-tools .im3-thumb button {
+  width: 21px;
+  min-width: 21px;
+  min-height: 21px;
+  padding: 2px;
+  background: #101012;
+}
+.im3 .im3-task button[hidden],
+.im3-pick button[hidden] {
+  display: none !important;
+}
+.im3 .im3-task button:disabled {
+  cursor: default;
+}
+.im3 .im3-tools .hp-primary {
+  justify-content: center;
+  margin-top: 5px;
+}
+.im3 .hp-stage .im3-bones {
+  position: absolute;
+  top: 78px;
+  left: 14px;
+  min-height: 29px;
+  font-size: 12px;
+}
+.im3-player {
+  position: absolute;
+  bottom: 61px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(510px, 95%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #111115e8;
+  border: 1px solid var(--tool-edge);
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.im3-player input {
+  flex: 1;
+  min-width: 40px;
+  accent-color: var(--tool-accent);
+}
+.im3-player select {
+  max-width: 26%;
+  background: #252528;
+  color: #fff;
+  padding: 5px;
+  border-radius: 4px;
+}
+.im3-player output {
+  min-width: 42px;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 941px) {
+  .im3 .im3-embed:not(.hp-focus) main {
+    grid-template-columns: minmax(0, 1fr) var(--tool-width);
+  }
+  .im3 .im3-embed:not(.hp-focus) footer {
+    margin-right: calc(var(--tool-width) + 14px);
+  }
+  .im3 .im3-composer {
+    padding-right: calc(var(--tool-width) + 14px);
+    width: min(100%, calc(800px + var(--tool-width) + 14px));
+  }
+  .im3 .im3-embed:not(.hp-focus) aside {
+    width: 100%;
+  }
+  .im3 .im3-composer:only-child {
+    padding-right: 0;
+  }
+}
+@media (max-width: 1240px) {
+  .im3 .im3-brand {
+    font-size: 13px;
+  }
+  .im3 .im3-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .im3 .im3-now {
+    justify-self: center;
+  }
+  .im3 .im3-library button {
+    padding: 5px 7px;
+  }
+}
+@media (max-width: 940px) {
+  .im3 .im3-library {
+    flex-wrap: wrap;
+  }
+  .im3 .im3-head {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .im3 .hp-info {
+    width: min(390px, 90vw) !important;
+  }
+}
+@container (width < 620px) {
+  .im3-player {
+    bottom: 101px;
+  }
+}
+
+.im3 .im3-task .hy3d-views__grid button {
+  display: grid;
+  gap: 0;
+}
+.im3 .im3-task .hy3d-views__grid img {
+  object-fit: contain;
+}
+.im3 .im3-task .im3-thumb {
+  flex: none;
+}
+.im3 .im3-task .hy3d-views__tools button[hidden] {
+  display: none !important;
+}
+.im3 .im3-task .hy3d-views__tools select {
+  width: auto;
+  max-width: 115px;
+}
+.im3 .im3-task .im3-pills select {
+  min-width: 68px;
+}
+.im3 .im3-task .im3-flag {
+  font-size: 12px;
+}
+.im3 .im3-task [role='alert'] {
+  overflow-wrap: anywhere;
+}
+.im3 .im3-task .im3-pills .im3-flag {
+  flex: 0 1 auto;
+}
+.im3 .im3-embed .hp-stage .im3-player {
+  bottom: 12px;
+  left: calc(100% - 12px);
+  transform: translateX(-100%);
+  width: min(365px, 37%);
+  padding: 3px 6px;
+  gap: 6px;
+}
+.im3 .im3-player input {
+  min-width: 0;
+}
+@container (width < 890px) {
+  .im3 .im3-embed .hp-stage .im3-player {
+    bottom: 58px;
+    width: min(380px, 92%);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+@container (width < 620px) {
+  .im3 .im3-embed .hp-stage .im3-player {
+    bottom: 96px;
+  }
+}
+.im3 .im3-enhance[open] {
+  display: grid;
+  gap: 8px;
+}
+.im3 .im3-crop {
+  display: block;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.im3 .im3-crop img {
+  display: block;
+  max-width: 100%;
+  max-height: 235px;
+  pointer-events: none;
+}
+.im3 .im3-tools .im3-crop {
+  user-select: none;
+}
+.im3 .im3-hub-generate {
+  width: min(680px, 92vw);
+  max-height: 90vh;
+}
+.im3 .im3-hub-generate .hy3d-views__grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.im3 .im3-hub-generate .im3-add {
+  height: 66px;
+  background: #ffffff08;
+}
+.im3 .im3-hub-generate .im3-pills button[aria-pressed='true'] {
+  background: #bda9ff2a;
+}
+.im3 .im3-hub-generate .im3-hrow button {
+  width: auto;
+  padding: 6px 10px;
+}
+.im3 .im3-hub-generate .im3-task label {
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .im3 .im3-hub-generate .hy3d-views__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1350px) {
+  .im3 .im3-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .im3 .im3-library button {
+    padding: 5px 6px;
+  }
+  .im3 .im3-now {
+    justify-self: center;
+  }
+}

@@ -29,6 +29,17 @@ let batchRoot: Root | null = null
 let generateRoot: Root | null = null
 let storyboardSplitRoot: Root | null = null
 let videoWorkbenchRoot: Root | null = null
+const Hy3dPage = lazy(()=>import('../features/hy3d/Hy3dPage'))
+let hy3dRoot: Root | null = null
+export function showHy3d(visible:boolean) {
+  const el=document.getElementById('hy3d-root')
+  if (!el) return
+  if (visible && !hy3dRoot) {
+    hy3dRoot=createRoot(el)
+    hy3dRoot.render(<Suspense fallback={<p>加载三维工作台…</p>}><Hy3dPage/></Suspense>)
+  }
+  if (!visible && hy3dRoot) {hy3dRoot.unmount();hy3dRoot=null}
+}
 let smartEraseRoot: Root | null = null
 let agentWorkspaceRoot: Root | null = null
 let marketplaceRoot: Root | null = null

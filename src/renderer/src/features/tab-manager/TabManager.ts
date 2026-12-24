@@ -42,6 +42,7 @@ export class TabManager {
     'audio',
     'history',
     'videoWorkbench',
+    'hy3d',
     'understand',
     'director',
     // 'storyboardSplit'(分镜切图)导航按钮已恢复,挨着 smartErase
@@ -294,7 +295,7 @@ export class TabManager {
   /**
    * 激活页面
    */
-  private static readonly REACT_MANAGED_TABS = new Set(['agentWorkspace', 'director', 'videoWorkbench'])
+  private static readonly REACT_MANAGED_TABS = new Set(['agentWorkspace', 'director', 'videoWorkbench', 'hy3d'])
 
   private activatePage(tabName: string): void {
     const page = this.pages[tabName]

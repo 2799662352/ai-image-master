@@ -7,6 +7,7 @@ export const VALID_TABS = [
   'compare',
   'history',
   'videoWorkbench',
+  'hy3d',
   'understand',
   'director',
   'storyboardSplit',

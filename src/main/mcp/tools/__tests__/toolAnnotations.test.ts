@@ -31,6 +31,7 @@ function assertNoUndefinedShapeFields(name: string, schema: unknown): void {
 }
 import { registerAudioTools } from '../audioTools'
 import { registerHistoryTools } from '../historyTools'
+import { registerHy3dTools } from '../hy3dTools'
 import { registerImageTools } from '../imageTools'
 import { registerPortraitTools } from '../portraitTools'
 import { registerUiTools } from '../uiTools'
@@ -63,6 +64,7 @@ function captureAll(): Captured[] {
     registerUnderstandTools,
     registerAudioTools,
     registerHistoryTools,
+    registerHy3dTools,
     registerUiTools,
     registerPortraitTools,
   ]) {

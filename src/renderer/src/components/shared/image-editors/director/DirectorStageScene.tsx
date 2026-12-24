@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import {
@@ -120,6 +121,9 @@ export interface SelectionInfo {
 }
 
 export interface AddModelOpts {
+  /** Ready-to-use clone from the standalone preview, local to this renderer. */
+  prepared?: THREE.Object3D;
+  name?: string;
   modelId?: string;
   isFbx?: boolean;
   /** 文件扩展名(pmx/pmd/zip 走 MMD 加载器;objectURL 无后缀,必须显式给)。 */
@@ -1109,7 +1113,7 @@ function DirectorStageInner(
       async addModel(url, opts) {
         const s = stateRef.current;
         if (!s) return;
-        const obj = await loadModel(url, !!opts?.isFbx, opts?.ext);
+        const obj = opts?.prepared ?? await loadModel(url, !!opts?.isFbx, opts?.ext);
         if (!stateRef.current) return; // unmounted mid-load
         // Snap rigs to their bind pose first so measuring/grounding and the
         // captured rest baseline are consistent with the skinning bind matrices.
@@ -1124,6 +1128,7 @@ function DirectorStageInner(
         if (!obj.userData.mmdMesh) hardenImportedMaterials(obj, s.renderer);
         if (opts?.position) obj.position.set(...opts.position);
         obj.userData.modelId = opts?.modelId;
+        if (opts?.name) obj.userData.name = opts.name;
         // Tag how this object was created so 「保存工程」 can recreate it later.
         const advanced = !!opts?.modelId && opts.modelId.startsWith('adv-');
         obj.userData.directorMeta = {
@@ -3020,7 +3025,7 @@ function DirectorStageInner(
 
 // ── Helpers (module scope; no React state) ────────────────────────
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const fbxLoader = new FBXLoader();
 
 /** 动画剪辑缓存(URL → clip promise);加载失败不缓存,可重试. */
