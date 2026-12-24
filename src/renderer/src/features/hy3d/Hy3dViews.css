@@ -1,0 +1,85 @@
+.hy3d-views, .hy3d-advanced {
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--Text-primary, #e4e4e7);
+}
+.hy3d-views__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+  gap: 7px;
+}
+.hy3d-views__grid button {
+  display: grid;
+  grid-template-rows: 52px 22px;
+  place-items: center;
+  padding: 3px;
+  color: #bbbcc4;
+  background: #ffffff06;
+  border: 1px dashed #ffffff30;
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+}
+.hy3d-views__grid button:hover { background: #ffffff12; }
+.hy3d-views__grid button[aria-pressed=true] {
+  border: 1px solid #5cc5f5;
+  color: #82d2ff;
+  background: #36b5f015;
+}
+.hy3d-views__grid img { width: 100%; height: 52px; object-fit: contain; }
+.hy3d-views__tools, .hy3d-advanced {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hy3d-views__tools { margin-top: 8px; }
+.hy3d-views__tools > span, .hy3d-estimate { color: #b2b6bf; margin-left: auto; font-size: 12px; }
+.hy3d-views__tools select, .hy3d-advanced input {
+  color-scheme: dark;
+  background: #252528;
+  border: 1px solid #ffffff26;
+  border-radius: 7px;
+  padding: 5px 7px;
+  color: inherit;
+  font: inherit;
+}
+.hy3d-advanced input, .hy3d-advanced-pop input {
+  color-scheme: dark;
+  background: #252528;
+  border: 1px solid #ffffff26;
+  border-radius: 7px;
+  padding: 5px 7px;
+  color: inherit;
+  font: inherit;
+}
+.hy3d-advanced input, .hy3d-advanced-pop input { width: 95px; }
+.hy3d-advanced-pop input { text-align: right; }
+.hy3d-advanced-pop input[aria-invalid=true] { border-color: #fb8181; }
+.hy3d-advanced-pop { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--Text-primary, #e4e4e7); }
+.hy3d-advanced-pop__title { font-size: 12px; font-weight: 600; color: #ffffffd9; padding: 2px 4px 6px; }
+.hy3d-adv-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 4px; min-height: 30px; }
+.hy3d-adv-row > span:first-child { color: #b8bcc4; white-space: nowrap; }
+.hy3d-advanced-pop__error { color: #ff9d9d; padding: 2px 4px; }
+.hy3d-switch { position: relative; width: 34px; height: 20px; flex-shrink: 0; border: none; border-radius: 10px; background: #ffffff2e; cursor: pointer; padding: 0; transition: background 140ms ease; }
+.hy3d-switch[aria-checked=true] { background: #5cc5f5; }
+.hy3d-switch__knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 140ms ease; }
+.hy3d-switch[aria-checked=true] .hy3d-switch__knob { transform: translateX(14px); }
+.hy3d-generate-cost { font-variant-numeric: tabular-nums; font-weight: 600; color: #111; display: inline-flex; align-items: center; gap: 2px; }
+.hy3d-advanced input[aria-invalid=true] { border-color: #fb8181; }
+.hy3d-advanced [role=alert] { color: #ff9d9d; }
+.hy3d-input-mode { display: flex; padding: 3px; background: #090909; border-radius: 6px; font-size: 12px; margin-bottom: 8px }
+.hy3d-input-mode button { flex: 1; font: inherit; color: #eee; background: none; border: none; padding: 5px 10px; border-radius: 8px; cursor: pointer }
+.hy3d-input-mode button[aria-pressed=true] { background: #303030; color: #fff }
+.hy3d-input-mode button:disabled { opacity: .45; cursor: default }
+[data-testid="hy3d-compact-parameter-row"] { margin-top: 10px; flex-wrap: wrap; gap: 8px }
+[data-testid="hy3d-compact-parameter-row-left"] { flex-wrap: wrap; gap: 8px !important }
+[data-testid="hy3d-compact-parameter-row-left"] button {
+  height: 32px !important; color: #eee !important; background: #1c1c1c !important;
+  border: 1px solid #ffffff40 !important; border-radius: 5px !important; padding: 0 9px !important;
+}
+[data-testid="hy3d-compact-parameter-row-left"] button:is(:hover,[aria-expanded=true]) { border-color: #eee !important }
+[data-testid="hy3d-compact-parameter-row-right"] { margin-left: auto }
+[data-testid="hy3d-generate-button"] { height: 32px !important; border-radius: 6px !important }
+.hy3d-switch[aria-checked=true] { background: white }
+.hy3d-switch[aria-checked=true] .hy3d-switch__knob { background: #111 }

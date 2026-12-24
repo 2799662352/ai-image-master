@@ -1,0 +1,526 @@
+/* Desktop layout around the shared Web preview and generation controls. */
+.im3 {
+  --line3: #ffffff18;
+  --muted3: #aaaab0;
+  --panel3: #252525;
+  --ink3: #eeeef1;
+  color-scheme: dark;
+  color: var(--ink3);
+  font:
+    13px/1.5 system-ui,
+    'Microsoft YaHei UI',
+    sans-serif;
+  display: grid;
+  grid-template-rows: auto minmax(275px, 1fr) auto;
+  min-height: 540px;
+  height: calc(100dvh - var(--studio-top, 212px) - 4px);
+  position: relative;
+  gap: 10px;
+  padding: 0 0 12px;
+}
+.im3 * {
+  box-sizing: border-box;
+}
+.im3 button,
+.im3 input,
+.im3 textarea,
+.im3 select {
+  font-family: inherit;
+}
+.im3 input[hidden] {
+  display: none;
+}
+.im3 :is(button, input, textarea, select):focus-visible,
+.im3-pick button:focus-visible {
+  outline: 2px solid #a7d4ff;
+  outline-offset: 2px;
+}
+.im3 :is(button:disabled) {
+  cursor: default;
+  opacity: 0.45;
+}
+.im3-head,
+.im3-brand,
+.im3-library,
+.im3-now,
+.im3-hrow,
+.im3-head button,
+.im3-empty button,
+.im3-msg,
+.im3-pick button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.im3-head,
+.im3-hrow {
+  justify-content: space-between;
+}
+.im3-head {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  min-height: 42px;
+}
+.im3-brand {
+  font-size: 15px;
+  font-weight: 600;
+  gap: 9px;
+}
+.im3-library {
+  justify-self: end;
+  grid-column: 3;
+  gap: 6px;
+}
+.im3-now {
+  border: 1px solid var(--line3);
+  border-radius: 8px;
+  padding: 2px 3px;
+  background: #101012;
+  max-width: min(400px, 32vw);
+}
+.im3-now strong {
+  font-weight: 500;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.im3-now small {
+  font-size: 12px;
+  color: var(--muted3);
+  border-left: 1px solid #ffffff20;
+  padding-left: 12px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.im3 .im3-now button {
+  background: transparent;
+  border: none;
+  padding: 5px;
+}
+.im3-head svg,
+.im3-pick svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.7;
+}
+.im3-brand svg {
+  width: 21px;
+  height: 21px;
+}
+.im3-head button,
+.im3-empty button,
+.im3-msg,
+.im3-pick button {
+  border: 1px solid var(--line3, #ffffff18);
+  color: inherit;
+  background: #1b1b1c;
+  cursor: pointer;
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.im3-head button:hover:enabled,
+.im3-empty button:hover,
+.im3-pick button:hover {
+  background: #363638;
+}
+.im3 .hy3d-preview.im3-embed:not(.hp-focus) {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  padding: 0;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) 56px;
+  gap: 4px;
+  background: transparent;
+}
+.im3-embed main {
+  position: relative;
+  flex-direction: row;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.im3-embed .hp-stage {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #161618;
+}
+.im3-embed .hp-stage [data-testid='hy3d-preview-viewport'] {
+  position: absolute;
+  inset: 0;
+}
+.im3-embed .hp-stage canvas {
+  cursor: grab;
+}
+.im3-embed .hp-stage canvas:active {
+  cursor: grabbing;
+}
+.im3-embed .hp-pending,
+.im3-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.im3-empty {
+  background: radial-gradient(#252526, #0f0f10);
+  border-radius: 10px;
+  min-height: 285px;
+  color: var(--muted3);
+}
+.im3-empty strong {
+  font-size: 17px;
+  color: var(--ink3);
+  font-weight: 500;
+}
+.im3-empty button {
+  margin-top: 8px;
+  color: var(--ink3);
+}
+.im3-embed .hp-pending progress {
+  width: min(240px, 70%);
+  height: 5px;
+  accent-color: white;
+}
+.im3-embed:not(.hp-focus) main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(228px, 19vw, 280px);
+  gap: 14px;
+}
+.im3-embed:not(.hp-focus) aside {
+  width: 100%;
+  height: calc(100% + 60px);
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.im3-embed:not(.hp-focus) footer {
+  margin-right: calc(clamp(228px, 19vw, 280px) + 14px);
+  align-self: end;
+  padding: 7px 10px;
+}
+.im3-embed section button.hp-primary {
+  justify-content: center;
+  padding: 7px 10px;
+  font-weight: 500;
+}
+.im3-embed section button + button {
+  margin-top: 4px;
+}
+.im3-embed .hp-meta {
+  font-variant-numeric: tabular-nums;
+}
+.im3-embed.hp-focus {
+  z-index: 9900;
+}
+.im3-embed .hp-views button {
+  justify-content: center;
+}
+.im3-embed .hp-tools .hp-pop {
+  max-height: min(265px, 45vh);
+}
+.im3-embed section.im3-history {
+  padding: 8px 10px;
+  margin-bottom: 0;
+}
+.im3-history .im3-hrow h3 {
+  margin: 0 0 0 3px;
+}
+.im3-embed .im3-hrow button {
+  width: 32px;
+  padding: 6px;
+  justify-content: center;
+}
+.im3-embed .im3-strip button {
+  display: flex;
+  gap: 9px;
+  min-height: 47px;
+  font-size: 12px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+.im3-embed .im3-strip button[aria-pressed='true'] {
+  background: #ffffff0e;
+  color: var(--ink3);
+  border-color: #ffffff24;
+}
+.im3-embed .im3-strip button:hover:not(:disabled) {
+  background: #ffffff18;
+  color: white;
+}
+.im3-strip img {
+  width: 54px;
+  height: 38px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.im3-strip span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.im3-strip small {
+  display: block;
+  margin-top: 2px;
+}
+.im3-composer {
+  width: min(100%, 800px);
+  justify-self: center;
+}
+.im3-panel {
+  background: var(--panel3);
+  border: 1px solid var(--line3);
+  border-radius: 15px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.im3-panel :is(.im3-hint, .im3-warning) {
+  margin: 7px 0;
+  font-size: 12px;
+  color: var(--muted3);
+}
+.im3-panel .im3-warning {
+  color: #ffad9f;
+  overflow-wrap: anywhere;
+}
+.im3-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+}
+.im3-input textarea {
+  flex: 1;
+  resize: none;
+  background: none;
+  border: none;
+  outline: none !important;
+  color: #eee;
+  line-height: 1.7;
+  font-size: 14px;
+  min-height: 62px;
+  padding: 6px;
+}
+.im3-input textarea::placeholder {
+  color: #9c9ca1;
+}
+.im3-add,
+.im3-thumb {
+  width: 66px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px dashed #ffffff36;
+  border-radius: 8px;
+  background: #ffffff06;
+  color: #bbbcc4;
+  cursor: pointer;
+  position: relative;
+}
+.im3-add:hover {
+  background: #ffffff12;
+}
+.im3-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.im3-thumb button {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background: #090909;
+  border-radius: 50%;
+  padding: 4px;
+  color: white;
+}
+.im3 .hy3d-input-mode button {
+  min-height: 30px;
+}
+.im3 .hy3d-views__grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.im3 .hy3d-views__grid img {
+  min-width: 0;
+  max-width: 100%;
+}
+.im3 [data-testid='hy3d-compact-parameter-row'] {
+  flex-wrap: wrap !important;
+}
+.im3 .im3-msg,
+.im3-embed .im3-msg {
+  position: absolute;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  max-width: 85%;
+  padding: 9px 15px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: #232326;
+  box-shadow: 0 4px 22px #0005;
+}
+.im3-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0009;
+  z-index: 45000;
+}
+.im3-pick {
+  display: grid;
+  gap: 7px;
+  color: #eee;
+  background: #262626;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.im3-modal .im3-pick {
+  width: min(460px, 85vw);
+  max-height: 68vh;
+  overflow: auto;
+  border-radius: 12px;
+  padding: 16px;
+  border: 1px solid var(--line3);
+}
+.im3-pick button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.im3-pick form {
+  display: flex;
+  gap: 6px;
+}
+.im3-pick input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  background: #101012;
+  border: 1px solid #ffffff20;
+  color: #fff;
+  border-radius: 6px;
+}
+.im3-pick img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+[data-canvas-anchored-popover] {
+  color-scheme: dark;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+[data-canvas-anchored-popover] [role='option']:hover {
+  filter: brightness(1.25);
+  background-color: #ffffff12 !important;
+}
+@media (max-width: 940px) {
+  .im3-embed:not(.hp-focus) main {
+    display: flex;
+  }
+  .im3-embed:not(.hp-focus) footer {
+    margin-right: 0;
+  }
+  .im3-head {
+    grid-template-columns: auto 1fr auto;
+  }
+  .im3-head .im3-now {
+    justify-self: center;
+  }
+  .im3 .hy3d-views__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .im3-embed footer button.hp-toggle-info {
+    display: flex;
+  }
+}
+@media (max-width: 700px) {
+  .im3-head {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .im3-head .im3-now {
+    order: 3;
+    max-width: 100%;
+    margin: auto;
+  }
+  .im3-panel {
+    padding: 10px;
+  }
+  .im3 .im3-library button {
+    padding: 4px 7px;
+  }
+  .im3 .im3-brand {
+    font-size: 13px;
+  }
+  .im3-embed .hp-controls {
+    gap: 4px;
+  }
+  .im3-embed .hp-tools,
+  .im3-embed .hp-modes {
+    gap: 3px;
+  }
+}
+@media (max-height: 850px) {
+  .im3 {
+    gap: 6px;
+    min-height: 505px;
+  }
+  .im3-head {
+    min-height: 34px;
+  }
+  .im3-panel {
+    padding: 8px 12px;
+  }
+  .im3 .hy3d-views {
+    margin: 4px 0;
+  }
+  .im3 .hy3d-input-mode {
+    margin-bottom: 4px;
+  }
+  .im3 .hy3d-views__grid button {
+    grid-template-rows: 38px 18px;
+  }
+  .im3 .hy3d-views__grid img {
+    height: 38px;
+  }
+  .im3-embed:not(.hp-focus) aside {
+    scrollbar-color: #ffffff2b transparent;
+  }
+}
+@media (min-width: 941px) {
+  .im3-composer {
+    padding-right: calc(clamp(228px, 19vw, 280px) + 14px);
+    width: min(100%, calc(800px + clamp(228px, 19vw, 280px) + 14px));
+  }
+  .im3-embed:not(.hp-focus) aside {
+    height: calc(100% + 60px + var(--studio-composer, 0px));
+    scrollbar-color: #ffffff2b transparent;
+  }
+}
+.im3-embed .hp-stage canvas {
+  cursor: grab;
+}
+.im3-embed :is(.hp-stage, .hp-tools) {
+  min-height: 0;
+}
+.im3-embed .hp-stage {
+  min-height: 0;
+}
+.im3-embed:not(.hp-focus) aside {
+  position: relative;
+  z-index: 1;
+}

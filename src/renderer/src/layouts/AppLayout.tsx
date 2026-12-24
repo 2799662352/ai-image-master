@@ -1,4 +1,4 @@
-import { Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react'
+import { lazy, Activity, Suspense, useEffect, useState, type ComponentType, type LazyExoticComponent } from 'react'
 import { useTabStore, type TabName } from '../stores'
 import { TabBar } from '../components/TabBar'
 import {
@@ -38,6 +38,7 @@ const PAGE_MAP: Record<TabName, LazyExoticComponent<ComponentType>> = {
   marketplace: MarketplacePage,
   storyboardSplit: StoryboardSplitPage,
   videoWorkbench: VideoWorkbenchPage,
+  hy3d: lazy(()=>import('../features/hy3d/Hy3dPage')),
   smartErase: SmartErasePage,
   portraitLibrary: PortraitLibraryPage,
 }

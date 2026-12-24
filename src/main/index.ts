@@ -84,6 +84,7 @@ import { registerAuthIpc } from './services/auth/ipc'
 import { initCredential as initAuthCredential } from './services/auth/credentials'
 import { initCredentials as initTencentCredentials } from './services/tencent/credentials'
 import { allowAuthBaseUrlOverride } from './services/auth/authBaseUrl'
+import { registerHy3d } from './services/hy3d/ipc'
 import { registerPortraitLibraryIpc } from './services/portraitLibrary/ipc'
 import { installGatewayHeaderInjector } from './services/auth/gatewayHeaderInjector'
 import { buildContentSecurityPolicy } from './utils/contentSecurityPolicy'
@@ -1536,6 +1537,7 @@ app.whenReady().then(async () => {
   // 「No handler registered」reject,页面钉死在空状态。这一层没有启动副作用、
   // 不读盘(绑定文件是懒读的),所以放在这里不增加启动开销。
   registerPortraitLibraryIpc()
+  registerHy3d(() => mainWindow)
 
   // 关键路径：创建窗口
   createWindow()

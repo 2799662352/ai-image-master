@@ -346,6 +346,17 @@ export class AgentToolExecutor {
       // generate_image / generate_images are handled out-of-band in `handle()`
       // (ack + background + broadcast), so they never reach this synchronous
       // dispatch path.
+      case 'import_3d_asset':
+      case 'generate_3d':
+      case 'list_3d_models':
+      case 'check_3d_task':
+      case 'list_3d_assets':
+      case 'inspect_3d_asset':
+      case 'optimize_3d_asset':
+      case 'place_3d_asset': {
+        const { agent3d } = await import('../hy3d/actions')
+        return agent3d(toolName, params, threadId)
+      }
       case 'query_history':
         return this.queryHistory(params as QueryHistoryToolParams)
       case 'open_image_viewer':

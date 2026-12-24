@@ -53,6 +53,7 @@ import {
   unmountGenerateReact,
   mountStoryboardSplitReact,
   unmountStoryboardSplitReact,
+  showHy3d,
   mountVideoWorkbenchReact,
   unmountVideoWorkbenchReact,
   mountSmartEraseReact,
@@ -319,6 +320,7 @@ export async function initServiceBridge(config: ServiceBridgeConfig = {}): Promi
         if (newTab === 'generate') mountGenerateReact()
         if (oldTab === 'storyboardSplit') unmountStoryboardSplitReact()
         if (newTab === 'storyboardSplit') mountStoryboardSplitReact()
+        if (newTab === 'hy3d' || oldTab === 'hy3d') showHy3d(newTab==='hy3d')
         if (oldTab === 'videoWorkbench') unmountVideoWorkbenchReact()
         if (newTab === 'videoWorkbench') mountVideoWorkbenchReact()
         if (oldTab === 'smartErase') unmountSmartEraseReact()
@@ -375,6 +377,7 @@ export async function initServiceBridge(config: ServiceBridgeConfig = {}): Promi
       if (activeTab !== 'storyboardSplit') unmountStoryboardSplitReact()
 
       mountVideoWorkbenchReact()
+      if (activeTab === 'hy3d') showHy3d(true)
       if (activeTab !== 'videoWorkbench') unmountVideoWorkbenchReact()
 
       mountSmartEraseReact()

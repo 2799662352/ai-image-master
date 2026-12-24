@@ -16,6 +16,7 @@ const TABS: TabDef[] = [
   { key: 'compare', label: '对比', icon: '🔍' },
   { key: 'history', label: '历史', icon: '📜' },
   { key: 'videoWorkbench', label: '生成视频', icon: '🎥' },
+  { key: 'hy3d', label: '生成 3D', icon: '◇' },
   { key: 'director', label: '导演', icon: '🎬' },
   { key: 'understand', label: '理解', icon: '🧠' },
   // storyboardSplit（宫格拆图）已从导航隐藏，页面代码保留

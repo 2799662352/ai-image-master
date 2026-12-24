@@ -1,0 +1,100 @@
+import type { ModelJob, FileInfo } from '../../../shared/hy3d'
+export type Artifact = FileInfo & { url: string }
+export type Record3D = ModelJob & {
+  owner: string
+  origin: string
+  artifacts: Artifact[]
+  path?: string
+  directorId?: string
+}
+export function fileList(raw: Record<string, unknown>): Artifact[] {
+  const list = Array.isArray(raw.files) ? raw.files : Array.isArray(raw.data) ? raw.data : []
+  const files: Artifact[] = []
+  const seen = new Set<string>()
+  for (const f of [
+    ...list,
+    { url: raw.modelUrl || raw.model_url, key: 'model' },
+    { url: raw.previewUrl || raw.preview_url, key: 'preview' },
+  ]) {
+    if (!f || typeof f.url !== 'string' || !/^https:\/\//i.test(f.url) || seen.has(f.url)) continue
+    if (!URL.canParse(f.url)) continue
+    const url = new URL(f.url)
+    if (url.username || url.password) continue
+    seen.add(f.url)
+    const ext = url.pathname
+      .split('/')
+      .pop()
+      ?.match(/\.([a-z0-9]+)$/i)?.[1]
+      ?.toLowerCase()
+    const type = String(f.type || ext || f.key || 'file').slice(0, 48)
+    const key = String(f.key || type).slice(0, 80)
+    const glb =
+      !/preview/i.test(key + ' ' + type) &&
+      (ext === 'glb' || (!ext && (/^glb(?:_|$)/i.test(key) || /^(glb|model\/gltf-binary)/i.test(type))))
+    files.push({
+      url: f.url,
+      type,
+      key,
+      glb,
+      persisted: f.persisted === true,
+      sizeBytes: Number(f.sizeBytes) || undefined,
+    })
+  }
+  return files.sort((a, b) => Number(b.glb) - Number(a.glb) || Number(b.persisted) - Number(a.persisted))
+}
+export function mergeTask(row: Record3D, raw: Record<string, unknown>) {
+  const status = String(raw.status).toLowerCase()
+  if (['failed', 'failure', 'cancelled'].includes(status)) {
+    row.status = 'failed'
+    row.error = String(
+      raw.errorMessage || (raw.error as { message?: string })?.message || '模型生成失败',
+    ).slice(0, 320)
+    return
+  }
+  if (!['completed', 'success', 'succeeded'].includes(status)) {
+    if (row.status !== 'completed') {
+      row.status = status === 'queued' ? 'queued' : 'processing'
+      row.progress = Math.min(99, Math.max(row.progress, parseInt(String(raw.progress), 10) || 0))
+    }
+    return
+  }
+  const files = fileList(raw)
+  if (files.length) {
+    row.artifacts = files
+    row.files = files.map(({ url: _, ...item }) => item)
+  }
+  row.status = 'completed'
+  row.progress = 100
+  row.transfer =
+    row.origin !== 'platform'
+      ? 'local'
+      : raw.cosTransferred === true
+        ? 'succeeded'
+        : raw.transferStatus === 'failed'
+          ? 'failed'
+          : 'pending'
+  row.error = row.artifacts.length ? undefined : '没有可下载的产物，请刷新任务'
+}
+export function verifyGlb(bytes: Uint8Array) {
+  if (bytes.byteLength < 24) throw Error('GLB 文件不完整')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (
+    view.getUint32(0, true) !== 0x46546c67 ||
+    view.getUint32(4, true) !== 2 ||
+    view.getUint32(8, true) !== bytes.length ||
+    view.getUint32(16, true) !== 0x4e4f534a
+  )
+    throw Error('仅支持 GLB 2.0，压缩包请单独下载')
+  const size = view.getUint32(12, true)
+  if (size > bytes.byteLength - 20 || size > 32 * 1024 * 1024) throw Error('GLB 元数据长度无效')
+  const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + size)))
+  if ([...(json.images || []), ...(json.buffers || [])].some((x) => x.uri && !/^data:/i.test(x.uri)))
+    throw Error('请使用内嵌资源的单文件 GLB')
+  if (!json.meshes?.length) throw Error('文件中没有网格')
+  return {
+    meshes: json.meshes.length,
+    materials: json.materials?.length || 0,
+    skins: json.skins?.length || 0,
+    animations: json.animations?.length || 0,
+  }
+}

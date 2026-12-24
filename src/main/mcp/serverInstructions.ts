@@ -20,5 +20,7 @@ export const CATIMATION_SERVER_INSTRUCTIONS = [
 
   'Use video_workbench_reorder for a whole page and video_workbench_add_tasks / video_workbench_remove_tasks for membership. Reserve apply for atomic rebuilds. Writes to different cards are safe in parallel. Never run moves in parallel.',
 
+  'Use catimation-3d for standalone 3D generation, preview and Director Stage import.',
+
   'Results truncate at ~10k tokens. Read projects, page summaries, video_workbench_status fields:"concise", then detailed cards or full prompts by ID. Maintain one-line notes via video_workbench_set_project_summary / _set_board_summary / _set_card_summary.',
 ].join('\n\n')
