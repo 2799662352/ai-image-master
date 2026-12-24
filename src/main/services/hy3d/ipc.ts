@@ -8,6 +8,15 @@ import { checkInput, estimateCredits, terminals, type Scope, type ModelJob } fro
 import { context, owner, prepare, submit, query, relay, catalog, portraits } from './provider'
 import { mergeTask, verifyGlb, type Record3D } from './contract'
 import { notePlatformSpend } from '../auth/platformSpend'
+import {
+  buildToolRequest,
+  checkSource,
+  toolNames,
+  validateTool,
+  type ToolInput,
+} from '../../../shared/hy3dMotion'
+import { configureHub, hubState, initHub, tokenHub, relaySource, textureInputs } from './tokenHub'
+import { writeFileAtomic } from '../../utils/writeFileAtomic'
 
 const maxSize = 256 * 1024 * 1024
 const base = () => path.join(app.getPath('userData'), 'hy3d')
@@ -41,6 +50,7 @@ function persist() {
 }
 async function init() {
   await fs.mkdir(base(), { recursive: true })
+  await initHub()
   let text: string
   try {
     text = await fs.readFile(path.join(base(), 'tasks.json'), 'utf8')
@@ -54,6 +64,15 @@ async function init() {
       row.status = 'uncertain'
       row.error = '上次提交中断，请核对记录后再操作'
     }
+    for (const kind of ['glb', 'fbx'] as const) {
+      if (!(kind === 'glb' ? row.local : row.localFbx)) continue
+      const f = row.files.find((f) => (kind === 'glb' ? f.glb : f.type.toLowerCase() === 'fbx'))
+      if (f && !f.sizeBytes)
+        f.sizeBytes = await fs
+          .stat(kind === 'glb' ? localPath(row.id) : fbxPath(row.id))
+          .then((x) => x.size)
+          .catch(() => undefined)
+    }
     jobs.set(row.id, row)
     schedule(row)
   }
@@ -61,6 +80,7 @@ async function init() {
 function belongs(row: Record3D, scope: Scope) {
   if (row.origin === 'local') return true
   try {
+    if (row.origin === 'tokenhub') return owner('tokenhub') === row.owner
     return row.origin === scope.wallet && row.owner === context(scope)
   } catch {
     return false
@@ -102,7 +122,7 @@ async function refresh(row: Record3D) {
     ensure(row)
     const old = row.status
     try {
-      const result = await query(row.taskId, row.origin)
+      const result = await query(row.taskId, row.origin, row.model)
       ensure(row)
       row.error = undefined
       mergeTask(row, result)
@@ -111,6 +131,16 @@ async function refresh(row: Record3D) {
         if (row.origin === 'platform') notePlatformSpend()
       }
       await persist()
+      if (
+        row.status === 'completed' &&
+        !row.localFbx &&
+        !row.files.some((f) => f.glb) &&
+        row.files.some((f) => f.type.toLowerCase() === 'fbx')
+      ) {
+        void getFbx(row).catch((e) => {
+          row.error = 'FBX 缓存失败，可刷新任务重试。' + message(e)
+        })
+      }
       if (row.status === 'completed' && !row.local && row.files.some((f) => f.glb)) {
         void materialize(row).catch((e) => {
           row.error = '本地缓存失败，可重试。' + message(e)
@@ -170,15 +200,19 @@ async function materialize(row: Record3D) {
     await fs.writeFile(localPath(row.id) + '.part', data)
     await fs.rename(localPath(row.id) + '.part', localPath(row.id))
     row.local = true
+    const file = row.files.find((f) => f.glb)
+    if (file) file.sizeBytes = data.byteLength
     await persist()
     return data
   })
 }
 async function addLocal(name: string, bytes: Uint8Array, sourceId?: string, thread?: string) {
-  if (bytes.length > maxSize) throw Error('单个 GLB 不得超过 256MB')
-  verifyGlb(bytes)
+  if (bytes.length > maxSize) throw Error('单个模型不得超过 256MB')
+  const fbx = /\.fbx$/i.test(name)
+  if (fbx) verifyFbx(bytes)
+  else verifyGlb(bytes)
   const id = randomUUID()
-  await fs.writeFile(localPath(id), bytes)
+  await fs.writeFile(fbx ? fbxPath(id) : localPath(id), bytes)
   const row: Record3D = {
     id,
     thread,
@@ -188,12 +222,21 @@ async function addLocal(name: string, bytes: Uint8Array, sourceId?: string, thre
     name: iso(name),
     created: Date.now(),
     status: 'completed',
-    local: true,
+    local: !fbx,
+    localFbx: fbx,
     progress: 100,
-    files: [{ key: 'glb', type: 'glb', sizeBytes: bytes.length, persisted: false, glb: true }],
+    files: [
+      {
+        key: fbx ? 'fbx' : 'glb',
+        type: fbx ? 'fbx' : 'glb',
+        sizeBytes: bytes.length,
+        persisted: false,
+        glb: !fbx,
+      },
+    ],
     artifacts: [],
     transfer: 'local',
-    model: '本机 GLB',
+    model: fbx ? '本机 FBX' : '本机 GLB',
     sourceId,
   }
   jobs.set(id, row)
@@ -308,6 +351,31 @@ export function registerHy3d(getWindow: () => BrowserWindow | null) {
       bytes,
       page,
     } = request.parse(raw)
+    if (action === 'hubState') return hubState()
+    if (action === 'configureHub') {
+      if (typeof input !== 'string' || thread) throw Error('请在工作台配置')
+      if (
+        submitting ||
+        [...jobs.values()].some((j) => j.origin === 'tokenhub' && !terminals(j) && belongs(j, scope))
+      )
+        throw Error('请等待当前腾讯任务完成')
+      return configureHub(input)
+    }
+    if (action === 'postprocess') {
+      const v = validateTool(input)
+      const expected = owner('tokenhub')
+      if (
+        submitting ||
+        [...jobs.values()].some((j) => j.owner === expected && j.model === v.model && !terminals(j))
+      )
+        throw Error('该模型的上一项任务仍在处理')
+      submitting = true
+      try {
+        return await processAsset(win, v, scope, expected, thread)
+      } finally {
+        submitting = false
+      }
+    }
     if (action === 'catalog') return catalog(scope)
     if (action === 'list') {
       return [...jobs.values()]
@@ -356,10 +424,19 @@ export function registerHy3d(getWindow: () => BrowserWindow | null) {
     }
     if (action === 'import') {
       if (bytes) return addLocal(name || '本地模型', bytes, sourceId, thread)
-      if (!source || !source.toLowerCase().endsWith('.glb')) throw Error('请选择 GLB 模型')
+      if (!source || !/\.(glb|fbx)$/i.test(source)) throw Error('请选择 GLB 或 FBX 模型')
       await assertContained(source)
       if ((await fs.stat(source)).size > maxSize) throw Error('文件过大')
       return addLocal(path.basename(source), await fs.readFile(source), sourceId, thread)
+    }
+    if (action === 'enhanceRef' && source) {
+      const { enhanceReference } = await import('./tokenHub')
+      const output = await enhanceReference(source, input)
+      const dir = path.join(app.getPath('userData'), 'agent', 'uploads', 'hy3d')
+      await fs.mkdir(dir, { recursive: true })
+      const file = path.join(dir, randomUUID() + '.png')
+      await fs.writeFile(file, output)
+      return file
     }
     if (action === 'reference' && bytes && bytes.length < 21 * 1024 * 1024) {
       const match = name?.match(/\.(jpe?g|webp|png)$/i)
@@ -379,13 +456,16 @@ export function registerHy3d(getWindow: () => BrowserWindow | null) {
       schedule(row)
       return safe(row)
     }
-    if (action === 'fbx') {
-      const file = row.artifacts.find((f) => f.type.toLowerCase() === 'fbx' || /\.fbx(?:[?#]|$)/i.test(f.url))
-      if (!file) throw Error('当前任务没有 FBX')
-      const data = await download(file.url)
+    if (action === 'part') {
+      const part = row.artifacts[index ?? 0]
+      if (row.model !== 'hy-3d-component' || !part?.glb) throw Error('该文件不是组件')
+      const data = await download(part.url)
       ensure(row)
-      if (!/Kaydara FBX Binary|FBXHeaderExtension|FBX \d/.test(data.subarray(0, 1024).toString()))
-        throw Error('FBX 文件格式无效')
+      return addLocal(row.name + ' · 组件 ' + ((index ?? 0) + 1), data, row.id, thread)
+    }
+    if (action === 'fbx') {
+      const data = await getFbx(row)
+      ensure(row)
       return data
     }
     if (action === 'bytes') {
@@ -406,20 +486,43 @@ export function registerHy3d(getWindow: () => BrowserWindow | null) {
       await persist()
       return safe(row)
     }
+    if (action === 'savePack' && bytes && name) {
+      const ext = name.match(/\.(glb|obj|stl|usdz|3mf|zip)$/i)?.[1]
+      if (!ext || !bytes.length || bytes.length > 512 * 1024 * 1024)
+        throw Error('请选择支持的导出格式，文件上限 512 MB')
+      if (ext === 'glb') verifyGlb(bytes)
+      const target = await dialog.showSaveDialog(win, {
+        title: '保存模型包',
+        defaultPath: iso(name.slice(0, -1 - ext.length)) + '.' + ext,
+        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+      })
+      if (target.canceled || !target.filePath) return { cancelled: true }
+      ensure(row)
+      await fs.writeFile(target.filePath, bytes)
+      return { path: target.filePath }
+    }
     if (action === 'export') {
       const f = row.artifacts[index ?? 0]
-      if (!row.files[index ?? 0] || (!f && !row.local)) throw Error('文件未就绪')
-      const ext =
-        f && !f.glb
-          ? new URL(f.url).pathname.match(/\.(zip|png|jpe?g|webp|fbx|stl|usdz|mtl|obj)$/i)?.[1] || 'bin'
+      if (!row.files[index ?? 0] || (!f && !row.local && !row.localFbx)) throw Error('文件未就绪')
+      const isFbx = row.files[index ?? 0].type.toLowerCase() === 'fbx'
+      const ext = isFbx
+        ? 'fbx'
+        : f && !f.glb
+          ? new URL(f.url).pathname.match(/\.(zip|png|jpe?g|webp|fbx|stl|usdz|mtl|obj|mp4|gif|3mf)$/i)?.[1] ||
+            'bin'
           : 'glb'
       const target = await dialog.showSaveDialog(win, {
         title: '另存 3D 产物',
-        defaultPath: iso(row.name.replace(/\.glb$/i, '')) + '.' + ext,
+        defaultPath: iso(row.name.replace(/\.(glb|fbx)$/i, '')) + '.' + ext,
       })
       if (!target.filePath || target.canceled) return { cancelled: true }
       ensure(row)
-      const data = f && (!f.glb || (index ?? 0) > 0) ? await download(f.url) : await materialize(row)
+      const data =
+        isFbx && (!f || row.artifacts.find((x) => x.type.toLowerCase() === 'fbx') === f)
+          ? await getFbx(row)
+          : f && (!f.glb || (index ?? 0) > 0)
+            ? await download(f.url)
+            : await materialize(row)
       if (f?.glb) verifyGlb(data)
       ensure(row)
       await fs.writeFile(target.filePath, data)
@@ -427,4 +530,145 @@ export function registerHy3d(getWindow: () => BrowserWindow | null) {
     }
     throw Error('未知 3D 操作')
   })
+}
+
+const fbxPath = (id: string) => path.join(base(), id + '.fbx')
+function verifyFbx(data: Uint8Array) {
+  if (!/Kaydara FBX Binary|FBXHeaderExtension|FBX \d/.test(Buffer.from(data.subarray(0, 1024)).toString()))
+    throw Error('FBX 文件格式无效')
+}
+async function getFbx(row: Record3D) {
+  ensure(row)
+  return once('fbx:' + row.id, async () => {
+    if (row.localFbx) {
+      try {
+        return await fs.readFile(fbxPath(row.id))
+      } catch {
+        row.localFbx = false
+      }
+    }
+    const file = row.artifacts.find((f) => f.type.toLowerCase() === 'fbx')
+    if (!file) throw Error('未找到 FBX')
+    const data = await download(file.url)
+    ensure(row)
+    verifyFbx(data)
+    await writeFileAtomic(fbxPath(row.id), data)
+    row.localFbx = true
+    const info = row.files.find((f) => f.type.toLowerCase() === 'fbx')
+    if (info) info.sizeBytes = data.byteLength
+    await persist()
+    return data
+  })
+}
+async function processAsset(
+  win: BrowserWindow,
+  v: ToolInput,
+  scope: Scope,
+  expected: string,
+  thread?: string,
+) {
+  const row = v.sourceId ? jobs.get(v.sourceId) : undefined
+  const current = () => {
+    if (owner('tokenhub') !== expected) throw Error('腾讯账号已切换')
+    if (v.sourceId && (!row || !belongs(row, scope) || (thread && row.thread && thread !== row.thread)))
+      throw Error('找不到当前账号或会话中的源模型')
+  }
+  current()
+  let source: { url: string; type: string } | undefined
+  let local: { file: string; size: number; type: string } | undefined
+  if (row) {
+    if (row.status !== 'completed') throw Error('请等待模型生成完成')
+    const f =
+      (v.model === 'hy-3d-component' || v.asciiFbx ? undefined : row.files.find((x) => x.glb)) ??
+      row.files.find((x) => x.type.toLowerCase() === 'fbx')
+    if (!f) throw Error('当前版本没有 GLB 或 FBX')
+    const type = f.glb ? 'glb' : 'fbx'
+    checkSource(v.model, type, f.sizeBytes)
+    const artifact = row.artifacts.find((x) => x.glb === f.glb && x.key === f.key)
+    if (artifact?.url && (artifact.persisted || !(f.glb ? row.local : row.localFbx)))
+      source = { url: artifact.url, type }
+    else {
+      const file = f.glb ? localPath(row.id) : fbxPath(row.id)
+      const size = (await fs.stat(file)).size
+      checkSource(v.model, type, size)
+      local = { file, size, type }
+    }
+  } else if (v.sourceUrl) {
+    const type = new URL(v.sourceUrl).pathname.split('.').at(-1)!.toLowerCase()
+    checkSource(v.model, type)
+    source = { type, url: v.sourceUrl }
+  }
+  const details = [
+    row?.name || v.sourceUrl || v.prompt,
+    v.retargetUrl,
+    v.motionType ? '动作模板 #' + v.motionType : '',
+    v.postProcess ? '开启组件后处理，额外 20 积分' : '',
+    v.format,
+    v.faces ? '目标 ' + v.faces + ' 面' : '',
+    v.generateType,
+    v.polygonType,
+    v.resolution,
+    v.reference ? '参考图 ' + (1 + (v.views?.length ?? 0)) + ' 张' : '',
+    v.pbr ? 'PBR' : '',
+    v.duration && !v.autoDuration ? v.duration + ' 秒' : '',
+  ].filter(Boolean)
+  const answer = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: '腾讯 TokenHub · 独立计费',
+    buttons: ['取消', '确认付费提交'],
+    defaultId: 0,
+    cancelId: 0,
+    message: toolNames[v.model] + ' · ' + v.model,
+    detail:
+      details.join(' · ') +
+      '\n' +
+      (local || v.reference ? '本机输入文件会上传到可公开读取的 COS 中转地址。' : '') +
+      '所选内容将发送给腾讯。费用由腾讯 TokenHub 账户结算，不使用 Miau 额度。',
+  })
+  if (answer.response !== 1) return { cancelled: true }
+  current()
+  const refs = await textureInputs(v, current)
+  if (local) {
+    current()
+    const url = await relaySource(
+      local.file,
+      local.type === 'fbx' ? 'application/octet-stream' : 'model/gltf-binary',
+      local.size,
+    )
+    source = { type: local.type, url }
+  }
+  current()
+  const payload = buildToolRequest(refs, source)
+  const id = randomUUID()
+  const job: Record3D = {
+    id,
+    batch: id,
+    created: Date.now(),
+    thread,
+    owner: expected,
+    origin: 'tokenhub',
+    name: iso(toolNames[v.model] + ' · ' + (row?.name || v.prompt || '外部模型')),
+    model: v.model,
+    status: 'queued',
+    progress: 0,
+    files: [],
+    artifacts: [],
+    transfer: 'local',
+    tool: v,
+    sourceId: row?.id,
+  }
+  jobs.set(id, job)
+  await persist()
+  try {
+    current()
+    const result = await tokenHub('submit', payload)
+    if (!result.id) throw Error('服务未返回任务 ID')
+    job.taskId = String(result.id)
+    schedule(job)
+  } catch (e) {
+    job.status = 'uncertain'
+    job.error = '请核对腾讯任务记录，未重复提交。' + message(e)
+  }
+  await persist()
+  return safe(job)
 }

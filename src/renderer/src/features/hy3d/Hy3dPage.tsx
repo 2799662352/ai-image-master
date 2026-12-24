@@ -8,6 +8,9 @@ import { Hy3dControlPanel, initialDraft, inputDraft, type Draft } from './Hy3dCo
 import { ModelPreview } from './Hy3dPreviewModal'
 import exampleUrl from './mint-camera.glb?url'
 import './hy3d.css'
+import { HubSettings, ToolPanel } from './ToolPanel'
+import './tools.css'
+import { TokenHubGenerate } from './TokenHubGenerate'
 
 const statuses = {
   queued: '排队中',
@@ -26,7 +29,7 @@ function state(j: ModelJob) {
   if (j.status !== 'completed') return statuses[j.status] + (terminals(j) ? '' : ' ' + j.progress + '%')
   if (j.transfer === 'pending') return '转存中'
   if (j.transfer === 'failed') return '转存失败'
-  return j.local ? '本机 GLB' : '已完成'
+  return j.localFbx ? '本机 FBX' : j.local ? '本机 GLB' : '已完成'
 }
 const drafts = new Map<string, Draft>()
 export default function Hy3dPage() {
@@ -37,6 +40,9 @@ export default function Hy3dPage() {
   const [draft, setDraft] = useState(() => drafts.get(scopeKey) ?? initialDraft())
   const [selected, setSelected] = useState(() => sessionStorage.getItem('hy3d-selected') || '')
   const [jobs, setJobs] = useState<ModelJob[]>([])
+  const [hub, setHub] = useState(false)
+  const [motion, setMotion] = useState(false)
+  const [direct, setDirect] = useState(false)
   const [favorites, setFavorites] = useState<LibraryItem[]>()
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('')
@@ -72,7 +78,11 @@ export default function Hy3dPage() {
   const reload = useCallback(async () => {
     const ticket = ++sequence.current
     const next = await history3d()
-    if (ticket === sequence.current) setJobs(next)
+    if (ticket === sequence.current) {
+      setJobs(next)
+      // Keep the visible source and its rigging settings when a copy appears first in history.
+      setSelected((id) => (next.some((j) => j.id === id) ? id : (next[0]?.id ?? id)))
+    }
   }, [])
   const choose = useCallback((id: string) => {
     sessionStorage.setItem('hy3d-selected', id)
@@ -109,6 +119,12 @@ export default function Hy3dPage() {
     const focus = (event: Event) => changed((event as CustomEvent<string>).detail)
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('.im3-settings')) {
+          setHub(false)
+          return
+        }
+        setMotion(false)
+        setDirect(false)
         setFavorites(undefined)
         setNotice('')
       }
@@ -141,7 +157,8 @@ export default function Hy3dPage() {
     })
   const importFile = (f: File) =>
     run(async () => {
-      if (!/\.glb$/i.test(f.name) || f.size > 256 * 1024 * 1024) throw Error('请选择 256 MB 以内的单文件 GLB')
+      if (!/\.(glb|fbx)$/i.test(f.name) || f.size > 256 * 1024 * 1024)
+        throw Error('请选择 256 MB 以内的单文件 GLB 或 FBX')
       const job = await request<ModelJob>('import', {
         name: f.name,
         bytes: new Uint8Array(await f.arrayBuffer()),
@@ -200,7 +217,7 @@ export default function Hy3dPage() {
         type="file"
         hidden
         ref={file}
-        accept=".glb"
+        accept=".glb,.fbx"
         onChange={(e) => {
           const f = e.currentTarget.files?.[0]
           e.currentTarget.value = ''
@@ -227,12 +244,15 @@ export default function Hy3dPage() {
           </div>
         )}
         <div className="im3-library">
+          <button onClick={() => setDirect(true)}>腾讯模型</button>
+          <button onClick={() => setHub(true)}>腾讯配置</button>
+          <button onClick={() => setMotion(true)}>文生动作</button>
           <button onClick={sample} disabled={busy}>
             打开示例
           </button>
           <button disabled={busy} onClick={() => file.current?.click()}>
             <Upload />
-            导入 GLB
+            导入 GLB / FBX
           </button>
           <button
             title={wallet === 'platform' ? '查看我的收藏' : '登录并选择平台额度后可用'}
@@ -249,6 +269,8 @@ export default function Hy3dPage() {
           key={item.id}
           job={item}
           rail={rail}
+          jobs={jobs}
+          settings={() => setHub(true)}
           changed={changed}
           onImage={(url) => {
             remember(item.id, url)
@@ -285,6 +307,39 @@ export default function Hy3dPage() {
           {busy ? '正在载入…' : notice}
           <X size={13} />
         </button>
+      )}
+      {direct && (
+        <TokenHubGenerate close={() => setDirect(false)} settings={() => setHub(true)} changed={changed} />
+      )}
+      {hub && (
+        <HubSettings
+          close={() => {
+            setHub(false)
+            window.dispatchEvent(new Event('hy3d-hub'))
+            void reload()
+          }}
+        />
+      )}
+      {motion && (
+        <div className="im3-modal" onClick={() => setMotion(false)}>
+          <div className="im3-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="im3-hrow">
+              <strong>文生动作</strong>
+              <button aria-label="关闭动作" onClick={() => setMotion(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <ToolPanel
+              initial="motion"
+              jobs={jobs}
+              settings={() => setHub(true)}
+              changed={(id) => {
+                setMotion(false)
+                changed(id)
+              }}
+            />
+          </div>
+        </div>
       )}
       {favorites && (
         <div className="im3-modal" onClick={() => setFavorites(undefined)}>

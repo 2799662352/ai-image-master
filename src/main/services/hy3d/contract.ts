@@ -8,7 +8,18 @@ export type Record3D = ModelJob & {
   directorId?: string
 }
 export function fileList(raw: Record<string, unknown>): Artifact[] {
-  const list = Array.isArray(raw.files) ? raw.files : Array.isArray(raw.data) ? raw.data : []
+  const entries = Array.isArray(raw.files) ? raw.files : Array.isArray(raw.data) ? raw.data : [raw.data]
+  // UV returns an object, Polygen an array of maps, and rigging a list of typed URLs.
+  const list = entries.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    if (item.url)
+      return item.preview_image_url
+        ? [item, { url: item.preview_image_url, type: 'preview', key: 'preview' }]
+        : [item]
+    return Object.entries(item).flatMap(([key, value]) =>
+      key.endsWith('_url') && typeof value === 'string' ? [{ url: value, key: key.slice(0, -4) }] : [],
+    )
+  })
   const files: Artifact[] = []
   const seen = new Set<string>()
   for (const f of [
@@ -26,7 +37,7 @@ export function fileList(raw: Record<string, unknown>): Artifact[] {
       .pop()
       ?.match(/\.([a-z0-9]+)$/i)?.[1]
       ?.toLowerCase()
-    const type = String(f.type || ext || f.key || 'file').slice(0, 48)
+    const type = ext === 'fbx' ? 'fbx' : String(f.type || ext || f.key || 'file').slice(0, 48)
     const key = String(f.key || type).slice(0, 80)
     const glb =
       !/preview/i.test(key + ' ' + type) &&
@@ -61,8 +72,13 @@ export function mergeTask(row: Record3D, raw: Record<string, unknown>) {
   const files = fileList(raw)
   if (files.length) {
     row.artifacts = files
-    row.files = files.map(({ url: _, ...item }) => item)
+    row.files = files.map(({ url: _, ...item }) => {
+      const cached = item.glb ? row.local : item.type.toLowerCase() === 'fbx' && row.localFbx
+      if (cached && !item.sizeBytes) item.sizeBytes = row.files.find((f) => f.key === item.key)?.sizeBytes
+      return item
+    })
   }
+  if (typeof raw.result_credit_consumed === 'number') row.credits = raw.result_credit_consumed
   row.status = 'completed'
   row.progress = 100
   row.transfer =

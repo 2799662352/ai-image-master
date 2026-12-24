@@ -6,7 +6,7 @@ declare module 'gltf-validator' {
     issues: {
       numErrors: number
       numWarnings: number
-      messages: { code: string; message: string; pointer?: string }[]
+      messages: { code: string; message: string; severity: number; pointer?: string }[]
     }
     info?: {
       totalTriangleCount?: number

@@ -8,6 +8,7 @@ import {
   useRef,
 } from 'react';
 import * as THREE from 'three';
+import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hy3dLoadError } from './hy3dPreviewModel';
 import { loadHy3dScene } from './loadHy3dScene';
@@ -26,13 +27,18 @@ export interface Hy3dViewportHandle {
   snapshot(): Promise<Blob>;
   getModel(): THREE.Object3D;
   configure(options: ViewerOptions): void;
+  transport(clip:number,play:boolean,speed:number,seek?:number):void;
+  skeleton(show:boolean):void;
+  adjustPbr(temperature:number):void;
 }
 
 export interface ViewerOptions { grid: boolean; spin: boolean; exposure: number }
-export interface MeshStats { vertices: number; triangles: number; uv: boolean }
+export interface MeshStats { vertices: number; triangles: number; uv: boolean; bones:number; clips:{name:string;duration:number}[] }
 
 interface Props {
   modelUrl: string;
+  fbx?:boolean;
+  onTime?:(t:number)=>void;
   onLoaded: (stats: MeshStats) => void;
   onMove: () => void;
   onError?: (message: string) => void;
@@ -57,6 +63,10 @@ interface ViewerState extends ShadingResources {
   fitted?: Hy3dViewPreset;
   draw: () => void;
   meshes: MeshRecord[];
+  mixer?:THREE.AnimationMixer;
+  active?:THREE.AnimationAction;
+  helper?:THREE.SkeletonHelper;
+  tinted?: Map<THREE.Material,THREE.Material>;
   disposed: boolean;
 }
 
@@ -121,13 +131,61 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
       const s = stateRef.current;
       if (s) { applyShading(s, mode); s.draw(); }
     },
+    transport(index,play,speed,seek){
+      const s=stateRef.current
+      const clip=s?.root?.animations[index]
+      if(!s?.root||!clip)return
+      s.mixer??=new THREE.AnimationMixer(s.root)
+      if(s.active?.getClip()!==clip){
+        s.mixer.stopAllAction()
+        s.active=s.mixer.clipAction(clip).reset().play()
+      }
+      const action=s.active
+      action.paused=!play;action.timeScale=speed
+      if(seek!==undefined)action.time=Math.min(clip.duration,Math.max(0,seek))
+      s.mixer.update(0);s.draw()
+    },
+    skeleton(show){
+      const s=stateRef.current
+      if(!s?.root)return
+      if(show&&!s.helper){
+        s.helper=new THREE.SkeletonHelper(s.root)
+        s.helper.renderOrder=1000
+        const mat=s.helper.material as THREE.LineBasicMaterial
+        mat.depthTest=false;mat.depthWrite=false;mat.transparent=true
+        s.scene.add(s.helper)
+      }
+      if(s.helper)s.helper.visible=show
+      s.draw()
+    },
+    adjustPbr(temperature){
+      const s=stateRef.current
+      if(!s)return
+      for(const mat of s.tinted?.values()??[])mat.dispose()
+      const tinted=s.tinted=new Map<THREE.Material,THREE.Material>()
+      const adjust=(original:THREE.Material)=>{
+        if(!temperature)return original
+        if(!tinted.has(original)){
+          const m=original.clone() as THREE.MeshStandardMaterial
+          m.color?.multiply(new THREE.Color(1+temperature*.032,1,1-temperature*.032))
+          tinted.set(original,m)
+        }
+        return tinted.get(original)!
+      }
+      for(const {mesh,original} of s.meshes)mesh.material=Array.isArray(original)?original.map(adjust):adjust(original)
+      s.draw()
+    },
     getModel() {
       const state = stateRef.current!
       // 独立对象树用于导出，恢复原材质。复用只读几何，不改当前着色。
-      const copy = state.root!.clone()
+      const copy = cloneSkeleton(state.root!)
       let i = 0
       copy.traverse(o => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = state.meshes[i++].original
+        if ((o as THREE.Mesh).isMesh) {
+          const raw=state.meshes[i++].original
+          const restore=(m:THREE.Material)=>state.tinted?.get(m)??m
+          ;(o as THREE.Mesh).material=Array.isArray(raw)?raw.map(restore):restore(raw)
+        }
       })
       return copy
     },
@@ -229,13 +287,17 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
       s.frameId = 0;
       const delta = Math.min(0.05, (time - previous) / 1000);
       previous = time;
+      if(s.mixer&&s.active&&!s.active.paused){
+        s.mixer.update(delta)
+        latest.current.onTime?.(s.active.time)
+      }
       if (axes.animating) axes.update(delta);
       else orbit.update(delta);
       renderer.render(scene, camera);
       renderer.autoClear = false;
       axes.render(renderer);
       renderer.autoClear = true;
-      if (axes.animating || orbit.autoRotate) s.draw();
+      if (axes.animating || orbit.autoRotate || (s.active&&!s.active.paused)) s.draw();
     }
     function onAxis(e: MouseEvent) {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -268,6 +330,10 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
       try {
         s.root = root;
         const box = new THREE.Box3().setFromObject(root);
+        if(box.isEmpty()){
+          root.updateMatrixWorld(true)
+          root.traverse(child=>{if((child as THREE.Bone).isBone)box.expandByPoint(child.getWorldPosition(new THREE.Vector3()))})
+        }
         const size = box.getSize(s.size);
         const scale = 2 / Math.max(size.x, size.y, size.z);
         if (!Number.isFinite(scale)) throw new Error('Invalid bounds');
@@ -280,8 +346,10 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
         frame.position.y += size.y / 2;
         scene.add(frame);
         s.center.set(0, size.y / 2, 0);
-        const stats = { vertices: 0, triangles: 0, uv: false };
+        root.animations=root.animations.filter(c=>c.duration>0&&c.tracks.length>0)
+        const stats:MeshStats = { vertices: 0, triangles: 0, uv: false,bones:0,clips:root.animations.map((c,i)=>({name:c.name||'动作 '+(i+1),duration:c.duration})) };
         root.traverse(obj => {
+          if((obj as THREE.Bone).isBone)stats.bones++
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
           s.meshes.push({ mesh, original: mesh.material });
@@ -290,7 +358,11 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
           stats.triangles += Math.floor((g.index?.count ?? g.attributes.position.count) / 3);
           stats.uv ||= !!g.attributes.uv;
         });
-        if (!stats.triangles) throw new Error('No mesh');
+        if (!stats.triangles&&!stats.bones) throw new Error('No mesh');
+        if(!stats.triangles&&stats.bones){
+          s.helper=new THREE.SkeletonHelper(root)
+          scene.add(s.helper)
+        }
         placeCamera(s, 'front');
         orbit.autoRotate = false;
         const d = camera.position.distanceTo(s.center);
@@ -308,7 +380,7 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
     // 模板已就绪（生成完成预解析 / 上次打开入缓存）：同步挂载，首帧即模型，无加载动画。
     const warm = cloneHy3dSceneTemplate(modelUrl);
     if (warm) mountModel(warm);
-    else void loadHy3dScene(modelUrl).then(root => {
+    else void loadHy3dScene(modelUrl,props.fbx).then(root => {
       if (s.disposed) { disposeRoot(root); return; }
       mountModel(root);
     }).catch(err => {
@@ -324,6 +396,9 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
       axes.dispose();
       grid.dispose();
       applyShading(s, 'realistic');
+      s.mixer?.stopAllAction()
+      s.helper?.dispose()
+      for(const mat of s.tinted?.values()??[])mat.dispose()
       if (s.root) disposeRoot(s.root);
       disposeShading(s);
       bg.dispose();
@@ -337,7 +412,7 @@ const Hy3dPreviewViewport = forwardRef<Hy3dViewportHandle, Props>(function Hy3dP
       latest.current.onError?.(hy3dLoadError(err));
     }
     return () => dispose();
-  }, [modelUrl]);
+  }, [modelUrl,props.fbx]);
   return <div ref={mountRef} data-testid="hy3d-preview-viewport" style={{ width: '100%', height: '100%' }} />;
 });
 

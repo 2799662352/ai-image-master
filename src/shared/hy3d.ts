@@ -111,6 +111,9 @@ export type ModelJob = {
   saved?: boolean
   error?: string
   local?: boolean
+  localFbx?: boolean
+  credits?: number
+  tool?: import('./hy3dMotion').ToolInput
   thumb?: string
   thread?: string
   params?: Input

@@ -88,6 +88,7 @@ async function call(name: string, args: Record<string, unknown>) {
   return JSON.parse(msg.result.content[0].text)
 }
 beforeAll(async () => {
+  vi.stubEnv('HUNYUAN_TOKENHUB_API_KEY', 'test-hub-only')
   f.dir = await mkdtemp(join(tmpdir(), 'hy3d-offline-'))
   const webContents = {
     mainFrame: {},
@@ -123,7 +124,23 @@ beforeAll(async () => {
     else throw Error('Unexpected platform route ' + path)
     return { status: 200, body: { success: true, data } }
   })
-  f.fetch.mockImplementation(async (url: string) => {
+  f.fetch.mockImplementation(async (url: string, options: RequestInit) => {
+    if (url.startsWith('https://tokenhub.tencentmaas.com/')) {
+      expect(options.headers).toMatchObject({ Authorization: 'Bearer test-hub-only' })
+      if (url.endsWith('/submit')) return Response.json({ id: '123456789987654321', status: 'queued' })
+      if (url.endsWith('/query'))
+        return Response.json({
+          status: 'completed',
+          result_credit_consumed: 10,
+          data: [{ type: 'fbx', url: 'https://files.invalid/output.fbx' }],
+        })
+    }
+    if (url === 'https://files.invalid/output.fbx')
+      return new Response(
+        new Uint8Array(
+          await readFile(resolve('src/renderer/src/components/shared/image-editors/director/rig/y_bot.fbx')),
+        ),
+      )
     if (url === 'https://files.invalid/model.glb')
       return new Response(new Uint8Array(await readFile(fixture)))
     if (url === 'https://gateway.invalid/v1/models') return Response.json({ data: [{ id: 'hy-3d-3.6' }] })
@@ -154,6 +171,7 @@ afterAll(async () => {
   await server?.bridge?.close()
   if (server) await new Promise<void>((r) => server!.httpServer.close(() => r()))
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   if (f.dir) await rm(f.dir, { recursive: true, force: true })
 })
 describe('standalone 3D workflow through HTTP MCP', () => {
@@ -225,16 +243,79 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }
     const before = f.send.mock.calls.length
     const local = await call('import_3d_asset', { path: fixture })
-    expect(local).toMatchObject({local:true,status:'completed',name:'mint-camera.glb'})
+    expect(local).toMatchObject({ local: true, status: 'completed', name: 'mint-camera.glb' })
     expect((await call('list_3d_assets', {})).assets[0].id).toBe(local.id)
     expect(f.send.mock.calls.length).toBe(before)
     f.active = 'chat-B'
     try {
-      await expect(call('generate_3d', { prompt:'茶具',estimateOnly:false })).rejects.toThrow(/对话/)
+      await expect(call('generate_3d', { prompt: '茶具', estimateOnly: false })).rejects.toThrow(/对话/)
     } finally {
       f.active = 'chat-A'
     }
     expect(f.send.mock.calls.length).toBe(before)
+  })
+  it('submits an independent rigging job, queries and caches the FBX via the real MCP routes', async () => {
+    const tools = await call('list_3d_tools', {})
+    expect(tools.motionPresets).toHaveLength(48)
+    expect(JSON.stringify(tools)).not.toContain('test-hub-only')
+    const input = {
+      model: 'hy-3d-rigging',
+      sourceUrl: 'https://example.com/character.glb',
+      humanoid: true,
+      motionType: 23,
+    }
+    const before = f.fetch.mock.calls.length
+    expect((await call('generate_3d_motion', input)).submitted).toBe(false)
+    expect(f.fetch.mock.calls.length).toBe(before)
+    f.decision = 0
+    expect((await call('generate_3d_motion', { ...input, submit: true })).cancelled).toBe(true)
+    f.decision = 1
+    expect(f.fetch.mock.calls.length).toBe(before)
+    const created = await call('generate_3d_motion', { ...input, submit: true })
+    expect(JSON.parse(f.fetch.mock.calls[before][1].body)).toMatchObject({
+      model: input.model,
+      file_3d: { url: input.sourceUrl, type: 'glb' },
+      motion_type: 23,
+    })
+    expect(created.taskId).toBe('123456789987654321')
+    const result = await call('check_3d_task', { id: created.id })
+    expect(result.credits).toBe(10)
+    expect(result.files[0].type).toBe('fbx')
+    expect(JSON.parse(f.fetch.mock.calls[before + 1][1].body)).toEqual({
+      model: input.model,
+      id: created.taskId,
+    })
+    const bytes = await ipc({ action: 'fbx', id: created.id })
+    expect(bytes.length).toBeGreaterThan(10000)
+    expect((await ipc({ action: 'fbx', id: created.id })).length).toEqual(bytes.length)
+    expect(f.fetch.mock.calls.filter(([u]) => u === 'https://files.invalid/output.fbx')).toHaveLength(1)
+    await expect(call('process_3d_asset', { ...input, humanoid: false })).rejects.toThrow(/人形/)
+  })
+  it('sends the 138193 Polygen Image request from MCP without creating a source model', async () => {
+    const reference = 'https://files.invalid/ref.png'
+    const before = f.fetch.mock.calls.length
+    const created = await call('process_3d_asset', {
+      model: 'hy-3d-polygen-image',
+      reference,
+      faces: 9600,
+      polygonType: 'quadrilateral',
+      submit: true,
+    })
+    expect(JSON.parse(f.fetch.mock.calls[before][1].body)).toEqual({
+      model: 'hy-3d-polygen-image',
+      image_url: reference,
+      num_of_faces: 9600,
+      polygon_type: 'quadrilateral',
+    })
+    f.fetch.mockResolvedValueOnce(
+      Response.json({
+        status: 'completed',
+        data: [{ glb_url: 'https://files.invalid/model.glb', obj_url: 'https://files.invalid/o.obj' }],
+      }),
+    )
+    const done = await call('check_3d_task', { id: created.id })
+    expect(done.files.map((x: { type: string }) => x.type)).toEqual(['glb', 'obj'])
+    await ipc({ action: 'bytes', id: created.id })
   })
   it('does not resubmit or continue a paid batch when the acknowledgment is lost', async () => {
     f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }

@@ -346,6 +346,10 @@ export class AgentToolExecutor {
       // generate_image / generate_images are handled out-of-band in `handle()`
       // (ack + background + broadcast), so they never reach this synchronous
       // dispatch path.
+      case 'list_3d_tools':
+      case 'generate_3d_motion':
+      case 'process_3d_asset':
+      case 'pack_3d_asset':
       case 'import_3d_asset':
       case 'generate_3d':
       case 'list_3d_models':

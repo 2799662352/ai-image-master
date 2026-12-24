@@ -5,7 +5,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   page,
   electronApp,
 }) => {
-  test.setTimeout(125000)
+  test.setTimeout(process.env.HY3D_TEST_MODEL ? 240000 : 125000)
   page.on('pageerror', (e) => console.warn('Renderer', e.message.slice(0, 250)))
   const skip = page.locator('#cat-startup-root .dsu-skip')
   if (await skip.isVisible()) await skip.click()
@@ -34,6 +34,140 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   const bounds = await generate.boundingBox()
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight))
   await snap('studio')
+  await btn('腾讯模型').click()
+  const direct = page.getByRole('dialog', { name: '腾讯模型' })
+  const generator = direct.getByLabel('腾讯生成模型')
+  await expect(generator.locator('option')).toHaveCount(8)
+  await expect(generator).toHaveValue('hy-3d-polygen-image')
+  await expect(direct.getByLabel('腾讯目标面数')).toHaveAttribute('max', '20000')
+  await direct.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build/icon.png'))
+  await expect(direct.getByRole('img', { name: '正面' })).toBeVisible()
+  await direct.getByRole('button', { name: '四边面' }).click()
+  await snap('polygen')
+  await generator.selectOption('hy-3d-polygen-flash-image-3.0')
+  await expect(direct.getByLabel('腾讯目标面数')).toHaveAttribute('max', '60000')
+  await generator.selectOption('hy-3d-3.6-flash')
+  await direct.getByRole('button', { name: '多图' }).click()
+  await expect(direct.locator('.hy3d-views__grid button')).toHaveCount(8)
+  await expect(direct.getByLabel('腾讯纹理分辨率').locator('option')).toHaveCount(2)
+  await generator.selectOption('hy-3d-express')
+  await expect(direct.getByRole('button', { name: '多图' })).toHaveCount(0)
+  await direct.getByLabel('关闭腾讯模型').click()
+  await btn('绑骨').click()
+  const rig = page.getByTestId('hy3d-rig')
+  await expect(rig.getByLabel('预设动作').locator('option')).toHaveCount(49)
+  await rig.getByLabel('预设动作').selectOption('23')
+  await btn('动物 / 非人形').click()
+  await expect(rig.getByLabel('预设动作')).toHaveCount(0)
+  await btn('人形').click()
+  await btn('动画').click()
+  await page.getByTestId('hy3d-motion').getByLabel('动作描述').fill('抬手后向前走三步')
+  await snap('motion')
+  await btn('几何').click()
+  await expect(page.getByLabel('处理模型').locator('option')).toHaveCount(8)
+  await page.getByLabel('处理模型').selectOption('hy-3d-component')
+  await expect(page.getByText(/额外 20 积分/)).toBeVisible()
+  await page.getByLabel('处理模型').selectOption('hy-3d-uv-4.0')
+  await expect(page.getByText('自动平滑组')).toBeVisible()
+  await btn('材质').click()
+  await page.getByLabel('贴图分辨率').selectOption('8k')
+  const texture = page.getByTestId('hy3d-texture')
+  await texture.locator('input[type=file]').setInputFiles(join(process.cwd(), 'build/icon.png'))
+  await texture.getByText(/正面图处理/).click()
+  await texture.getByLabel('面部增强', { exact: true }).check()
+  const crop = texture.locator('.im3-crop img')
+  await expect(crop).toBeVisible()
+  await crop.scrollIntoViewIfNeeded()
+  const rect = (await crop.boundingBox())!
+  await page.mouse.move(rect.x + rect.width * 0.2, rect.y + rect.height * 0.2)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + rect.width * 0.7, rect.y + rect.height * 0.7, { steps: 4 })
+  await page.mouse.up()
+  await btn('使用处理副本').click()
+  await expect(texture.locator('.im3-crop')).toHaveCount(0, { timeout: 8000 })
+  await btn('多视角').click()
+  await expect(page.getByTestId('hy3d-texture').locator('.hy3d-views__grid button')).toHaveCount(8)
+  await snap('texture')
+  await btn('打包').click()
+  const formats = studio.getByRole('group', { name: '导出格式' }).getByRole('button')
+  await expect(formats).toHaveCount(6)
+  const rows = await formats.evaluateAll((list) => list.map((el) => el.getBoundingClientRect().y))
+  expect(new Set(rows).size).toBe(1)
+  await page.getByLabel('LOD', { exact: true }).check()
+  await snap('pack')
+  // Only redirect the native save dialog of this isolated E2E process.
+  const folder = await electronApp.evaluate(({ dialog, app }) => {
+    const target = app.getPath('userData')
+    dialog.showSaveDialog = (async (_w: unknown, options: { defaultPath: string }) => ({
+      canceled: false,
+      filePath: target + '/' + options.defaultPath,
+    })) as typeof dialog.showSaveDialog
+    return target
+  })
+  const { readFile } = await import('node:fs/promises')
+  const { default: JSZip } = await import('jszip')
+  const saved = async (name: string) => {
+    const path = join(folder, '薄荷相机 · 本地示例' + name)
+    await expect
+      .poll(
+        () =>
+          readFile(path)
+            .then((b) => b.length)
+            .catch(() => 0),
+        { timeout: 22000 },
+      )
+      .toBeGreaterThan(32)
+    return readFile(path)
+  }
+  await btn('保存 ZIP 包').click()
+  const zip = await JSZip.loadAsync(await saved('-LOD.zip'))
+  expect(Object.keys(zip.files)).toHaveLength(2)
+  await page.getByLabel('高模', { exact: true }).check()
+  await btn('保存 ZIP 包').click()
+  const threeVersions = await JSZip.loadAsync(await saved('-Models.zip'))
+  expect(Object.keys(threeVersions.files)).toHaveLength(3)
+  const high = Object.keys(threeVersions.files).find((n) => n.endsWith('-HiPoly.glb'))!
+  expect((await threeVersions.file(high)!.async('uint8array')).length).toBeGreaterThan(326508)
+  await page.getByLabel('高模', { exact: true }).uncheck()
+  await page.getByLabel('LOD', { exact: true }).uncheck()
+  for (const format of ['OBJ', 'STL', '3MF', 'USDZ']) {
+    await btn(format).click()
+    if (format === 'USDZ') await page.getByLabel(/Sim-Ready/).check()
+    await btn('保存 ' + format).click()
+    const bytes = await saved((format === 'USDZ' ? '-physics' : '') + '.' + format.toLowerCase())
+    if (format === 'STL') expect(bytes.readUInt32LE(80)).toBe(48652)
+    if (format === 'OBJ') expect(bytes.toString()).toContain('v ')
+    if (format === '3MF') expect((await JSZip.loadAsync(bytes)).file('3D/3dmodel.model')).toBeTruthy()
+    if (format === 'USDZ') {
+      if (process.env.HY3D_TEST_SHOTS)
+        await (
+          await import('node:fs/promises')
+        ).writeFile(join(process.env.HY3D_TEST_SHOTS, 'physics.usdz'), bytes)
+      const archive = await JSZip.loadAsync(bytes)
+      expect(await archive.file('model.usda')!.async('string')).toContain('PhysicsRigidBodyAPI')
+      const geo = Object.keys(archive.files).find((n) => n.startsWith('geometries/'))!
+      expect(await archive.file(geo)!.async('string')).toContain('PhysicsCollisionAPI')
+      let offset = 0
+      while (bytes.readUInt32LE(offset) === 0x04034b50) {
+        const start = offset + 30 + bytes.readUInt16LE(offset + 26) + bytes.readUInt16LE(offset + 28)
+        expect(start % 64).toBe(0)
+        offset = start + bytes.readUInt32LE(offset + 18)
+      }
+    }
+  }
+  await btn('信息').click()
+  await btn('下载').click()
+  const popup = studio.getByRole('group', { name: '下载与导出' })
+  await expect(popup.getByText('原始文件')).toBeVisible()
+  await expect(btn('导出 STL')).toBeVisible()
+  await snap('quick-formats')
+  await btn('导出 USDZ').click()
+  const ar = await JSZip.loadAsync(await saved('.usdz'))
+  expect(await ar.file('model.usda')!.async('string')).not.toContain('PhysicsRigidBodyAPI')
+  await (await import('node:fs/promises')).unlink(join(folder, '薄荷相机 · 本地示例.stl'))
+  await btn('下载').click()
+  await btn('导出 STL').click()
+  expect((await saved('.stl')).readUInt32LE(80)).toBe(48652)
   await btn('多图').click()
   await expect(studio.locator('.hy3d-views__grid button')).toHaveCount(8)
   await studio.locator('input[type=file][accept*=jpeg]').setInputFiles(join(process.cwd(), 'build/icon.png'))
@@ -71,7 +205,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   await expect(stats).toBeVisible({ timeout: 20000 })
   console.log('optimized', await stats.innerText())
   await studio
-    .locator('input[type=file][accept=".glb"]')
+    .locator('input[type=file][accept=".glb,.fbx"]')
     .setInputFiles(join(process.cwd(), 'src/renderer/src/features/hy3d/mint-camera.glb'))
   await expect(studio.locator('aside .im3-strip button')).toHaveCount(3, { timeout: 20000 })
   await expect(stats).toHaveText(before, { timeout: 16000 })
@@ -114,7 +248,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   const mesh = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute('POSITION', positions))
   doc.createScene().addChild(doc.createNode().setMesh(mesh))
   const triangle = Buffer.from(await new WebIO().writeBinary(doc))
-  await studio.locator('input[type=file][accept=".glb"]').setInputFiles({
+  await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles({
     name: 'triangle.glb',
     mimeType: 'model/gltf-binary',
     buffer: triangle,
@@ -127,4 +261,83 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   await btn('UV').click()
   await btn('检查模型').click()
   await expect(page.getByTestId('hy3d-report')).toContainText('错误 0')
+
+  await studio
+    .locator('input[type=file][accept=".glb,.fbx"]')
+    .setInputFiles(
+      join(process.cwd(), 'src/renderer/src/components/shared/image-editors/director/rig/y_bot.fbx'),
+    )
+  await expect(studio.locator('.im3-bones')).toBeVisible({ timeout: 16000 })
+  await studio.locator('.im3-bones').click()
+  await expect(studio.locator('.im3-bones')).toHaveAttribute('aria-pressed', 'true')
+  await btn('绑骨').click()
+  await studio.getByLabel('预设动作').selectOption('23')
+  await snap('rigging')
+  await btn('信息').click()
+  await btn('导入导演台').click()
+  await expect(stage.getByText('y_bot.fbx', { exact: true }).first()).toBeVisible({ timeout: 24000 })
+  await stage.getByLabel('关闭', { exact: true }).first().click()
+  await expect(stage).toHaveCount(0)
+  const node = doc.getRoot().listNodes()[0].setName('triangle')
+  const times = doc
+    .createAccessor()
+    .setType('SCALAR')
+    .setBuffer(buffer)
+    .setArray(new Float32Array([0, 1, 2]))
+  const pos = doc
+    .createAccessor()
+    .setType('VEC3')
+    .setBuffer(buffer)
+    .setArray(new Float32Array([0, 0, 0, 0.2, 0, 0, 0, 0, 0]))
+  const sampler = doc.createAnimationSampler().setInput(times).setOutput(pos)
+  const channel = doc
+    .createAnimationChannel()
+    .setTargetNode(node)
+    .setTargetPath('translation')
+    .setSampler(sampler)
+  doc.createAnimation('sway').addSampler(sampler).addChannel(channel)
+  await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles({
+    name: 'sway.glb',
+    mimeType: 'model/gltf-binary',
+    buffer: Buffer.from(await new WebIO().writeBinary(doc)),
+  })
+  await expect(studio.getByTitle('暂停动画')).toBeVisible({ timeout: 15000 })
+  await expect(studio.locator('.im3-player output')).not.toHaveText('0.00s')
+  await studio.getByTitle('暂停动画').click()
+  await studio.getByLabel('播放速度').selectOption('0.5')
+  await studio.getByTitle('播放动画').click()
+  await expect(studio.getByTitle('暂停动画')).toBeVisible()
+
+  // Optional real-world static GLB. Local operations only, never submit to Tencent.
+  if (process.env.HY3D_TEST_MODEL) {
+    const model = process.env.HY3D_TEST_MODEL
+    const { stat } = await import('node:fs/promises')
+    const original = (await stat(model)).size
+    expect(original).toBeGreaterThan(60 * 1024 * 1024)
+    await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles(model)
+    await expect(studio.getByTitle('暂停动画')).toHaveCount(0, { timeout: 20000 })
+    await expect(stats).toBeVisible({ timeout: 30000 })
+    await btn('绑骨').click()
+    await rig.getByLabel('预设动作').selectOption('23')
+    const size = rig.locator('.im3-rig-size')
+    await expect(size).toContainText((original / 1_000_000).toFixed(2) + ' MB')
+    await expect(btn('绑骨并应用动作')).toBeDisabled()
+    await btn('生成 60 MB 内的绑骨副本').click()
+    await expect(size).toContainText('校验通过', { timeout: 135000 })
+    await expect(rig.getByLabel('预设动作')).toHaveValue('23')
+    await expect(btn('绑骨并应用动作')).toBeEnabled()
+    const text = await size.innerText()
+    console.log('rig copy', text)
+    expect(Number(text.match(/([\d.]+) MB/)?.[1])).toBeLessThanOrEqual(60)
+    await expect(studio.locator('aside .im3-strip button').filter({ hasText: '绑骨副本' })).toHaveCount(1, {
+      timeout: 8000,
+    })
+    await expect(rig.getByLabel('预设动作')).toHaveValue('23')
+    await btn('预览副本').click()
+    await expect(studio.locator('aside .im3-strip button[aria-pressed=true]')).toContainText('绑骨副本')
+    await expect(stats).toBeVisible({ timeout: 30000 })
+    await btn('检查模型').click()
+    await expect(page.getByTestId('hy3d-report')).toContainText('错误 0', { timeout: 60000 })
+    expect((await stat(model)).size).toBe(original)
+  }
 })

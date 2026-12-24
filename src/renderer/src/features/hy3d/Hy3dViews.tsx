@@ -11,6 +11,7 @@ import './Hy3dViews.css'
 
 interface Props {
   single: boolean
+  referenceOnly?: boolean
   slots: Views
   onChange: (next: Views) => void
   prompt: string
@@ -21,6 +22,7 @@ interface Props {
 }
 export function Hy3dViews({
   single,
+  referenceOnly,
   slots,
   onChange,
   uploading,
@@ -33,7 +35,7 @@ export function Hy3dViews({
   const [library, setLibrary] = useState<LibraryItem[]>()
   const [picker, setPicker] = useState(false)
   const [url, setUrl] = useState('')
-  const platform = useQuotaStore((s) => s.billingSource === 'platform')
+  const platform = useQuotaStore((s) => s.billingSource === 'platform') && !referenceOnly
   const anchor = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const label = VIEWS.find(([key]) => key === active)![1]
@@ -108,6 +110,8 @@ export function Hy3dViews({
                 <X size={12} />
               </button>
             </div>
+          ) : referenceOnly ? (
+            <span>添加正面参考图</span>
           ) : (
             <textarea
               aria-label="模型描述"
@@ -161,6 +165,7 @@ export function Hy3dViews({
             style={panelPillStyle({ disabled: !platform })}
             disabled={!platform}
             title={platform ? '选择图片' : '使用平台额度后可用'}
+            hidden={referenceOnly}
             onClick={portraits}
           >
             人像库
@@ -240,12 +245,16 @@ export function Hy3dViews({
               >
                 本地上传
               </button>
-              <button disabled={!platform} onClick={portraits}>
+              <button hidden={referenceOnly} disabled={!platform} onClick={portraits}>
                 {platform ? '人像库' : '人像库 · 需使用平台额度'}
               </button>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
+                  if (referenceOnly && !url.trim().startsWith('https://')) {
+                    warn('请使用 HTTPS 地址')
+                    return
+                  }
                   if (!/^(https|asset):\/\//.test(url.trim())) {
                     warn('请输入 HTTPS 或 asset:// 地址')
                     return
@@ -255,7 +264,7 @@ export function Hy3dViews({
               >
                 <input
                   aria-label="参考图网址"
-                  placeholder="HTTPS 或 asset:// 地址"
+                  placeholder={referenceOnly ? 'HTTPS 图片地址' : 'HTTPS 或 asset:// 地址'}
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                 />

@@ -2,6 +2,7 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
+  hy3dStorageLabel,
   HY3D_SHADING_MODES,
   HY3D_VIEW_PRESETS,
   type Hy3dShadingMode,
@@ -9,7 +10,9 @@ import {
 } from './hy3dPreviewModel'
 import type { MeshStats, Hy3dViewportHandle } from './Hy3dPreviewViewport'
 import type { ModelJob } from '../../../../shared/hy3d'
-import { addToStage, inspect } from './actions'
+import { addToStage, inspect, playOnStage } from './actions'
+import { ToolPanel } from './ToolPanel'
+import { Play, Pause, Bone } from 'lucide-react'
 import type { Analysis } from './process'
 import { err, request, downloadBlob } from './api'
 import {
@@ -67,16 +70,38 @@ export function ModelPreview({
   changed,
   reuse,
   rail,
+  jobs,
+  settings,
   onImage,
 }: {
   job: ModelJob
   changed: (id: string) => void
   reuse: () => void
   rail: ReactNode
+  jobs: ModelJob[]
+  settings: () => void
   onImage: (url: string) => void
 }) {
+  const glb = job.local || job.files.some((f) => f.glb)
+  const isFbx = !glb && job.files.some((f) => f.type.toLowerCase() === 'fbx')
   const title = job.name,
-    modelUrl = job.local || job.files.some((f) => f.glb) ? job.id : ''
+    modelUrl = glb || isFbx ? job.id : ''
+  const [playing, setPlaying] = useState(false),
+    [clipIndex, setClipIndex] = useState(0),
+    [speed, setSpeed] = useState(1)
+  const [bones, setBones] = useState(false)
+  const track = useRef<HTMLInputElement>(null)
+  const clock = useRef<HTMLOutputElement>(null)
+  const tint = useRef(0)
+  function updateTime(t: number) {
+    if (track.current) track.current.value = String(t)
+    if (clock.current) clock.current.value = t.toFixed(2) + 's'
+  }
+  function changeTint(n: number) {
+    tint.current = n
+    setShading('realistic')
+    viewportRef.current?.adjustPbr(n)
+  }
   const [analysis, setAnalysis] = useState<Analysis>()
   const [notice, setNotice] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -147,6 +172,12 @@ export function ModelPreview({
   useEffect(() => {
     if (stats) viewportRef.current?.configure(options)
   }, [options, stats])
+  useEffect(() => {
+    if (stats?.clips.length) viewportRef.current?.transport(clipIndex, playing, speed)
+  }, [playing, clipIndex, speed, stats])
+  useEffect(() => {
+    viewportRef.current?.skeleton(bones || (!!stats && !stats.triangles))
+  }, [bones, stats])
   function changeView(next: Hy3dViewPreset) {
     setView(next)
     setMenu(null)
@@ -184,7 +215,7 @@ export function ModelPreview({
     }
   }
   const loading = modelUrl && !stats && !error && !hasHy3dSceneTemplate(modelUrl)
-  const prompt = job.params?.prompt
+  const prompt = job.params?.prompt || job.tool?.prompt
   const file = job.files.find((x) => x.glb) ?? job.files[0]
   const fbx = job.files.some((f) => f.type.toLowerCase() === 'fbx')
   const info = (
@@ -193,6 +224,24 @@ export function ModelPreview({
         <h3>基础信息</h3>
         {job.error && <p role="alert">{job.error}</p>}
         <div className="hp-meta">
+          {!!stats?.bones && (
+            <>
+              <span>骨骼</span>
+              {stats.bones}
+            </>
+          )}
+          {!!stats?.clips.length && (
+            <>
+              <span>动作</span>
+              {stats.clips.length + ' 段'}
+            </>
+          )}
+          {job.credits != null && (
+            <>
+              <span>用量</span>
+              {job.credits + ' credits'}
+            </>
+          )}
           <span>模型</span>
           {job.model}
           {job.params && (
@@ -206,18 +255,11 @@ export function ModelPreview({
           {!!file?.sizeBytes && (
             <>
               <span>大小</span>
-              {(file.sizeBytes / 1048576).toFixed(file.sizeBytes < 1048576 ? 2 : 1) + ' MB'}
+              {(file.sizeBytes / 1_000_000).toFixed(2) + ' MB'}
             </>
           )}
           <span>存储</span>
-          {
-            {
-              succeeded: '已转存',
-              failed: '转存失败',
-              pending: '转存中',
-              local: job.local ? '已在本机' : '可下载',
-            }[job.transfer]
-          }
+          {hy3dStorageLabel(job)}
         </div>
         <input
           aria-label="标注素材"
@@ -231,6 +273,27 @@ export function ModelPreview({
           }}
         />
       </section>
+      {job.model === 'hy-3d-component' && (
+        <section>
+          <h3>拆分组件</h3>
+          {job.files.map((f, i) =>
+            f.glb ? (
+              <button
+                key={i}
+                disabled={working}
+                onClick={() =>
+                  void run(async () => {
+                    const part = await request<ModelJob>('part', { id: job.id, index: i })
+                    changed(part.id)
+                  })
+                }
+              >
+                打开组件 {i + 1}
+              </button>
+            ) : null,
+          )}
+        </section>
+      )}
       {prompt && (
         <section>
           <button
@@ -268,7 +331,9 @@ export function ModelPreview({
             void run(async () => {
               setFocus(false)
               setMenu(null)
-              await addToStage(job)
+              if (job.tool?.model === 'hy-3d-motion' && job.tool.enableMesh === false) await playOnStage(job)
+              else if (isFbx && stats?.clips.length && stats.bones) await playOnStage(job)
+              else await addToStage(job)
             })
           }
         >
@@ -282,7 +347,7 @@ export function ModelPreview({
           </button>
         )}
       </section>
-      {!!modelUrl && (
+      {!!glb && (
         <section>
           <button disabled={working} onClick={() => void run(async () => setAnalysis(await inspect(job.id)))}>
             <Scan />
@@ -306,6 +371,22 @@ export function ModelPreview({
         </section>
       )}
     </>
+  )
+  const toolsPanel = (
+    <ToolPanel
+      info={info}
+      job={job}
+      jobs={jobs}
+      stats={stats}
+      settings={settings}
+      changed={changed}
+      onTint={changeTint}
+      onSkeleton={setBones}
+      showBones={bones}
+      onMesh={() => toggle('mesh')}
+      onUV={() => toggle('uv')}
+      onFiles={() => toggle('files')}
+    />
   )
   const tools = (menu === 'mesh' || menu === 'uv') && (
     <div className="hp-pop hp-export">
@@ -395,12 +476,15 @@ export function ModelPreview({
                 <Hy3dPreviewViewport
                   ref={viewportRef}
                   modelUrl={modelUrl}
+                  fbx={isFbx}
+                  onTime={updateTime}
                   onMove={() => {
                     setView(null)
                     setOptions((prev) => (prev.spin ? { ...prev, spin: false } : prev))
                   }}
                   onLoaded={(next) => {
                     setStats(next)
+                    if (next.clips.length) setPlaying(true)
                     void snapshotThumb(viewportRef.current)
                       .then(onImage)
                       .catch(() => {})
@@ -439,6 +523,62 @@ export function ModelPreview({
                 <br />
                 三角面 {stats.triangles.toLocaleString()}
               </div>
+              {stats.bones > 0 && (
+                <button
+                  className="im3-bones"
+                  title="显示骨架"
+                  aria-pressed={bones}
+                  onClick={() => setBones(!bones)}
+                >
+                  <Bone />
+                  {stats.bones} 骨骼
+                </button>
+              )}
+              {stats.clips.length > 0 && (
+                <div className="im3-player">
+                  <button title={playing ? '暂停动画' : '播放动画'} onClick={() => setPlaying(!playing)}>
+                    {playing ? <Pause /> : <Play />}
+                  </button>
+                  <select
+                    aria-label="动画片段"
+                    value={clipIndex}
+                    onChange={(e) => {
+                      const i = +e.target.value
+                      setClipIndex(i)
+                      viewportRef.current?.transport(i, playing, speed, 0)
+                      updateTime(0)
+                    }}
+                  >
+                    {stats.clips.map((a, i) => (
+                      <option key={i} value={i}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    ref={track}
+                    type="range"
+                    aria-label="动画时间"
+                    defaultValue={0}
+                    step={0.01}
+                    min={0}
+                    max={stats.clips[clipIndex]?.duration || 1}
+                    onChange={(e) => {
+                      setPlaying(false)
+                      viewportRef.current?.transport(clipIndex, false, speed, +e.target.value)
+                      updateTime(+e.target.value)
+                    }}
+                  />
+                  <output ref={clock}>0.00s</output>
+                  <select aria-label="播放速度" value={speed} onChange={(e) => setSpeed(+e.target.value)}>
+                    {[0.25, 0.5, 1, 1.5, 2].map((v) => (
+                      <option key={v} value={v}>
+                        {v}×
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="hp-controls">
                 <div className="hp-tools">
                   <button
@@ -525,7 +665,8 @@ export function ModelPreview({
                         aria-pressed={shading === id}
                         data-testid={'hy3d-shading-' + id}
                         onClick={() => {
-                          viewportRef.current?.setShading(id)
+                          if (id === 'realistic' && tint.current) viewportRef.current?.adjustPbr(tint.current)
+                          else viewportRef.current?.setShading(id)
                           setShading(id)
                         }}
                       >
@@ -539,7 +680,7 @@ export function ModelPreview({
           )}
         </div>
         <aside>
-          {info}
+          {toolsPanel}
           {rail}
         </aside>
       </main>
@@ -548,7 +689,33 @@ export function ModelPreview({
         {processing && !tools && <button onClick={() => cancel.current?.abort()}>取消处理</button>}
 
         {menu === 'files' && (
-          <div className="hp-pop hp-files">
+          <div className="hp-pop hp-files" role="group" aria-label="下载与导出">
+            {(glb || isFbx) && (
+              <>
+                <h3>本地导出</h3>
+                <div className="im3-quick-export">
+                  {(['USDZ', 'STL'] as const).map((format) => (
+                    <button
+                      key={format}
+                      disabled={working || processing}
+                      aria-label={'导出 ' + format}
+                      onClick={() =>
+                        void run(async () => {
+                          setMenu(null)
+                          const { defaultPack, savePack } = await import('./pack')
+                          await savePack(job, { ...defaultPack, format })
+                        })
+                      }
+                    >
+                      <Download />
+                      {format}
+                    </button>
+                  ))}
+                </div>
+                <small>USDZ 用于 AR 预览，STL 只保留几何。</small>
+              </>
+            )}
+            <h3>原始文件</h3>
             {job.files.map((f, i) => (
               <button
                 key={i}
@@ -559,21 +726,21 @@ export function ModelPreview({
                   })
                 }
               >
-                {f.glb ? 'GLB' : f.key}
-                <small>{f.sizeBytes ? (f.sizeBytes / 1048576).toFixed(2) + ' MB' : ''}</small>
+                {f.glb ? (job.model === 'hy-3d-component' ? 'GLB · 组件 ' + (i + 1) : 'GLB') : f.key}
+                <small>{f.sizeBytes ? (f.sizeBytes / 1_000_000).toFixed(2) + ' MB' : ''}</small>
               </button>
             ))}
           </div>
         )}
         {menu === 'info' && (
           <div className="hp-pop hp-info">
-            {info}
+            {toolsPanel}
             {rail}
           </div>
         )}
         {modelUrl && (
           <>
-            <button title="拓扑减面" disabled={!stats || processing} onClick={() => toggle('mesh')}>
+            <button title="拓扑减面" disabled={!glb || !stats || processing} onClick={() => toggle('mesh')}>
               <Triangle />
               <span>拓扑</span>
             </button>
@@ -593,7 +760,12 @@ export function ModelPreview({
             </button>
           </>
         )}
-        <button disabled={!job.files.length} title="下载" onClick={() => toggle('files')}>
+        <button
+          disabled={!job.files.length}
+          title="下载"
+          aria-expanded={menu === 'files'}
+          onClick={() => toggle('files')}
+        >
           <Download />
           <span>下载</span>
         </button>

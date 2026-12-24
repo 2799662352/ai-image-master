@@ -1,4 +1,5 @@
 import { net } from 'electron'
+import { hubOwner, tokenHub } from './tokenHub'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
@@ -22,6 +23,7 @@ function pool() {
 }
 export function owner(wallet: string) {
   if (wallet === 'local') return 'local'
+  if (wallet === 'tokenhub') return hubOwner()
   if (isCustomGatewayActive()) throw Error('当前 3D 仅支持 Miau 官方服务，请切换网关')
   if (wallet === 'platform') return [authBaseUrl(), getCredential()?.userId, JSON.stringify(pool())].join('|')
   if (wallet !== 'own-key' || !getWan3ApiKey()) throw Error('请配置 Miau Key，或切换至平台额度')
@@ -150,7 +152,8 @@ export async function submit(v: Input, wallet: string): Promise<string> {
   const r = await gateway('/hy3d-tokenhub/submit', payload)
   return String(r.id || r.task_id || '')
 }
-export function query(taskId: string, wallet: string) {
+export function query(taskId: string, wallet: string, model: string) {
+  if (wallet === 'tokenhub') return tokenHub('query', { model, id: taskId })
   const id = encodeURIComponent(taskId)
   return wallet === 'platform' ? relay('relay/hy3d/tasks/' + id) : gateway('/hy3d-tokenhub/tasks/' + id)
 }
