@@ -418,7 +418,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
         : '生成'
   const credits = estimateCredits({
     model: draft.model,
-    prompt: !hasReference && !viewsOpen ? draft.prompt.trim() : undefined,
+    prompt: !hasReference && !viewsOpen ? 'text' : undefined,
     generateType: draft.generateType,
     texRes: draft.texRes,
     enablePbr: isNormal && draft.enablePbr,

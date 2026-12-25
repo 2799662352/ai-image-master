@@ -383,6 +383,14 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     })).rejects.toThrow(/计费池未开放/)
     expect(f.confirm.mock.calls.length).toBe(before)
   })
+  it('checks the actual GLB bytes for extensionless samples and derived copies', async () => {
+    const bytes = new Uint8Array(await readFile(fixture))
+    const sample = await ipc({ action: 'example', bytes })
+    expect(sample).toMatchObject({ local: true, status: 'completed' })
+    const copy = await ipc({ action: 'import', name: '薄荷相机 · 优化', bytes, sourceId: sample.id })
+    expect(copy).toMatchObject({ local: true, sourceId: sample.id })
+    await expect(ipc({ action: 'import', name: '损坏副本', bytes: bytes.slice(0, 20) })).rejects.toThrow(/GLB/)
+  })
   it('imports local OBJ and ZIP sources with content verification', async () => {
     const objFile = join(f.dir, 'prop.obj')
     const zipFile = join(f.dir, 'prop-pack.zip')

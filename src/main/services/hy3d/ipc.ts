@@ -224,8 +224,9 @@ async function materialize(row: Record3D) {
 async function addLocal(name: string, bytes: Uint8Array, sourceId?: string, thread?: string) {
   if (bytes.length > maxSize) throw Error('单个模型不得超过 256MB')
   const ext = name.match(/\.(glb|fbx|obj|zip)$/i)?.[1]?.toLowerCase()
-  if (!ext) throw Error('请选择 GLB、FBX、OBJ 或 ZIP 模型文件')
-  const kind = ext as 'glb' | 'fbx' | 'obj' | 'zip'
+  // Generated copies, components and samples have display names without extensions.
+  // External file imports still require a supported extension and a matching container.
+  const kind = ext === 'fbx' || ext === 'obj' || ext === 'zip' ? ext : !ext && hasFbxHeader(bytes) ? 'fbx' : 'glb'
   if (kind === 'glb') verifyGlb(bytes)
   else if (kind === 'fbx') verifyFbx(bytes)
   else if (kind === 'obj') verifyObj(bytes)
@@ -634,8 +635,11 @@ async function getKindFile(row: Record3D, kind: 'obj' | 'zip') {
     return data
   })
 }
+function hasFbxHeader(data: Uint8Array) {
+  return /Kaydara FBX Binary|FBXHeaderExtension|FBX \d/.test(Buffer.from(data.subarray(0, 1024)).toString())
+}
 function verifyFbx(data: Uint8Array) {
-  if (!/Kaydara FBX Binary|FBXHeaderExtension|FBX \d/.test(Buffer.from(data.subarray(0, 1024)).toString()))
+  if (!hasFbxHeader(data))
     throw Error('FBX 文件格式无效')
 }
 async function getFbx(row: Record3D) {
