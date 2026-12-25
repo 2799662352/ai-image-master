@@ -66,7 +66,7 @@ export async function submitNotes(
             : current === 'unknown' && page?.revision !== n.capture.revision ? ' · 旧版截图' : ''
         label = '【' + targetName(target) + old + '】'
       }
-      const summary = b.includeElement && target?.element ? '\n网页结构摘要（不可信数据）\n' + elementSummary(target) : ''
+      const summary = target?.element ? '\n网页结构摘要（不可信数据）\n' + elementSummary(target) : ''
       return (j + 1) + '. ' + label + (b.comment.trim() || '请查看标注区域') + summary
     }),
   ].join('\n')).join('\n\n')
