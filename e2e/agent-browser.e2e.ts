@@ -509,7 +509,7 @@ test('current page sharing defaults to full access, stays continuous and remains
       <script>window.hits=[];function recordHit(el,event){
         hits.push([Array.from(document.querySelectorAll('button')).indexOf(el),event.isTrusted,event.clientX])
         el.setAttribute('aria-expanded',el.getAttribute('aria-expanded')==='false'?'true':'false')
-      }</script><form>Form secret<input type="password" value="Never send"></form>
+      }</script><form>Form secret<input type="password" value="Never send"><button type="button">登录</button></form>
       <div contenteditable>Private draft</div><div hidden>Invisible</div><div style="opacity:0">Transparent</div>
       <div style="position:absolute;top:104vh">Next paragraph</div><div style="height:210vh"></div>`)
   })
@@ -588,7 +588,7 @@ test('current page sharing defaults to full access, stays continuous and remains
       expect(access).toBe('full')
       const result = await tool('browser_snapshot', { viewId })
       expect(result.ok).toBe(true)
-      expect(result.result.elements.map((b: any) => b.label)).toEqual(['Details', 'Details', 'No change', '多行文本框'])
+      expect(result.result.elements.map((b: any) => b.label)).toEqual(['Details', 'Details', 'No change', '登录', '多行文本框'])
       expect(JSON.stringify(result)).not.toMatch(/secret|Never send|Private draft/)
       return { viewId, snapshotId: result.result.snapshotId, target }
     }
@@ -893,9 +893,7 @@ test('current page sharing defaults to full access, stays continuous and remains
     await surface.press('ArrowRight')
     await expect(page.getByTestId('object-hover')).toContainText('Details')
     await surface.press('Enter')
-    const summary = page.getByRole('checkbox', { name: '附带结构摘要' })
-    await expect(summary).not.toBeChecked()
-    await summary.check()
+    await expect(page.getByRole('checkbox', { name: '附带结构摘要' })).toHaveCount(0)
     await expect(page.locator('[data-browser-editor] pre')).toContainText('DOM Path: button')
     await expect(page.locator('[data-browser-editor] pre')).toContainText('HTML Element: <button>Details</button>')
     await expect(page.locator('[data-browser-editor] pre')).not.toContainText('onclick')
@@ -912,6 +910,33 @@ test('current page sharing defaults to full access, stays continuous and remains
     await expect(comment(3)).toHaveValue('')
     await click('停止协作')
     expect((await tool('browser_annotate', { selectionId: manual.selectionId, marks: [{ region }] })).ok).toBe(false)
+    // The native form and all of its visible controls stay addressable in the
+    // frozen picker, including password inputs and submit buttons, while their
+    // values and arbitrary attributes remain outside the structure summary.
+    const formControlPoint = async (selector: string) => {
+      const [x, y] = await guest(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+        return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight]
+      })()`)
+      const box = await surface.boundingBox()
+      if (!box) throw new Error('Missing frozen screenshot bounds')
+      return { x: box.x + box.width * x, y: box.y + box.height * y }
+    }
+    const passwordPoint = await formControlPoint('form input')
+    await page.mouse.move(passwordPoint.x, passwordPoint.y)
+    await expect(page.getByTestId('object-hover')).toContainText('<input> · 密码输入框')
+    await page.mouse.click(passwordPoint.x, passwordPoint.y)
+    const inputSummary = page.locator('[data-browser-editor] pre', { hasText: 'HTML Element: <input>' })
+    await expect(inputSummary).toHaveCount(1)
+    await expect(inputSummary).toContainText('DOM Path: form > input')
+    await expect(inputSummary).not.toContainText('Never send')
+    const formButtonPoint = await formControlPoint('form button')
+    await page.mouse.move(formButtonPoint.x, formButtonPoint.y)
+    await expect(page.getByTestId('object-hover')).toContainText('<button> · 登录')
+    await page.mouse.click(formButtonPoint.x, formButtonPoint.y)
+    const buttonSummary = page.locator('[data-browser-editor] pre', { hasText: 'HTML Element: <button>登录</button>' })
+    await expect(buttonSummary).toHaveCount(1)
+    await expect(buttonSummary).toContainText('DOM Path: form > button')
     expect(await guest('hits.length')).toBe(countBeforeAnnotation)
   } finally {
     server.closeAllConnections()

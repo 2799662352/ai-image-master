@@ -288,7 +288,7 @@ export function BrowserPane({ tab, full, toggleFull }: { tab: FileTab; full: boo
       if (!result || typeof result === 'string' || !canShow()) return
       const capture = {
         tabId: id, revision: status.revision, width: Math.round(bounds.width), height: Math.round(bounds.height),
-        areas: result.targets?.clipped ? undefined : result.targets?.areas, local: target.kind !== 'web', picking,
+        areas: result.targets?.areas, local: target.kind !== 'web', picking,
         sessionId: result.sessionId,
       }
       setShot({ image: result.image, capture, source: target.kind !== 'web'

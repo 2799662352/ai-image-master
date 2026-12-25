@@ -514,7 +514,7 @@ export async function assistBrowser(tool: 'browser_tabs' | 'browser_lock' | 'bro
     const source = target.kind === 'web' ? new URL(page.address || target.url).origin : nameOf(target.path)
     return openSelection(threadId, { image, source, capture: {
       tabId: id, revision, width, height, local: target.kind !== 'web', picking: false,
-      sessionId: crypto.randomUUID(), areas: targets?.clipped ? undefined : targets?.areas,
+      sessionId: crypto.randomUUID(), areas: targets?.areas,
     } })
   }
   // Never forward a host-only capture (even on an unexpected IPC response).

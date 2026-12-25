@@ -33,15 +33,19 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     if (operation === 'clear') return
   }
   if (!document.body || document.hidden || document.designMode === 'on' || !innerWidth || !innerHeight) return
-  const excluded = 'form,input,textarea,select,option,fieldset,label,iframe,object,embed,canvas,video,audio,' +
+  const excluded = 'input,textarea,select,option,iframe,object,embed,canvas,video,audio,' +
     'script,style,template,noscript,[hidden],[inert],[contenteditable],[data-private],[aria-hidden="true" i],' +
     '[role="textbox"],[role="searchbox"],[role="combobox"],[role="slider"],[role="spinbutton"]'
+  const annotationExcluded = 'script,style,template,noscript,option,optgroup,[hidden]'
   const control = 'a[href],button,summary,[role="button"],[role="tab"]'
-  const selector = control + ',h1,h2,h3,h4,h5,h6,p,pre,code,li,img,blockquote,figcaption,th,td,dt,dd,div,span'
+  const fields = 'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]'
+  const richText = 'a[href],button,summary,label,[role="button"],[role="tab"],' +
+    'h1,h2,h3,h4,h5,h6,p,pre,code,li,blockquote,figcaption,th,td,dt,dd'
   const w = innerWidth, h = innerHeight
   const viewport = JSON.stringify([location.href, w, h, scrollX, scrollY, devicePixelRatio, window.visualViewport?.scale])
   if (operation !== 'annotate' && (window.visualViewport?.scale ?? 1) !== 1) return
-  const visible = (el: Element) => !el.closest(excluded) &&
+  const blocked = operation === 'annotate' ? annotationExcluded : excluded
+  const visible = (el: Element) => !el.closest(blocked) &&
     (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
   const pathOf = (node: Element) => {
     const parts: string[] = []
@@ -56,11 +60,45 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     }
     return parts.join(' > ').slice(-160)
   }
-  // Use rendered, hit-tested text only. Never copy arbitrary attributes,
-  // hidden descendants, field values, URLs, ids, classes or raw outerHTML.
+  // Use rendered text and standard accessible labels only. Never copy form
+  // values, arbitrary attributes, URLs, ids, classes or raw outerHTML.
   let checks = 0
-  const budget = 12000
+  const budget = 40000
+  const clean = (value: string | null | undefined) =>
+    (value ?? '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\s]+/g, ' ').trim().slice(0, 80)
+  const fieldLabel = (node: Element): string | undefined => {
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) {
+      const labels = Array.from(node.labels ?? []).map(label => label.textContent ?? '').join(' ')
+      const hint = clean(labels) || clean(node.getAttribute('placeholder')) || clean(node.getAttribute('aria-label'))
+      if (hint) return hint
+      if (node instanceof HTMLInputElement) {
+        if (['button', 'submit', 'reset'].includes(node.type)) return clean(node.value) || '按钮'
+        if (node.type === 'password') return '密码输入框'
+        if (node.type === 'checkbox') return '复选框'
+        if (node.type === 'radio') return '单选框'
+        if (node.type === 'file') return '文件选择'
+        if (node.type === 'search') return '搜索框'
+        return '输入框'
+      }
+      if (node instanceof HTMLTextAreaElement) return '多行文本框'
+      return clean(node.selectedOptions[0]?.textContent) || '下拉框'
+    }
+    if (node.matches(fields))
+      return clean(node.getAttribute('placeholder')) || clean(node.getAttribute('aria-label')) || '可编辑区域'
+  }
   const labelOf = (node: Element) => {
+    const field = fieldLabel(node)
+    if (field !== undefined) return field
+    if (node instanceof HTMLImageElement) return clean(node.alt) || clean(node.getAttribute('aria-label')) || '图片'
+    if (node instanceof HTMLIFrameElement) return clean(node.title) || clean(node.getAttribute('aria-label')) || '内嵌页面'
+    if (node instanceof HTMLCanvasElement) return clean(node.getAttribute('aria-label')) || '画布'
+    if (node instanceof HTMLVideoElement) return clean(node.getAttribute('aria-label')) || '视频'
+    if (node instanceof HTMLAudioElement) return clean(node.getAttribute('aria-label')) || '音频'
+    if (node.localName === 'object' || node.localName === 'embed') return clean(node.getAttribute('aria-label')) || '嵌入内容'
+    if (node.localName === 'svg') return clean(node.getAttribute('aria-label')) ||
+      clean(Array.from(node.children).find(child => child.localName === 'title')?.textContent) || 'SVG'
+    // Generic containers stay selectable without walking their whole subtree.
+    if (node.childElementCount && !node.matches(richText)) return clean(node.getAttribute('aria-label'))
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     const range = document.createRange()
     let label = '', count = 0
@@ -73,32 +111,42 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
         [css.color, css.webkitTextFillColor].some(c => c === 'transparent' || /^rgba\(.*?, 0\)$/.test(c))) continue
       const text = t as Text
       if (text.length > (operation === 'annotate' ? 65536 : 256)) continue
-      // Skip entire offscreen ranges (especially scrolled <pre> documents).
-      // A visible parent alone never makes any of its characters visible.
+      range.selectNodeContents(text)
+      const whole = range.getBoundingClientRect()
+      if (!whole.width || !whole.height || whole.bottom <= 0 || whole.top >= h || whole.right <= 0 || whole.left >= w) continue
       let run = ''
-      const collect = (start: number, end: number) => {
-        if (end <= start || label.length + run.length >= 80 || ++checks > budget) return
-        range.setStart(text, start)
-        range.setEnd(text, end)
-        const b = range.getBoundingClientRect()
-        if (!b.width || !b.height || b.bottom <= 0 || b.top >= h || b.right <= 0 || b.left >= w) return
-        if (end - start > 1) {
-          const mid = (start + end) >>> 1
-          collect(start, mid)
-          collect(mid, end)
-          return
-        }
-        const x = b.left + b.width / 2, y = b.top + b.height / 2
-        if (x >= 0 && x < w && y >= 0 && y < h && hitAt(x, y) === parent)
-          run += text.data[start]
+      if (operation === 'annotate' && text.length <= 256 && whole.left >= 0 && whole.right <= w && whole.top >= 0 && whole.bottom <= h) {
+        checks++
+        const hit = hitAt((whole.left + whole.right) / 2, (whole.top + whole.bottom) / 2)
+        if (hit && node.contains(hit)) run = text.data
       }
-      collect(0, text.length)
-      if (checks > budget) return ''
+      if (!run) {
+        // Skip offscreen ranges (especially scrolled <pre> documents) and trim
+        // long text to the characters that are actually visible.
+        const collect = (start: number, end: number) => {
+          if (end <= start || label.length + run.length >= 80 || ++checks > budget) return
+          range.setStart(text, start)
+          range.setEnd(text, end)
+          const b = range.getBoundingClientRect()
+          if (!b.width || !b.height || b.bottom <= 0 || b.top >= h || b.right <= 0 || b.left >= w) return
+          if (end - start > 1) {
+            const mid = (start + end) >>> 1
+            collect(start, mid)
+            collect(mid, end)
+            return
+          }
+          const x = b.left + b.width / 2, y = b.top + b.height / 2
+          if (x >= 0 && x < w && y >= 0 && y < h) {
+            const hit = hitAt(x, y)
+            if (hit && node.contains(hit)) run += text.data[start]
+          }
+        }
+        collect(0, text.length)
+      }
       if (run) label += ' ' + run
     }
-    return label.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\s]+/g, ' ').trim().slice(0, 80)
+    return clean(label) || clean(node.getAttribute('aria-label'))
   }
-  const fields = 'input,textarea,[contenteditable="true" i],[contenteditable=""],[contenteditable="plaintext-only" i]'
   const fieldExclusions = '[hidden],[inert],[data-private],[aria-hidden="true" i],[aria-readonly="true" i],[aria-disabled="true" i],:disabled'
   const editable = (node: HTMLElement) => {
     if (!node.matches(fields) || node.closest(fieldExclusions) ||
@@ -118,22 +166,23 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     return { label: placeholder.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\s]+/g, ' ').slice(0, 80) ||
       (node instanceof HTMLInputElement ? (node.type === 'search' ? '搜索框' : '文本框') : '多行文本框') }
   }
-  const geometry = (node: HTMLElement, field = false) => {
+  const geometry = (node: Element, field = false) => {
     const b = node.getBoundingClientRect()
     const x = Math.max(b.left, 0), y = Math.max(b.top, 0)
     const width = Math.min(w, b.right) - x, height = Math.min(h, b.bottom) - y
     if (width < 5 || height < 5 || (!field && !visible(node))) return
-    // A wrapped title can have its bounding-box centre in the whitespace
-    // between lines. Use a real line box and re-check the same point on dispatch.
-    const lines = node instanceof HTMLAnchorElement && operation !== 'annotate' ? node.getClientRects() : undefined
-    const rects = lines && lines.length > 1 ? Array.from(lines).slice(0, 8) : [b]
+    // A wrapped inline element can have its bounding-box centre in the
+    // whitespace between lines. Try real line boxes first and re-check the same
+    // point on dispatch.
+    const fragments = Array.from(node.getClientRects()).slice(0, 8)
+    const rects = fragments.length ? fragments : [b]
     for (const line of rects) {
       const left = Math.max(line.left, 0), top = Math.max(line.top, 0)
       const right = Math.min(w, line.right), bottom = Math.min(h, line.bottom)
       if (right - left < 5 || bottom - top < 5) continue
       const point = { x: (left + right) / 2, y: (top + bottom) / 2 }
       const hit = hitAt(point.x, point.y)
-      if (!hit || !node.contains(hit) || hit.closest(field ? fieldExclusions : excluded)) continue
+      if (!hit || !node.contains(hit) || hit.closest(field ? fieldExclusions : blocked)) continue
       const bounds = { x: x / w, y: y / h, width: width / w, height: height / h }
       return { b, bounds, hit, point }
     }
@@ -164,8 +213,7 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
     if (custom && (!node.matches(customSelector) || node.childElementCount ||
       !node.textContent?.trim() || node.textContent.length > 100 || getComputedStyle(node).cursor !== 'pointer')) return
     if (node.closest(':disabled,[aria-disabled="true" i],[download]') ||
-      node.querySelector(excluded) || node.parentElement?.closest(control) ||
-      (node instanceof HTMLButtonElement && (node.form || node.hasAttribute('form') || node.hasAttribute('formaction')))) return
+      node.querySelector(excluded) || node.parentElement?.closest(control)) return
     const rect = geometry(node)
     if (!rect || (!custom && rect.hit.closest(control) !== node)) return
     let url: string | undefined, linkTarget: string | undefined
@@ -191,30 +239,31 @@ export function inspectElements({ operation, snapshotId, target, zoom, text: inp
 
   if (operation === 'annotate') {
     const areas: HitArea[] = []
-    const nodes = document.querySelectorAll<HTMLElement>(selector)
-    if (nodes.length > 1200) return { areas, clipped: true }
-    for (const node of nodes) {
-      if (!(node instanceof HTMLElement) || node.parentElement?.closest(control + ',pre') ||
-        node.querySelector(excluded) || (node.matches('div,span') && !node.matches(control) && node.childElementCount)) continue
+    let clipped = false
+    const voidTags = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
+    for (const node of document.body.querySelectorAll<Element>('*')) {
+      if (node.closest(annotationExcluded) || node.parentElement?.closest(control + ',pre')) continue
+      if (areas.length >= 8000) { clipped = true; break }
       const rect = geometry(node)
       if (!rect) continue
       const { b, bounds } = rect
-      const name = labelOf(node)
       const tag = node.localName
-      if (checks > budget) return { areas: [], clipped: true }
       if (!/^[a-z][a-z0-9-]{0,40}$/.test(tag)) continue
-      if (!name && node.matches('div,span') && !node.matches(control)) continue
+      const name = labelOf(node)
       const position = { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
+      const noText = node.matches(fields + ',select,option,img,iframe,object,embed,canvas,video,audio,svg')
       let text = ''
-      for (const c of name) {
-        const safe = c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c
-        if (text.length + safe.length + tag.length * 2 + 5 > 240) break
-        text += safe
+      if (!noText) {
+        for (const c of name) {
+          const safe = c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c
+          if (text.length + safe.length + tag.length * 2 + 5 > 240) break
+          text += safe
+        }
       }
-      const html = tag === 'img' ? '<img>' : '<' + tag + '>' + text + '</' + tag + '>'
+      const html = voidTags.has(tag) ? '<' + tag + '>' : '<' + tag + '>' + text + '</' + tag + '>'
       areas.push({ ...bounds, field: 'element', element: { tag, name, path: pathOf(node), position, html } })
     }
-    return { areas }
+    return { areas, clipped }
   }
   const isField = (item: BrowserElement) => item.role === 'textbox' || item.role === 'searchbox'
   const fieldText = (node: HTMLElement) =>

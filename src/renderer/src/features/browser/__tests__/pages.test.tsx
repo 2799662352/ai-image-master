@@ -437,7 +437,7 @@ describe('Agent presentations', () => {
     await waitFor(() => expect(files.getState().tabs[0]?.browser?.target).toMatchObject({ mtime: 456 }))
   })
 
-  it('only sends the reviewed structure of individually opted-in elements', async () => {
+  it('always shows and sends selected element structure without an opt-in checkbox', async () => {
     const pixels = { x: 8, y: -2197, width: 778, height: 3924 }
     const note: Note = {
       id: 'n', owner: 'a', capture: { tabId: 'test', revision: 4, width: 800, height: 600 },
@@ -449,16 +449,25 @@ describe('Agent presentations', () => {
       })),
     }
     useBrowserNotes.setState({ notes: [note] })
-    render(<NoteChips owner="a" />)
+    const { container } = render(<NoteChips owner="a" />)
+    expect(screen.queryByLabelText('附带结构摘要')).toBeNull()
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull()
+    const previews = Array.from(container.querySelectorAll('pre'), el => el.textContent ?? '')
+    expect(previews).toHaveLength(2)
+    expect(previews[0]).toContain('DOM Path: pre')
+    expect(previews[0]).toContain('Position: top=-2197px, left=8px, width=778px, height=3924px')
+    expect(previews[0]).toContain('HTML Element: <pre>note</pre>')
+    expect(previews[1]).toContain('DOM Path: button')
+    expect(previews[1]).toContain('HTML Element: <button>note</button>')
     const texts: string[] = []
     const send = async ({ text }: { text: string }) => { texts.push(text) }
     await act(() => submitNotes('a', [], 10, send))
-    expect(texts[0]).not.toMatch(/DOM Path|note|button|pre/)
-    fireEvent.click(screen.getAllByLabelText('附带结构摘要')[0])
-    await act(() => submitNotes('a', [], 10, send))
-    expect(texts[1]).toContain('DOM Path: pre\nPosition: top=-2197px, left=8px, width=778px, height=3924px')
-    expect(texts[1]).toContain('<pre>note</pre>')
-    expect(texts[1]).not.toContain('button')
+    expect(texts).toHaveLength(1)
+    expect(texts[0]).toContain('DOM Path: pre')
+    expect(texts[0]).toContain('Position: top=-2197px, left=8px, width=778px, height=3924px')
+    expect(texts[0]).toContain('HTML Element: <pre>note</pre>')
+    expect(texts[0]).toContain('DOM Path: button')
+    expect(texts[0]).toContain('HTML Element: <button>note</button>')
   })
 
   it('submits only the owned screenshot, preserves edits and respects limits', async () => {
@@ -482,6 +491,7 @@ describe('Agent presentations', () => {
       text: expect.stringContaining('附图 2 · film.html · 仅选区\n1. 移到左侧\n2. 标题放大'),
       images: [{ size: 3, mime: 'image/png' }],
     })
+    expect(send.mock.calls[0][0].text).not.toContain('DOM Path')
     expect(useBrowserNotes.getState().notes.map(n => n.owner)).toEqual(['b'])
   })
 })

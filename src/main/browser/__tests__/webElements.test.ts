@@ -58,20 +58,72 @@ describe('visible web objects', () => {
     expect(info?.html).toMatch(/^<button>(&amp;)+<\/button>$/)
   })
 
-  it('refuses protected inputs, embeds, hidden controls and transparent text', () => {
-    for (const html of [
-      '<form><button>secret</button></form>', '<button hidden>secret</button>', '<iframe></iframe>',
-      '<canvas>secret</canvas>', '<button contenteditable>secret</button>', '<input type=password value=secret>',
-      '<button data-private>secret</button>', '<button aria-hidden="true">secret</button>',
-    ]) {
-      document.body.innerHTML = html
-      expect(annotations()?.areas).toEqual([])
-      expect(snapshot()?.elements).toEqual([])
+  it('keeps every visible element selectable, including form controls and media, without exposing values or attributes', () => {
+    document.body.innerHTML = '<form aria-label="登录表单">' +
+      '<label>邮箱地址<input type="email" name="secret-name" placeholder="请输入邮箱地址" value="secret-email"></label>' +
+      '<label>密码<input type="password" placeholder="密码" value="Never send"></label>' +
+      '<select aria-label="站点"><option>中文</option></select>' +
+      '<textarea placeholder="备注">secret-note</textarea>' +
+      '<button type="submit" onclick="secret()"><span>登录</span></button>' +
+      '<div aria-label="空容器"></div>' +
+      '<iframe title="嵌入面板"></iframe>' +
+      '<canvas aria-label="预览画布"></canvas>' +
+      '</form>'
+    const targets = ['form', 'label', 'input[type="email"]', 'input[type="password"]', 'select',
+      'textarea', 'button', 'div', 'iframe', 'canvas']
+    const selected = new Map<string, ReturnType<typeof annotations>>()
+    for (const selector of targets) {
+      const node = document.querySelector(selector)!
+      hit = node
+      const result = annotations()
+      selected.set(selector, result)
+      expect(result?.areas.some(area => area.element?.tag === node.localName), selector).toBe(true)
     }
+    expect(selected.get('button')?.areas.find(area => area.element?.tag === 'button')?.element).toMatchObject({
+      name: '登录', html: '<button>登录</button>', path: 'form > button',
+    })
+    expect(selected.get('input[type="password"]')?.areas.find(area => area.element?.tag === 'input')?.element).toMatchObject({
+      name: '密码', html: '<input>',
+    })
+    expect(selected.get('canvas')?.areas.find(area => area.element?.tag === 'canvas')?.element).toMatchObject({
+      name: '预览画布', html: '<canvas></canvas>',
+    })
+    const serialized = JSON.stringify(Array.from(selected.values()))
+    expect(serialized).not.toMatch(/secret-name|secret-email|Never send|secret-note|onclick|type=|value=/)
+  })
+
+  it('exposes form controls and links inside forms to snapshots while keeping protected fields private', () => {
+    document.body.innerHTML = '<form>' +
+      '<label>邮箱地址<input type="email" placeholder="请输入邮箱地址" value="secret-email"></label>' +
+      '<label>密码<input type="password" value="Never send"></label>' +
+      '<button type="submit" onclick="secret()"><span>登录</span></button>' +
+      '<a href="https://example.org/register">注册</a>' +
+      '<button data-private>隐私</button><button hidden>隐藏</button>' +
+      '</form>'
+    const all = Array.from(document.body.querySelectorAll<HTMLElement>('*'))
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element) {
+      const index = all.indexOf(this as HTMLElement)
+      return new DOMRect(0, index * 40, 100, 28)
+    })
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value(this: Range) {
+      const parent = this.startContainer.parentElement
+      return parent ? parent.getBoundingClientRect() : rect
+    } })
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true, value: (_x: number, y: number) => all[Math.floor(y / 40)] ?? null,
+    })
+    const result = snapshot()
+    expect(result?.elements.map(item => item.label)).toEqual(['请输入邮箱地址', '登录', '注册'])
+    expect(JSON.stringify(result)).not.toMatch(/secret-email|Never send|onclick|data-private/)
+  })
+
+  it('keeps protected or invisible controls out of actionable snapshots and ignores transparent text', () => {
     for (const html of [
-      '<button style="color:rgba(0,0,0,0)">secret</button>', '<button disabled>secret</button>',
-      '<button aria-disabled="true">secret</button>', '<a href="file:///private.html">secret</a>',
-      '<a download href="https://example.org/">secret</a>', '<button form="other">secret</button>',
+      '<button hidden>secret</button>', '<input type=password value=secret>',
+      '<button contenteditable>secret</button>', '<button data-private>secret</button>',
+      '<button aria-hidden="true">secret</button>', '<button style="color:rgba(0,0,0,0)">secret</button>',
+      '<button disabled>secret</button>', '<button aria-disabled="true">secret</button>',
+      '<a href="file:///private.html">secret</a>', '<a download href="https://example.org/">secret</a>',
     ]) {
       document.body.innerHTML = html
       expect(snapshot()?.elements).toEqual([])
@@ -201,8 +253,27 @@ describe('visible web objects', () => {
     expect(inspectElements({ operation: 'arm', snapshotId, target: 'e1', zoom: 1.25 })).toBeUndefined()
   })
 
-  it('falls back to manual regions on overly dense documents', () => {
+  it('uses visible line fragments and preserves DOM order for wrapped elements', () => {
+    document.body.innerHTML = '<p id="wrapped">Wrapped label</p><button id="action">操作</button>'
+    const wrapped = document.getElementById('wrapped')!
+    const action = document.getElementById('action')!
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element) {
+      return this === wrapped ? new DOMRect(0, 0, 100, 60) : new DOMRect(0, 80, 100, 28)
+    })
+    Object.defineProperty(wrapped, 'getClientRects', { value: () => [
+      new DOMRect(0, 0, 100, 10), new DOMRect(0, 30, 100, 10),
+    ] })
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: (_x: number, y: number) => (y < 10 || (y >= 30 && y < 40)) ? wrapped : (y >= 80 && y < 108) ? action : document.body,
+    })
+    expect(annotations()?.areas.map(area => area.element?.tag)).toEqual(['p', 'button'])
+  })
+
+  it('keeps selectable elements on dense documents instead of dropping the whole picker', () => {
     document.body.innerHTML = '<p>x</p>'.repeat(1201)
-    expect(annotations()).toEqual({ areas: [], clipped: true })
+    const result = annotations()
+    expect(result?.areas.length).toBeGreaterThan(0)
+    expect(result?.clipped).toBe(false)
   })
 })
