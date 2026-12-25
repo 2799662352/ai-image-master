@@ -17,6 +17,9 @@ import {
   rigCopyTarget,
   toolNames,
   validateTool,
+  validatePlatformTool,
+  estimatePlatformToolCredits,
+  isPlatformTool,
   type StudioTool,
   type ToolInput,
 } from '../../../../shared/hy3dMotion'
@@ -29,6 +32,7 @@ import type { PackOptions } from './pack'
 import { addToStage, playOnStage, prepareRigCopy } from './actions'
 import { RefEnhance } from './RefEnhance'
 import { toRenderableUri } from '../file-explorer/uri'
+import { useQuotaStore } from '../../stores/useQuotaStore'
 
 type HubState = { configured: boolean; environment: boolean; sessionOnly: boolean }
 export function HubSettings({ close }: { close: () => void }) {
@@ -157,6 +161,7 @@ export function ToolPanel({
   onUV,
   onFiles,
 }: Props) {
+  const platform = useQuotaStore((s) => s.billingSource) === 'platform'
   const [tab, setTab] = useState<Tab>(initial)
   const [rigCopy, setRigCopy] = useState<{ asset: ModelJob; repaired: number }>()
   const [geo, setGeo] = useState<StudioTool>(defaultModels.geo)
@@ -212,6 +217,15 @@ export function ToolPanel({
     window.addEventListener('hy3d-hub', refresh)
     return () => window.removeEventListener('hy3d-hub', refresh)
   }, [])
+  const geoList = geoModels.filter((x) => !platform || isPlatformTool(x))
+  const texList = textureModels.filter((x) => !platform || isPlatformTool(x))
+  useEffect(() => {
+    if (!platform) return
+    if (!isPlatformTool(geo)) setGeo(defaultModels.geo)
+    if (!isPlatformTool(tex)) setTex(defaultModels.texture)
+    setSourceUrl('')
+    setAscii(false)
+  }, [platform])
   const model = tab === 'geo' ? geo : tab === 'texture' ? tex : defaultModels[tab]
   const uv = model.startsWith('hy-3d-uv'),
     classic = tex === 'hy-3d-texture'
@@ -231,7 +245,16 @@ export function ToolPanel({
   const versions = jobs.filter(
     (j) => j.sourceId === (job?.sourceId ?? job?.id) && j.model.startsWith('hy-3d-texture'),
   )
-  const ready = job?.status === 'completed' && job.files.some((f) => f.glb || f.type.toLowerCase() === 'fbx')
+  const ready =
+    job?.status === 'completed' &&
+    job.files.some((f) => f.glb || ['fbx', 'obj', 'zip'].includes(f.type.toLowerCase()))
+  const platformCredits = platform
+    ? estimatePlatformToolCredits({
+        model,
+        resolution: tab === 'texture' ? res : undefined,
+        postProcess: tab === 'geo' && model === 'hy-3d-component' ? postProcess : undefined,
+      })
+    : null
   async function run(fn: () => Promise<unknown>) {
     if (busy || uploading) return
     setBusy(true)
@@ -253,11 +276,11 @@ export function ToolPanel({
         autoDuration: auto,
         enableMesh: skin,
         rewrite,
-        retargetUrl: retarget.trim() || undefined,
+        ...(platform ? {} : { retargetUrl: retarget.trim() || undefined }),
       }
     const baseInput: ToolInput = {
       model,
-      ...(sourceUrl.trim()
+      ...(!platform && sourceUrl.trim()
         ? { sourceUrl: sourceUrl.trim() }
         : { sourceId: tab === 'pack' ? source?.id : tab === 'rig' ? rigSource?.id : job?.id }),
     }
@@ -275,7 +298,7 @@ export function ToolPanel({
         polygonType: quad ? 'quadrilateral' : 'triangle',
         ...(model === 'hy-3d-retopology'
           ? { faceLevel: level }
-          : { faces, preserveScale: preserve, asciiFbx: ascii }),
+          : { faces, preserveScale: preserve, ...(!platform ? { asciiFbx: ascii } : {}) }),
       }
     }
     if (tab === 'texture') {
@@ -301,12 +324,15 @@ export function ToolPanel({
     return { ...baseInput, format: service ? target : 'FBX' }
   }
   async function submit() {
-    const input = validateTool(collect())
-    if (!hub?.configured) {
+    const input = platform ? validatePlatformTool(collect()) : validateTool(collect())
+    if (!platform && !hub?.configured) {
       settings()
       return
     }
-    const result = await request<ModelJob & { cancelled?: boolean }>('postprocess', { input })
+    const result = await request<ModelJob & { cancelled?: boolean }>('postprocess', {
+      input,
+      billing: platform ? 'platform' : 'tokenhub',
+    })
     if (!result.cancelled) changed(result.id)
   }
   const choose = (next: Tab) => {
@@ -340,7 +366,7 @@ export function ToolPanel({
   )
   const payment = (name: string) => (
     <>
-      {tab !== 'motion' && (
+      {!platform && tab !== 'motion' && (
         <details>
           <summary>使用其他模型地址</summary>
           <input
@@ -351,20 +377,25 @@ export function ToolPanel({
           />
         </details>
       )}
-      <div className="im3-pay">
-        <button type="button" title="腾讯配置" onClick={settings}>
-          <KeyRound size={13} />
-          腾讯独立计费
-        </button>
-        <span>{hub?.configured ? '已配置' : '待配置'}</span>
-      </div>
+      {platform ? (
+        <p>使用当前平台计费池，实际扣费以服务端结算为准；不读取腾讯 TokenHub Key。</p>
+      ) : (
+        <div className="im3-pay">
+          <button type="button" title="腾讯配置" onClick={settings}>
+            <KeyRound size={13} />
+            腾讯独立计费
+          </button>
+          <span>{hub?.configured ? '已配置' : '待配置'}</span>
+        </div>
+      )}
       <button
         type="button"
         className="im3-accent"
-        disabled={busy || uploading || oversize || (tab !== 'motion' && !ready && !sourceUrl)}
+        disabled={busy || uploading || oversize || (tab !== 'motion' && !ready && !(sourceUrl && !platform))}
         onClick={() => void run(submit)}
       >
         {busy ? '处理中…' : name}
+        {platform && platformCredits != null && <span className="hy3d-generate-cost">　✦ {platformCredits}</span>}
       </button>
     </>
   )
@@ -524,14 +555,14 @@ export function ToolPanel({
                 {toggle('带蒙皮网格', skin, setSkin)}
                 {toggle('动作扩写', rewrite, setRewrite)}
               </div>
-              <label>
+              {!platform && <label>
                 重定向模型 · 可选
                 <input
                   value={retarget}
                   onChange={(e) => setRetarget(e.target.value)}
                   placeholder="混元动画模板模型 HTTPS 地址"
                 />
-              </label>
+              </label>}
               <p>默认生成独立 FBX。重定向仅支持混元动画模板的兼容产物。</p>
               {payment('生成动作')}
             </>
@@ -546,7 +577,7 @@ export function ToolPanel({
                   本地 UV
                 </button>
               </div>
-              {selectModel(geoModels, geo, setGeo)}
+              {selectModel(geoList, geo, setGeo)}
               {geo === 'hy-3d-component' ? (
                 <>
                   <p>仅支持 FBX，最多 200 万面，建议小于 60 MB。拆分结果可逐个打开和下载。</p>
@@ -591,7 +622,7 @@ export function ToolPanel({
                         />
                       </label>
                       {toggle('保留原始尺寸', preserve, setPreserve)}
-                      {toggle('源文件为 ASCII FBX', ascii, setAscii)}
+                      {!platform && toggle('源文件为 ASCII FBX', ascii, setAscii)}
                       <p>
                         {geo !== 'hy-3d-polygen-mesh' && '输入上限 200 万面、150 MB。'}
                         {quad ? '四边面用 FBX 或 OBJ 获取。' : ''}
@@ -605,7 +636,7 @@ export function ToolPanel({
           )}
           {tab === 'texture' && (
             <>
-              {selectModel(textureModels, tex, setTex)}
+              {selectModel(texList, tex, setTex)}
               <div className="im3-pills">
                 <button aria-pressed={!multi} onClick={() => setMulti(false)}>
                   单张参考

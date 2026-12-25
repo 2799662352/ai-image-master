@@ -100,7 +100,7 @@ export function TokenHubGenerate({
         settings()
         return
       }
-      const next = await request<ModelJob & { cancelled?: boolean }>('postprocess', { input })
+      const next = await request<ModelJob & { cancelled?: boolean }>('postprocess', { input, billing: 'tokenhub' })
       if (!next.cancelled) {
         changed(next.id)
         close()

@@ -9,7 +9,8 @@ import {
   getAsset,
   openAssetUrl,
 } from '../../components/shared/image-editors/director/directorAssetStore'
-import { estimateCredits, checkInput, type ModelJob } from '../../../../shared/hy3d'
+import { estimateCredits, checkInput, checkPlatformInput, type ModelJob } from '../../../../shared/hy3d'
+import { scope } from './api'
 
 function jobSummary({
   id,
@@ -85,6 +86,8 @@ export async function inspect(
 }
 export async function addToStage(job: ModelJob, thread?: string) {
   const fbx = !job.files.some((x) => x.glb) && job.files.some((x) => x.type.toLowerCase() === 'fbx')
+  if (!job.local && !fbx && !job.files.some((x) => x.glb))
+    throw Error('该产物没有 GLB 或 FBX，OBJ / ZIP 请先下载或用云端格式转换后再导入导演台')
   const key = 'hy3d-director:' + job.id
   let local = localStorage.getItem(key)
   if (!local || !(await getAsset(local))) {
@@ -160,44 +163,88 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
   if (!thread || thread !== useAgentChatStore.getState().threadId) throw Error('请在发起任务的对话操作模型')
   const id = String(params.id || '')
   if (tool === 'list_3d_tools') {
-    const { toolNames, motionPresets } = await import('../../../../shared/hy3dMotion')
+    const { toolNames, motionPresets, platformToolModels, estimatePlatformToolCredits, platformGenerateModels } =
+      await import('../../../../shared/hy3dMotion')
+    const wallet = scope().wallet
     return {
+      billingSource: wallet === 'platform' ? 'platform' : 'own-key',
+      defaultBilling: wallet === 'platform' ? 'platform' : 'tokenhub',
       tokenHub: await request('hubState'),
       tools: toolNames,
+      platformTools: platformToolModels.map((model) => ({
+        model,
+        name: toolNames[model],
+        credits: estimatePlatformToolCredits({ model }),
+      })),
+      platformGenerateModels,
       motionPresets: motionPresets.map((name, index) => ({ id: index + 1, name })),
     }
   }
   if (tool === 'process_3d_asset' || tool === 'generate_3d_motion') {
-    const { validateTool, toolNames } = await import('../../../../shared/hy3dMotion')
-    const { submit, ...options } = params
-    const input = validateTool(options)
+    const {
+      validateTool,
+      validatePlatformTool,
+      estimatePlatformToolCredits,
+      toolNames,
+      isPlatformTool,
+    } = await import('../../../../shared/hy3dMotion')
+    const { submit, billing, ...options } = params
+    // billing 未传时跟随当前 UI 钱包；platform 与 tokenhub 两条链路完全隔离。
+    const resolved =
+      billing === 'platform' || billing === 'tokenhub'
+        ? billing
+        : scope().wallet === 'platform'
+          ? 'platform'
+          : 'tokenhub'
+    if (resolved === 'platform' && !isPlatformTool(String(options.model)))
+      throw Error('平台额度仅支持 11 个后处理模型，该模型请传 billing=tokenhub')
+    const input = resolved === 'platform' ? validatePlatformTool(options) : validateTool(options)
     if (tool === 'generate_3d_motion' && !['hy-3d-motion', 'hy-3d-rigging'].includes(input.model))
       throw Error('请选择绑骨或文生动作')
     if (submit !== true)
       return {
         model: input.model,
         operation: toolNames[input.model],
-        billing: 'Tencent TokenHub',
-        ...(await request<object>('hubState')),
+        billing: resolved === 'platform' ? 'platform credits' : 'Tencent TokenHub',
+        billingSource: resolved,
+        ...(resolved === 'platform'
+          ? { credits: estimatePlatformToolCredits(input) }
+          : await request<object>('hubState')),
         submitted: false,
       }
-    const job = await request<ModelJob & { cancelled?: boolean }>('postprocess', { input, thread })
-    if (job.cancelled) return { cancelled: true }
+    const job = await request<ModelJob & { cancelled?: boolean }>('postprocess', {
+      input,
+      thread,
+      billing: resolved,
+    })
+    if (job.cancelled) return { cancelled: true, billingSource: resolved }
     if (thread === useAgentChatStore.getState().threadId) announce(job.id)
-    return jobSummary(job)
+    return { ...jobSummary(job), billingSource: resolved }
   }
   if (tool === 'list_3d_models') return request('catalog')
   if (tool === 'generate_3d') {
-    const { estimateOnly, ...raw } = params
-    const input = checkInput(raw)
+    const { estimateOnly, billing, ...raw } = params
+    const wallet =
+      billing === 'platform' ? 'platform' : billing === 'own-key' ? 'own-key' : scope().wallet
+    const input = wallet === 'platform' ? checkPlatformInput(raw) : checkInput(raw)
     if (estimateOnly !== false)
-      return { credits: estimateCredits(input), count: input.count, model: input.model }
+      return {
+        credits: estimateCredits(input),
+        count: input.count,
+        model: input.model,
+        billingSource: wallet,
+      }
     const result = await request<{ jobs?: ModelJob[]; cancelled?: boolean; batch?: string }>('submit', {
       input,
       thread,
+      ...(billing === 'platform' || billing === 'own-key' ? { wallet } : {}),
     })
     if (result.jobs?.length && thread === useAgentChatStore.getState().threadId) announce(result.jobs[0].id)
-    return { ...result, jobs: result.jobs?.map(jobSummary) }
+    return {
+      ...result,
+      billingSource: wallet,
+      ...(result.jobs ? { jobs: result.jobs.map(jobSummary) } : {}),
+    }
   }
   if (tool === 'import_3d_asset') {
     const job = await request<ModelJob>('import', { path: params.path, thread })
@@ -218,6 +265,13 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
     const { id: _id, ...options } = params
     return savePack(job, { ...defaultPack, ...options }, thread)
   }
+  if (
+    (tool === 'inspect_3d_asset' || tool === 'optimize_3d_asset') &&
+    !job.local &&
+    !job.files.some((f) => f.glb) &&
+    job.files.some((f) => ['obj', 'zip'].includes(f.type.toLowerCase()))
+  )
+    throw Error('OBJ / ZIP 产物没有 GLB，可先下载或用云端格式转换得到 GLB 后再检查与减面')
   if (
     tool === 'inspect_3d_asset' &&
     job.files.some((f) => f.type.toLowerCase() === 'fbx') &&

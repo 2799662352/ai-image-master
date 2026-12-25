@@ -459,6 +459,12 @@ export function ModelPreview({
                     {job.status === 'queued' ? '排队中' : '生成中'} · {job.progress}%
                   </span>
                 </>
+              ) : job.status === 'completed' &&
+                job.files.some((f) => ['obj', 'zip'].includes(f.type.toLowerCase())) ? (
+                <span>
+                  该产物为 {job.files.find((f) => ['obj', 'zip'].includes(f.type.toLowerCase()))?.type.toUpperCase()}
+                  ，可在下方下载，或用云端格式转换得到 GLB 后预览与导入导演台。
+                </span>
               ) : (
                 <span>{job.error || '没有可预览的 GLB，可从下方下载文件。'}</span>
               )}
