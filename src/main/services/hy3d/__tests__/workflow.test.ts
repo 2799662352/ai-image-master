@@ -109,13 +109,16 @@ beforeAll(async () => {
   let n = 0
   f.send.mockImplementation(async (path: string, method: string) => {
     let data: unknown
-    if (path === '/api/relay/v1/3d/models') data = { models: [{ id: 'hy-3d-3.6' }, { id: 'hy-3d-3.1' }] }
+    if (path === '/api/relay/v1/3d/models') data = { models: [{ id: 'hy-3d-3.6' }, { id: 'hy-3d-3.1' }, { id: 'hy-3d-rigging' }, { id: 'hy-3d-motion' }] }
     else if (path === '/api/relay/hy3d/tasks' && method === 'POST') data = { videoId: 'hy3d_' + ++n }
+    else if (path === '/api/relay/hy3d/uploads' && method === 'POST')
+      data = { url: 'https://files.invalid/uploaded.glb', fileSize: 4096 }
     else if (path.endsWith('/save-asset')) data = { id: 3 }
     else if (path.startsWith('/api/relay/hy3d/tasks/'))
       data = {
         status: 'COMPLETED',
         cosTransferred: true,
+        resultCreditConsumed: 17,
         files: [
           { url: 'https://files.invalid/result.zip', type: 'obj' },
           { url: 'https://files.invalid/model.glb', persisted: true },
@@ -182,7 +185,7 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     expect(f.confirm).not.toHaveBeenCalled()
     expect(f.send).not.toHaveBeenCalled()
     f.decision = 0
-    expect(await call('generate_3d', { prompt: '台灯', estimateOnly: false })).toEqual({ cancelled: true })
+    expect(await call('generate_3d', { prompt: '台灯', estimateOnly: false })).toEqual({ cancelled: true, billingSource: 'platform' })
     expect(f.send.mock.calls.every(([, method]) => method === 'GET')).toBe(true)
     f.decision = 1
   })
@@ -217,8 +220,10 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     expect((await call('place_3d_asset', { id: jobs[0].id, target: 'favorite' })).saved).toBe(true)
     expect(await ipc({ action: 'list', thread: 'other' })).toEqual([])
     await expect(ipc({ action: 'bytes', thread: 'other', id: jobs[0].id })).rejects.toThrow()
+    // 切池后历史任务按提交时保存的池仍可见可查，只是不能新建。
     f.pool.producerProjectId = 9
-    expect(await ipc({ action: 'list' })).toEqual([])
+    expect((await ipc({ action: 'list' })).length).toBe(2)
+    await expect(call('generate_3d', { prompt: '新瓶', estimateOnly: false })).rejects.toThrow(/计费池/)
     f.pool.producerProjectId = 7
   })
   it('addresses the native gateway with snake_case fields, never forwards platform assets', async () => {
@@ -237,7 +242,8 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     expect(jobs[0].taskId).toBe('own-job')
     const job = await call('check_3d_task', { id: jobs[0].id })
     expect(job.files[0].glb).toBe(false)
-    expect((await call('list_3d_assets', {})).assets).toHaveLength(1)
+    // 平台历史按保存池仍可见（2 个）+ 本次自填 Key 任务 1 个。
+    expect((await call('list_3d_assets', {})).assets).toHaveLength(3)
   })
   it('imports a local GLB into the same task history and rejects a detached caller', async () => {
     f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }
@@ -260,6 +266,7 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     expect(JSON.stringify(tools)).not.toContain('test-hub-only')
     const input = {
       model: 'hy-3d-rigging',
+      billing: 'tokenhub',
       sourceUrl: 'https://example.com/character.glb',
       humanoid: true,
       motionType: 23,
@@ -277,6 +284,7 @@ describe('standalone 3D workflow through HTTP MCP', () => {
       file_3d: { url: input.sourceUrl, type: 'glb' },
       motion_type: 23,
     })
+    expect(created.billingSource).toBe('tokenhub')
     expect(created.taskId).toBe('123456789987654321')
     const result = await call('check_3d_task', { id: created.id })
     expect(result.credits).toBe(10)
@@ -296,6 +304,7 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     const before = f.fetch.mock.calls.length
     const created = await call('process_3d_asset', {
       model: 'hy-3d-polygen-image',
+      billing: 'tokenhub',
       reference,
       faces: 9600,
       polygonType: 'quadrilateral',
@@ -316,6 +325,87 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     const done = await call('check_3d_task', { id: created.id })
     expect(done.files.map((x: { type: string }) => x.type)).toEqual(['glb', 'obj'])
     await ipc({ action: 'bytes', id: created.id })
+  })
+  it('uploads the local source only after confirmation and bills platform rigging with identity headers', async () => {
+    f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }
+    const local = await call('import_3d_asset', { path: fixture })
+    const input = { model: 'hy-3d-rigging', sourceId: local.id, humanoid: true, motionType: 23 }
+    const preview = await call('generate_3d_motion', input)
+    expect(preview).toMatchObject({ submitted: false, billingSource: 'platform', credits: 10 })
+    const uploads = () => f.send.mock.calls.filter(([path]) => path === '/api/relay/hy3d/uploads')
+    expect(uploads()).toHaveLength(0)
+    f.decision = 0
+    expect(await call('generate_3d_motion', { ...input, submit: true })).toEqual({
+      cancelled: true,
+      billingSource: 'platform',
+    })
+    expect(uploads()).toHaveLength(0)
+    f.decision = 1
+    const created = await call('generate_3d_motion', { ...input, submit: true })
+    expect(created.billingSource).toBe('platform')
+    expect(uploads()).toHaveLength(1)
+    expect(uploads()[0][2].headers).toMatchObject({
+      'X-Project-Id': '2',
+      'X-Producer-Project-Id': '7',
+      'X-Platform-User-Id': 'user1',
+    })
+    const submits = f.send.mock.calls.filter(
+      ([path, method]) => path === '/api/relay/hy3d/tasks' && method === 'POST',
+    )
+    const body = submits.at(-1)![2].body
+    expect(body).toMatchObject({
+      operation: 'rigging',
+      model: 'hy-3d-rigging',
+      sourceModelUrl: 'https://files.invalid/uploaded.glb',
+      sourceVideoId: local.id,
+      motionType: 23,
+    })
+    expect(body).not.toHaveProperty('sourceUrl')
+    expect(body).not.toHaveProperty('asciiFbx')
+    const result = await call('check_3d_task', { id: created.id })
+    expect(result.status).toBe('completed')
+    // 平台工具任务同样按保存池归属：切池后仍可查。
+    f.pool.producerProjectId = 9
+    expect((await call('check_3d_task', { id: created.id })).status).toBe('completed')
+    f.pool.producerProjectId = 7
+  })
+  it('pins post-processing to platform even when the renderer uses a personal key', async () => {
+    f.scope = { wallet: 'own-key', projectId: 2, producerProjectId: 7 }
+    const input = { billing: 'platform', model: 'hy-3d-motion', prompt: 'walk', submit: true }
+    const job = await call('generate_3d_motion', input)
+    expect(job).toMatchObject({ billingSource: 'platform' })
+    expect(await call('check_3d_task', { id: job.id })).toMatchObject({ status: 'completed', credits: 17 })
+    f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }
+    expect((await call('list_3d_assets', {})).assets.some((x: ModelJob) => x.id === job.id)).toBe(true)
+    const before = f.confirm.mock.calls.length
+    await expect(call('process_3d_asset', {
+      billing: 'platform', model: 'hy-3d-uv-4.0', sourceId: job.id, submit: true,
+    })).rejects.toThrow(/计费池未开放/)
+    expect(f.confirm.mock.calls.length).toBe(before)
+  })
+  it('checks the actual GLB bytes for extensionless samples and derived copies', async () => {
+    const bytes = new Uint8Array(await readFile(fixture))
+    const sample = await ipc({ action: 'example', bytes })
+    expect(sample).toMatchObject({ local: true, status: 'completed' })
+    const copy = await ipc({ action: 'import', name: '薄荷相机 · 优化', bytes, sourceId: sample.id })
+    expect(copy).toMatchObject({ local: true, sourceId: sample.id })
+    await expect(ipc({ action: 'import', name: '损坏副本', bytes: bytes.slice(0, 20) })).rejects.toThrow(/GLB/)
+  })
+  it('imports local OBJ and ZIP sources with content verification', async () => {
+    const objFile = join(f.dir, 'prop.obj')
+    const zipFile = join(f.dir, 'prop-pack.zip')
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(objFile, '# exported\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+    await writeFile(zipFile, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]))
+    const obj = await call('import_3d_asset', { path: objFile })
+    expect(obj).toMatchObject({ status: 'completed', name: 'prop.obj' })
+    expect((await ipc({ action: 'list' })).find((j: ModelJob) => j.id === obj.id)?.localKind).toBe('obj')
+    const zip = await call('import_3d_asset', { path: zipFile })
+    expect(zip).toMatchObject({ status: 'completed', name: 'prop-pack.zip' })
+    expect((await ipc({ action: 'list' })).find((j: ModelJob) => j.id === zip.id)?.localKind).toBe('zip')
+    const bad = join(f.dir, 'fake.obj')
+    await writeFile(bad, '<!DOCTYPE html><html>error page</html>')
+    await expect(call('import_3d_asset', { path: bad })).rejects.toThrow(/网页|OBJ/)
   })
   it('does not resubmit or continue a paid batch when the acknowledgment is lost', async () => {
     f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }

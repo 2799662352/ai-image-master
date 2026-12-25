@@ -29,7 +29,10 @@ function state(j: ModelJob) {
   if (j.status !== 'completed') return statuses[j.status] + (terminals(j) ? '' : ' ' + j.progress + '%')
   if (j.transfer === 'pending') return '转存中'
   if (j.transfer === 'failed') return '转存失败'
-  return j.localFbx ? '本机 FBX' : j.local ? '本机 GLB' : '已完成'
+  if (j.localFbx) return '本机 FBX'
+  if (j.localKind === 'obj') return '本机 OBJ'
+  if (j.localKind === 'zip') return '本机 ZIP'
+  return j.local ? '本机 GLB' : '已完成'
 }
 const drafts = new Map<string, Draft>()
 export default function Hy3dPage() {
@@ -157,8 +160,8 @@ export default function Hy3dPage() {
     })
   const importFile = (f: File) =>
     run(async () => {
-      if (!/\.(glb|fbx)$/i.test(f.name) || f.size > 256 * 1024 * 1024)
-        throw Error('请选择 256 MB 以内的单文件 GLB 或 FBX')
+      if (!/\.(glb|fbx|obj|zip)$/i.test(f.name) || f.size > 256 * 1024 * 1024)
+        throw Error('请选择 256 MB 以内的 GLB、FBX、OBJ 或 ZIP 模型')
       const job = await request<ModelJob>('import', {
         name: f.name,
         bytes: new Uint8Array(await f.arrayBuffer()),
@@ -217,7 +220,7 @@ export default function Hy3dPage() {
         type="file"
         hidden
         ref={file}
-        accept=".glb,.fbx"
+        accept=".glb,.fbx,.obj,.zip"
         onChange={(e) => {
           const f = e.currentTarget.files?.[0]
           e.currentTarget.value = ''
@@ -244,7 +247,9 @@ export default function Hy3dPage() {
           </div>
         )}
         <div className="im3-library">
-          <button onClick={() => setDirect(true)}>腾讯模型</button>
+          {wallet !== 'platform' && (
+            <button onClick={() => setDirect(true)}>腾讯模型</button>
+          )}
           <button onClick={() => setHub(true)}>腾讯配置</button>
           <button onClick={() => setMotion(true)}>文生动作</button>
           <button onClick={sample} disabled={busy}>
@@ -252,7 +257,7 @@ export default function Hy3dPage() {
           </button>
           <button disabled={busy} onClick={() => file.current?.click()}>
             <Upload />
-            导入 GLB / FBX
+            导入模型
           </button>
           <button
             title={wallet === 'platform' ? '查看我的收藏' : '登录并选择平台额度后可用'}
@@ -287,7 +292,7 @@ export default function Hy3dPage() {
         <div className="im3-empty">
           <BoxSelect size={46} strokeWidth={1.2} />
           <strong>预览 3D 模型</strong>
-          <span>在下方描述模型、选择参考图，或拖入本机 GLB</span>
+          <span>在下方描述模型、选择参考图，或拖入本机 GLB / FBX / OBJ / ZIP</span>
           <button disabled={busy} onClick={sample}>
             打开薄荷相机示例
           </button>

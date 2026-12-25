@@ -205,7 +205,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   await expect(stats).toBeVisible({ timeout: 20000 })
   console.log('optimized', await stats.innerText())
   await studio
-    .locator('input[type=file][accept=".glb,.fbx"]')
+    .locator('input[type=file][accept=".glb,.fbx,.obj,.zip"]')
     .setInputFiles(join(process.cwd(), 'src/renderer/src/features/hy3d/mint-camera.glb'))
   await expect(studio.locator('aside .im3-strip button')).toHaveCount(3, { timeout: 20000 })
   await expect(stats).toHaveText(before, { timeout: 16000 })
@@ -248,7 +248,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   const mesh = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute('POSITION', positions))
   doc.createScene().addChild(doc.createNode().setMesh(mesh))
   const triangle = Buffer.from(await new WebIO().writeBinary(doc))
-  await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles({
+  await studio.locator('input[type=file][accept=".glb,.fbx,.obj,.zip"]').setInputFiles({
     name: 'triangle.glb',
     mimeType: 'model/gltf-binary',
     buffer: triangle,
@@ -263,7 +263,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
   await expect(page.getByTestId('hy3d-report')).toContainText('错误 0')
 
   await studio
-    .locator('input[type=file][accept=".glb,.fbx"]')
+    .locator('input[type=file][accept=".glb,.fbx,.obj,.zip"]')
     .setInputFiles(
       join(process.cwd(), 'src/renderer/src/components/shared/image-editors/director/rig/y_bot.fbx'),
     )
@@ -296,7 +296,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
     .setTargetPath('translation')
     .setSampler(sampler)
   doc.createAnimation('sway').addSampler(sampler).addChannel(channel)
-  await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles({
+  await studio.locator('input[type=file][accept=".glb,.fbx,.obj,.zip"]').setInputFiles({
     name: 'sway.glb',
     mimeType: 'model/gltf-binary',
     buffer: Buffer.from(await new WebIO().writeBinary(doc)),
@@ -314,7 +314,7 @@ test('standalone 3D workbench imports, checks, optimizes and directly stages a r
     const { stat } = await import('node:fs/promises')
     const original = (await stat(model)).size
     expect(original).toBeGreaterThan(60 * 1024 * 1024)
-    await studio.locator('input[type=file][accept=".glb,.fbx"]').setInputFiles(model)
+    await studio.locator('input[type=file][accept=".glb,.fbx,.obj,.zip"]').setInputFiles(model)
     await expect(studio.getByTitle('暂停动画')).toHaveCount(0, { timeout: 20000 })
     await expect(stats).toBeVisible({ timeout: 30000 })
     await btn('绑骨').click()

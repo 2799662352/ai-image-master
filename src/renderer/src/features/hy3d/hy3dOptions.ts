@@ -9,6 +9,7 @@ export interface Options {
   style: NonNullable<Input['style']> | ''
   faceCount: number
   resultFormat: NonNullable<Input['resultFormat']> | ''
+  polygonType?: NonNullable<Input['polygonType']>
 }
 export interface ViewImage {
   url: string
@@ -44,7 +45,12 @@ export function presetProps(preset: 'white' | 'standard' | 'high'): Omit<Options
   }
 }
 
-export function buildHy3dInput(opts: Options, text: string, slots: Views): Omit<Input, 'count'> {
+export function buildHy3dInput(
+  opts: Options,
+  text: string,
+  slots: Views,
+  platform = false,
+): Omit<Input, 'count' | 'generateType'> & Partial<Pick<Input, 'generateType'>> {
   if (Object.values(slots).some((item) => item && !item.url))
     throw new Error('参考图尚未就绪，请重新选择图片')
   const imageUrl = slots.front?.url
@@ -54,24 +60,50 @@ export function buildHy3dInput(opts: Options, text: string, slots: Views): Omit<
   })
   if (multiViewImages.length && !imageUrl) throw new Error('多视图需要一张正面图')
   if (!imageUrl && !text.trim()) throw new Error('请填写提示词，或添加一张参考图')
-
+  const express = opts.model === 'hy-3d-express'
+  if (express && multiViewImages.length) throw new Error('Express 不支持多视图')
+  const is36 = opts.model === 'hy-3d-3.6' || opts.model === 'hy-3d-3.6-flash'
+  // 平台与自填 Key 走同一份网关约束：3.0 的 LowPoly / Sketch 两边都开放。
+  void platform
+  const generateType = opts.generateType
+  if (generateType === 'Sketch' && !imageUrl) throw new Error('草图模式需要一张参考图')
+  if (
+    (generateType === 'LowPoly' || generateType === 'Sketch') &&
+    opts.model !== 'hy-3d-3.0'
+  )
+    throw new Error('低模与草图仅 3.0 支持')
   const [min, max] = faceRange(opts.model)
   const count = opts.faceCount ?? 0
-  if (count !== 0 && (!Number.isInteger(count) || count < min || count > max)) {
+  if (!express && count !== 0 && (!Number.isInteger(count) || count < min || count > max)) {
     throw new Error(`面数须为 ${min}–${max} 的整数，留空为自动`)
   }
-  const normal = opts.generateType === 'Normal'
-  const is36 = opts.model === 'hy-3d-3.6'
+  const normal = generateType === 'Normal'
+  if (express) {
+    // Express 用 enableGeometry 表达白模，不接受 generateType（显式 Normal 也会被网关拒绝）。
+    return {
+      model: opts.model,
+      prompt: imageUrl ? undefined : text.trim(),
+      imageUrl,
+      enableGeometry: generateType === 'Geometry',
+      enablePbr: generateType === 'Geometry' ? undefined : opts.enablePbr || undefined,
+      ...(opts.resultFormat ? { resultFormat: opts.resultFormat } : {}),
+    }
+  }
+  const safeRes = opts.model === 'hy-3d-3.6-flash' && opts.texRes === '8k' ? '4k' : opts.texRes
+  const lowPoly = generateType === 'LowPoly'
   return {
     model: opts.model,
     prompt: imageUrl ? undefined : text.trim(),
     imageUrl,
-    generateType: opts.generateType,
-    enablePbr: normal ? opts.enablePbr : undefined,
-    texRes: is36 && normal ? opts.texRes : undefined,
+    generateType,
+    ...(normal ? { enablePbr: opts.enablePbr } : {}),
+    ...(is36 && normal ? { texRes: safeRes } : {}),
     style: is36 && !imageUrl ? opts.style || undefined : undefined,
     ...(multiViewImages.length ? { multiViewImages } : {}),
-    ...(count ? { faceCount: count } : {}),
+    ...(count && !lowPoly ? { faceCount: count } : {}),
+    ...(lowPoly && opts.model === 'hy-3d-3.0' && opts.polygonType
+      ? { polygonType: opts.polygonType }
+      : {}),
     ...(opts.resultFormat ? { resultFormat: opts.resultFormat } : {}),
   }
 }

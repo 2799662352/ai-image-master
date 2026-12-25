@@ -8,6 +8,10 @@ import { CATIMATION_3D_SKILL_CONTENT } from '../../agent/generated/firstPartySki
 
 export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   const id = z.string().uuid()
+  const billing = z
+    .enum(['platform', 'tokenhub'])
+    .optional()
+    .describe('Billing lane. Omit to follow the current UI wallet. platform uses Miau platform credits, tokenhub uses the independent Tencent key.')
   function register(
     name: string,
     description: string,
@@ -33,21 +37,22 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'list_3d_tools',
-    'List Hunyuan post-processing tools, one-based motion template IDs, and the independent TokenHub configuration status.',
+    'List the current billing source, the 11 platform post-processing models with per-task credit estimates, all TokenHub tool names, one-based motion template IDs (1-48), and the independent TokenHub configuration status.',
     z.object({}),
     READ_ONLY,
   )
   register(
     'process_3d_asset',
-    'Tencent TokenHub direct generation and processing, separate billing. For Polygen Image supply one reference, for Express and 3.6 Flash supply prompt or reference. For Mesh, Component, rigging, UV, retopology, texture and format supply sourceId or sourceUrl. Textures need reference and optional views. Preview by default. submit=true only after authorization. Local inputs are uploaded to COS after confirmation. Poll check_3d_task with the returned id.',
-    z.object({ ...toolFields, submit: z.boolean().default(false) }),
+    'Hunyuan generation and post-processing on two isolated billing lanes. billing=platform: the 11 platform tool models (retopology, uv-3.0/4.0, polygen-mesh-3.0/-flash, texture-3.6/-flash, rigging, motion, format, component) billed to Miau platform credits; sourceId must reference a workbench model, sourceUrl/asciiFbx/retargetUrl are rejected. billing=tokenhub (or omitted on own-key): full Tencent catalog including Polygen Image and legacy models, billed to the independent Tencent key. Textures need reference and optional views. Preview by default. submit=true only after authorization; local inputs upload only after the desktop confirmation. Poll check_3d_task with the returned id.',
+    z.object({ ...toolFields, billing, submit: z.boolean().default(false) }),
     WRITE_ADDITIVE_REMOTE,
   )
   register(
     'generate_3d_motion',
-    'Tencent TokenHub rigging or text-to-motion with separate billing. For rigging, set sourceId or sourceUrl and humanoid, motionType 1–48 for human templates. Motion takes prompt and duration 1–12 only, retargetUrl must be a compatible Hunyuan animation template output. Defaults to preview, submit=true only when authorized.',
+    'Rigging or text-to-motion on either billing lane (billing=platform uses platform credits and a workbench sourceId; tokenhub uses the independent Tencent key and also accepts sourceUrl/retargetUrl). For rigging set sourceId and humanoid, motionType 1–48 for human templates; GLB/FBX must stay within 60 MB. Motion takes prompt and duration 1–12 only. Defaults to preview, submit=true only when authorized.',
     z.object({
       model: z.enum(['hy-3d-rigging', 'hy-3d-motion']),
+      billing,
       sourceId: toolFields.sourceId,
       sourceUrl: toolFields.sourceUrl,
       humanoid: toolFields.humanoid,
@@ -80,9 +85,13 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'generate_3d',
-    'CATIMATION Hunyuan text or image to 3D. Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. No canvas required. On success use check_3d_task, then place_3d_asset with target director. Returns jobs[].id. Never resubmit on uncertain.',
+    'CATIMATION Hunyuan text or image to 3D on the current billing source (platform credits or the self-filled Miau key; billing may pin platform). Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. 3.0 also supports LowPoly (no faceCount, optional polygonType) and Sketch (image required). Express uses enableGeometry instead of generateType. On success use check_3d_task, then place_3d_asset with target director. Returns jobs[].id and billingSource. Never resubmit on uncertain.',
     z.object({
       ...fields,
+      // Express rejects an explicit generateType (even Normal); keep it optional so
+      // MCP decoding does not inject the schema default into an Express request.
+      generateType: z.enum(['Normal', 'Geometry', 'LowPoly', 'Sketch']).optional(),
+      billing: z.enum(['platform', 'own-key']).optional().describe('Pin the generation wallet. Omit to follow the current UI billing source.'),
       // The native validator enforces the discrete choices after MCP decoding.
       count: z.number().int().min(1).max(4).default(1).describe('Batch size, one of 1, 2 or 4'),
       estimateOnly: z.boolean().default(true),
@@ -91,7 +100,7 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'import_3d_asset',
-    'Import a self-contained GLB or FBX from the workspace into the independent 3D studio. Returns a stable id.',
+    'Import a GLB, FBX, OBJ or ZIP (OBJ package) from the workspace into the independent 3D studio. GLB/FBX preview and stage directly; OBJ/ZIP are downloadable sources for cloud processing and format conversion. Returns a stable id.',
     z.object({ path: z.string().min(1) }),
     WRITE_ADDITIVE,
   )

@@ -42,11 +42,15 @@ export function fileList(raw: Record<string, unknown>): Artifact[] {
     const glb =
       !/preview/i.test(key + ' ' + type) &&
       (ext === 'glb' || (!ext && (/^glb(?:_|$)/i.test(key) || /^(glb|model\/gltf-binary)/i.test(type))))
+    const lower = type.toLowerCase()
     files.push({
       url: f.url,
       type,
       key,
       glb,
+      ...(lower === 'fbx' ? { fbx: true } : {}),
+      ...(lower === 'obj' ? { obj: true } : {}),
+      ...(lower === 'zip' ? { zip: true } : {}),
       persisted: f.persisted === true,
       sizeBytes: Number(f.sizeBytes) || undefined,
     })
@@ -73,12 +77,18 @@ export function mergeTask(row: Record3D, raw: Record<string, unknown>) {
   if (files.length) {
     row.artifacts = files
     row.files = files.map(({ url: _, ...item }) => {
-      const cached = item.glb ? row.local : item.type.toLowerCase() === 'fbx' && row.localFbx
+      const kind = item.type.toLowerCase()
+      const cached = item.glb
+        ? row.local
+        : kind === 'fbx'
+          ? row.localFbx
+          : (kind === 'obj' || kind === 'zip') && row.localKind === kind
       if (cached && !item.sizeBytes) item.sizeBytes = row.files.find((f) => f.key === item.key)?.sizeBytes
       return item
     })
   }
-  if (typeof raw.result_credit_consumed === 'number') row.credits = raw.result_credit_consumed
+  const credits = raw.resultCreditConsumed ?? raw.result_credit_consumed
+  if (typeof credits === 'number') row.credits = credits
   row.status = 'completed'
   row.progress = 100
   row.transfer =
@@ -113,4 +123,16 @@ export function verifyGlb(bytes: Uint8Array) {
     skins: json.skins?.length || 0,
     animations: json.animations?.length || 0,
   }
+}
+
+// OBJ / ZIP 产物走独立缓存：OBJ 拒收 HTML 错误页，ZIP 校验 PK 魔数。
+export function verifyObj(data: Uint8Array) {
+  const head = Buffer.from(data.subarray(0, 2048)).toString('utf8').trimStart()
+  if (/^<(!doctype|html|\?xml)/i.test(head)) throw Error('OBJ 地址返回的是网页而不是模型文件')
+  if (!/^(v|vn|vt|f|o|g|s|usemtl|mtllib|#)\s/m.test(head) && !/^(v|f|o|g|#)/.test(head))
+    throw Error('OBJ 文件格式无效')
+}
+export function verifyZip(data: Uint8Array) {
+  if (data.byteLength < 4 || data[0] !== 0x50 || data[1] !== 0x4b)
+    throw Error('ZIP 文件格式无效')
 }

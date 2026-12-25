@@ -14,6 +14,7 @@ import {
 import { buildHy3dInput, presetProps, resolveViews, serializeViews, type Options } from './hy3dOptions'
 import {
   checkInput,
+  checkPlatformInput,
   estimateCredits,
   faceRange,
   type Input,
@@ -54,6 +55,7 @@ export function inputDraft(v: Input): Draft {
     faceCount: v.faceCount || 0,
     resultFormat: v.resultFormat || '',
     style: v.style || '',
+    polygonType: v.polygonType,
     prompt: v.prompt || '',
     multiViewJson: serializeViews(slots),
   }
@@ -69,7 +71,9 @@ const HY3D_STYLES = [
 
 const HY3D_MODEL_FALLBACK: SoloModelEntry[] = [
   { id: 'hy-3d-3.6', label: '混元生3D 3.6' },
+  { id: 'hy-3d-3.6-flash', label: '混元生3D 3.6 极速' },
   { id: 'hy-3d-3.1', label: '混元生3D 3.1' },
+  { id: 'hy-3d-express', label: '混元生3D Express' },
   { id: 'hy-3d-3.0', label: '混元生3D 3.0' },
 ]
 
@@ -338,6 +342,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
   const batch = draft.count ?? 1
   const [faceText, setFaceText] = useState(String(draft.faceCount || ''))
   const wallet = useQuotaStore((s) => s.billingSource)
+  const platform = wallet === 'platform'
   const pool = useQuotaStore((s) => s.selectedPool)
   useEffect(() => {
     let live = true
@@ -379,7 +384,9 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
   }, [draft.faceCount])
   const busy = submitting || uploading
   const model = draft.model || 'hy-3d-3.6'
-  const is36 = model === 'hy-3d-3.6'
+  const is36 = model === 'hy-3d-3.6' || model === 'hy-3d-3.6-flash'
+  const isExpress = model === 'hy-3d-express'
+  const isFlash = model === 'hy-3d-3.6-flash'
   const isNormal = draft.generateType === 'Normal'
   const [minimum, maximum] = faceRange(model)
   const faceCount = Number(faceText)
@@ -394,11 +401,11 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
     { id: 'white', label: '混元3D 3.6（几何）', description: '白模' },
   ] as const
   const choices = models.flatMap<SoloModelEntry>((item) => (item.id === 'hy-3d-3.6' ? [...variants] : [item]))
-  const selection = !is36 ? model : !isNormal ? 'white' : draft.texRes === '8k' ? 'high' : 'standard'
+  const selection = model !== 'hy-3d-3.6' ? model : !isNormal ? 'white' : draft.texRes === '8k' ? 'high' : 'standard'
 
   useEffect(() => {
     if (models.length && !models.some((m) => m.id === draft.model))
-      patchProps({ model: models[0].id as Draft['model'], ...presetProps('standard') })
+      patchProps({ model: models[0].id as Draft['model'], ...presetProps('standard'), polygonType: undefined })
   }, [models, draft.model])
   const generateLabel = busy
     ? uploading
@@ -411,6 +418,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
         : '生成'
   const credits = estimateCredits({
     model: draft.model,
+    prompt: !hasReference && !viewsOpen ? 'text' : undefined,
     generateType: draft.generateType,
     texRes: draft.texRes,
     enablePbr: isNormal && draft.enablePbr,
@@ -429,8 +437,8 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
         throw Error('请检查面数范围')
       }
       const next = { ...draft, multiViewJson: viewsJson, faceCount }
-      const input = checkInput({
-        ...buildHy3dInput(next, viewsOpen ? '' : draft.prompt, slots),
+      const input = (platform ? checkPlatformInput : checkInput)({
+        ...buildHy3dInput(next, viewsOpen ? '' : draft.prompt, slots, platform),
         count: batch,
       })
       const result = await request<{ jobs?: ModelJob[] }>('submit', { input, sourceId: source?.id })
@@ -454,8 +462,8 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
           <button
             type="button"
             aria-pressed={!viewsOpen}
-            disabled={uploading || multiRequired}
-            title={multiRequired ? '只保留正面图后可切换' : '使用单张参考图或文字'}
+            disabled={uploading || multiRequired || isExpress}
+            title={isExpress ? 'Express 不支持多视图' : multiRequired ? '只保留正面图后可切换' : '使用单张参考图或文字'}
             onClick={() => patchProps({ multi: false })}
           >
             单图
@@ -463,7 +471,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
           <button
             type="button"
             aria-pressed={viewsOpen}
-            disabled={uploading}
+            disabled={uploading || isExpress}
             onClick={() => patchProps({ multi: true })}
           >
             多图
@@ -498,12 +506,23 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
               onChange={(next) => {
                 const preset = variants.find((item) => item.id === next)
                 setFaceText('')
-                if (preset) patchProps({ model: 'hy-3d-3.6', ...presetProps(preset.id) })
-                else patchProps({ model: next as Draft['model'], ...presetProps('standard') })
+                const target = preset ? 'hy-3d-3.6' : next
+                const keepType =
+                  target === 'hy-3d-3.0' || !['LowPoly', 'Sketch'].includes(draft.generateType)
+                if (preset) patchProps({ model: 'hy-3d-3.6', ...presetProps(preset.id), polygonType: undefined })
+                else
+                  patchProps({
+                    model: target as Draft['model'],
+                    ...presetProps('standard'),
+                    ...(keepType ? { generateType: draft.generateType } : {}),
+                    polygonType: undefined,
+                    ...(target === 'hy-3d-express' ? { multi: false, multiViewJson: serializeViews({ front: slots.front }) } : {}),
+                    ...(target === 'hy-3d-3.6-flash' ? { texRes: '4k' } : {}),
+                  })
               }}
               models={choices}
             />
-            {draft.generateType !== 'LowPoly' && (
+            {!isExpress && draft.generateType !== 'LowPoly' && (
               <Hy3dPillPopover
                 ariaLabel={`面数：${facePillLabel}`}
                 expanded={faceOpen}
@@ -558,30 +577,62 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
             >
               <div className="hy3d-advanced-pop">
                 <div className="hy3d-advanced-pop__title">高级设置</div>
-                <Hy3dSelectRow label="生成类型">
-                  <Hy3dParamPill
-                    label="生成类型"
-                    value={draft.generateType}
-                    options={[
-                      { value: 'Normal', label: '带纹理' },
-                      { value: 'Geometry', label: '白模' },
-                      ...(model === 'hy-3d-3.0'
-                        ? [
-                            { value: 'LowPoly', label: '低模' },
-                            { value: 'Sketch', label: '草图' },
-                          ]
-                        : []),
-                    ]}
+                {isExpress ? (
+                  <Hy3dToggleRow
+                    label="白模（仅几何）"
+                    checked={draft.generateType === 'Geometry'}
                     onChange={(next) =>
                       patchProps({
-                        generateType: next as Draft['generateType'],
+                        generateType: next ? 'Geometry' : 'Normal',
                         enablePbr: false,
-                        faceCount: next === 'LowPoly' ? 0 : draft.faceCount,
+                        resultFormat: next && draft.resultFormat === 'obj' ? '' : draft.resultFormat,
                       })
                     }
-                    testId="hy3d-generate-type-picker"
+                    testId="hy3d-express-geometry-toggle"
                   />
-                </Hy3dSelectRow>
+                ) : (
+                  <Hy3dSelectRow label="生成类型">
+                    <Hy3dParamPill
+                      label="生成类型"
+                      value={draft.generateType}
+                      options={[
+                        { value: 'Normal', label: '带纹理' },
+                        { value: 'Geometry', label: '白模' },
+                        ...(model === 'hy-3d-3.0'
+                          ? [
+                              { value: 'LowPoly', label: '低模' },
+                              { value: 'Sketch', label: '草图' },
+                            ]
+                          : []),
+                      ]}
+                      onChange={(next) =>
+                        patchProps({
+                          generateType: next as Draft['generateType'],
+                          enablePbr: false,
+                          faceCount: next === 'LowPoly' ? 0 : draft.faceCount,
+                          polygonType: next === 'LowPoly' ? draft.polygonType : undefined,
+                        })
+                      }
+                      testId="hy3d-generate-type-picker"
+                    />
+                  </Hy3dSelectRow>
+                )}
+                {model === 'hy-3d-3.0' && draft.generateType === 'LowPoly' ? (
+                  <Hy3dSelectRow label="多边形类型">
+                    <Hy3dParamPill
+                      label="多边形类型"
+                      value={draft.polygonType || 'triangle'}
+                      options={[
+                        { value: 'triangle', label: '三角面' },
+                        { value: 'quadrilateral', label: '四边面' },
+                      ]}
+                      onChange={(next) =>
+                        patchProps({ polygonType: next as NonNullable<Draft['polygonType']> })
+                      }
+                      testId="hy3d-polygon-type-picker"
+                    />
+                  </Hy3dSelectRow>
+                ) : null}
                 {is36 && isNormal ? (
                   <Hy3dSelectRow label="纹理贴图分辨率">
                     <Hy3dParamPill
@@ -590,7 +641,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
                       options={[
                         { value: '2k', label: '2K' },
                         { value: '4k', label: '4K' },
-                        { value: '8k', label: '8K' },
+                        ...(!isFlash ? [{ value: '8k', label: '8K' }] : []),
                       ]}
                       onChange={(next) => patchProps({ texRes: next as '2k' | '4k' | '8k' })}
                       testId="hy3d-tex-res-picker"
@@ -623,7 +674,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
                     value={draft.resultFormat || ''}
                     options={[
                       { value: '', label: '默认格式' },
-                      ...['fbx', 'usdz', 'stl'].map((value) => ({
+                      ...(isExpress ? ['obj', 'glb', 'mp4', 'fbx', 'usdz', 'stl'] : ['fbx', 'usdz', 'stl']).filter((value) => !(isExpress && draft.generateType === 'Geometry' && value === 'obj')).map((value) => ({
                         value,
                         label: '+ ' + value.toUpperCase(),
                       })),
@@ -632,7 +683,7 @@ export function Hy3dControlPanel({ draft, change, source, submitted }: PanelProp
                     onChange={(value) => patchProps({ resultFormat: value as Draft['resultFormat'] })}
                   />
                 </Hy3dSelectRow>
-                {draft.generateType !== 'LowPoly' && (
+                {!isExpress && draft.generateType !== 'LowPoly' && (
                   <Hy3dSelectRow label="面数">
                     <input
                       aria-label="面数"

@@ -193,3 +193,91 @@ describe('Tencent Hy3D catalog, December 2026', () => {
     ).toMatchObject({ enable_geometry: true, enable_pbr: false })
   })
 })
+
+describe('platform credits tool contracts', () => {
+  const sourceId = '11111111-2222-4333-8444-555555555555'
+  const source = { url: 'https://bucket.cos.ap-guangzhou.myqcloud.com/hy3d-uploads/u/m.glb', sizeBytes: 1024 }
+  it('rejects TokenHub-only fields at the schema layer', async () => {
+    const { validatePlatformTool } = await import('../../../../../shared/hy3dMotion')
+    expect(() => validatePlatformTool({ model: 'hy-3d-rigging', sourceId, sourceUrl: 'https://x/a.glb' })).toThrow()
+    expect(() => validatePlatformTool({ model: 'hy-3d-rigging', sourceId, asciiFbx: true })).toThrow()
+    expect(() => validatePlatformTool({ model: 'hy-3d-motion', prompt: '走', retargetUrl: 'https://x/a.glb' })).toThrow()
+    expect(() => validatePlatformTool({ model: 'hy-3d-motion', prompt: '走', sourceId })).toThrow(/源模型/)
+    expect(() => validatePlatformTool({ model: 'hy-3d-retopology' })).toThrow(/源模型/)
+    expect(() => validatePlatformTool({ model: 'hy-3d-polygen-image', reference: 'https://x/a.png' })).toThrow()
+  })
+  it('builds camelCase BFF bodies and keeps explicit false', async () => {
+    const { validatePlatformTool, buildPlatformToolRequest } = await import('../../../../../shared/hy3dMotion')
+    const rig = buildPlatformToolRequest(
+      validatePlatformTool({ model: 'hy-3d-rigging', sourceId, humanoid: true, motionType: 23 }),
+      source,
+    )
+    expect(rig).toMatchObject({
+      operation: 'rigging', model: 'hy-3d-rigging',
+      sourceModelUrl: source.url, sourceSizeBytes: 1024, sourceVideoId: sourceId, motionType: 23,
+    })
+    const poly = buildPlatformToolRequest(
+      validatePlatformTool({
+        model: 'hy-3d-polygen-mesh-3.0', sourceId, faces: 9600,
+        polygonType: 'quadrilateral', preserveScale: false, smoothing: false,
+      }),
+      source,
+    )
+    expect(poly).toMatchObject({
+      operation: 'polygen', numOfFaces: 9600, polygonType: 'quadrilateral',
+      disableNormalization: false, enableAutoSmoothing: false,
+    })
+    const texture = buildPlatformToolRequest(
+      validatePlatformTool({
+        model: 'hy-3d-texture-3.6', sourceId, reference: 'https://x/f.png',
+        views: [{ viewType: 'back', url: 'https://x/b.png' }],
+        resolution: '8k', rma: true, ao: 0.7, bakeLighting: true, pbr: false,
+      }),
+      source,
+    )
+    expect(texture).toMatchObject({
+      operation: 'texture', textureResolution: '8k', addRma: true,
+      occlusionStrength: 0.7, bakeLighting: true, enablePbr: false,
+    })
+    expect(texture).not.toHaveProperty('imageUrl')
+    expect(texture.multiViewImages).toEqual([
+      { viewType: 'front', url: 'https://x/f.png' },
+      { viewType: 'back', url: 'https://x/b.png' },
+    ])
+    const single = buildPlatformToolRequest(
+      validatePlatformTool({
+        model: 'hy-3d-texture-3.6', sourceId, reference: 'https://x/front.png',
+        views: [], rma: false, ao: 0, bakeLighting: false, pbr: false,
+      }),
+      { url: 'https://x/model.glb' },
+    )
+    expect(single).toMatchObject({ imageUrl: 'https://x/front.png', enablePbr: false })
+    for (const key of ['addRma', 'occlusionStrength', 'bakeLighting', 'multiViewImages'])
+      expect(single).not.toHaveProperty(key)
+    const motion = buildPlatformToolRequest(
+      validatePlatformTool({ model: 'hy-3d-motion', prompt: '向前走', duration: 8, enableMesh: false }),
+    )
+    expect(motion).toMatchObject({ operation: 'motion', prompt: '向前走', duration: 8, enableMesh: false })
+    expect(motion).not.toHaveProperty('sourceModelUrl')
+    expect(() => buildPlatformToolRequest(validatePlatformTool({ model: 'hy-3d-format', sourceId, format: 'FBX' }))).toThrow(/源模型地址/)
+  })
+  it('applies platform source format and size gates, texture is strictly under 50MiB', async () => {
+    const { checkPlatformSource, estimatePlatformToolCredits } = await import('../../../../../shared/hy3dMotion')
+    expect(() => checkPlatformSource('hy-3d-texture-3.6', 'glb', 50 * 1048576)).toThrow(/小于/)
+    expect(() => checkPlatformSource('hy-3d-texture-3.6', 'glb', 50 * 1048576 - 1)).not.toThrow()
+    expect(() => checkPlatformSource('hy-3d-texture-3.6', 'fbx')).toThrow()
+    expect(() => checkPlatformSource('hy-3d-texture-3.6', 'zip', 1024)).not.toThrow()
+    expect(() => checkPlatformSource('hy-3d-rigging', 'glb', 60 * 1048576)).not.toThrow()
+    expect(() => checkPlatformSource('hy-3d-rigging', 'obj')).toThrow()
+    expect(() => checkPlatformSource('hy-3d-format', 'zip', 60 * 1048576)).not.toThrow()
+    expect(() => checkPlatformSource('hy-3d-component', 'glb')).toThrow()
+    expect(() => checkPlatformSource('hy-3d-retopology', 'glb', 150 * 1048576 + 1)).toThrow()
+    expect(() => checkPlatformSource('hy-3d-motion', 'glb')).toThrow()
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-retopology' })).toBe(50)
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-uv-4.0' })).toBe(15)
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-texture-3.6', resolution: '8k' })).toBe(40)
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-texture-3.6-flash' })).toBe(15)
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-component', postProcess: true })).toBe(50)
+    expect(estimatePlatformToolCredits({ model: 'hy-3d-format' })).toBe(5)
+  })
+})

@@ -48,9 +48,10 @@ export function hy3dLoadError(error: unknown) {
 
 /** 存储状态必须基于真实产物，不能仅凭任务来源推断可下载。 */
 export function hy3dStorageLabel(
-  job: Pick<ModelJob, 'status' | 'transfer' | 'local' | 'localFbx' | 'files'>,
+  job: Pick<ModelJob, 'status' | 'transfer' | 'local' | 'localFbx' | 'files'> &
+    Partial<Pick<ModelJob, 'localKind'>>,
 ) {
-  const hasOutput = Boolean(job.local || job.localFbx || job.files.length);
+  const hasOutput = Boolean(job.local || job.localFbx || job.localKind || job.files.length);
   if (!hasOutput) {
     if (job.status === 'queued' || job.status === 'processing') return '生成中';
     if (job.status === 'uncertain') return '待核对';
@@ -59,5 +60,5 @@ export function hy3dStorageLabel(
   if (job.transfer === 'failed') return '转存失败';
   if (job.transfer === 'pending') return '转存中';
   if (job.transfer === 'succeeded') return '已转存';
-  return job.local || job.localFbx ? '已在本机' : '可下载';
+  return job.local || job.localFbx || job.localKind ? '已在本机' : '可下载';
 }

@@ -368,3 +368,182 @@ export function buildToolRequest(
       : { image: { url: v.reference } }),
   }
 }
+
+export const platformGenerateModels = [
+  { id: 'hy-3d-3.6', label: '混元 3D 3.6' },
+  { id: 'hy-3d-3.6-flash', label: '混元 3D 3.6 极速' },
+  { id: 'hy-3d-3.1', label: '混元 3D 3.1' },
+  { id: 'hy-3d-3.0', label: '混元 3D 3.0' },
+  { id: 'hy-3d-express', label: '混元 3D Express' },
+] as const
+
+export const platformToolModels = [
+  'hy-3d-retopology', 'hy-3d-uv-3.0', 'hy-3d-uv-4.0', 'hy-3d-polygen-mesh-3.0',
+  'hy-3d-polygen-flash-mesh-3.0', 'hy-3d-texture-3.6', 'hy-3d-texture-3.6-flash',
+  'hy-3d-rigging', 'hy-3d-motion', 'hy-3d-format', 'hy-3d-component',
+] as const
+export type PlatformTool = (typeof platformToolModels)[number]
+export const platformTools = platformToolModels as unknown as readonly StudioTool[]
+
+const platformOperation: Record<PlatformTool, string> = {
+  'hy-3d-retopology': 'retopology', 'hy-3d-uv-3.0': 'uv', 'hy-3d-uv-4.0': 'uv',
+  'hy-3d-polygen-mesh-3.0': 'polygen', 'hy-3d-polygen-flash-mesh-3.0': 'polygen',
+  'hy-3d-texture-3.6': 'texture', 'hy-3d-texture-3.6-flash': 'texture',
+  'hy-3d-rigging': 'rigging', 'hy-3d-motion': 'motion', 'hy-3d-format': 'format',
+  'hy-3d-component': 'component',
+}
+
+export function isPlatformTool(model: string): model is PlatformTool {
+  return (platformToolModels as readonly string[]).includes(model)
+}
+
+export const platformToolFields = {
+  model: z.enum(platformToolModels),
+  sourceId: z.string().uuid().optional(),
+  prompt: toolFields.prompt,
+  humanoid: toolFields.humanoid,
+  motionType: toolFields.motionType,
+  duration: toolFields.duration,
+  autoDuration: toolFields.autoDuration,
+  enableMesh: toolFields.enableMesh,
+  rewrite: toolFields.rewrite,
+  faceLevel: toolFields.faceLevel,
+  polygonType: toolFields.polygonType,
+  faces: toolFields.faces,
+  preserveScale: toolFields.preserveScale,
+  smoothing: toolFields.smoothing,
+  format: toolFields.format,
+  reference: toolFields.reference,
+  views: toolFields.views,
+  pbr: toolFields.pbr,
+  keepUV: toolFields.keepUV,
+  seamless: toolFields.seamless,
+  resolution: toolFields.resolution,
+  textureFormat: toolFields.textureFormat,
+  rma: toolFields.rma,
+  ao: toolFields.ao,
+  bakeLighting: toolFields.bakeLighting,
+  postProcess: toolFields.postProcess,
+}
+// 平台额度走 BFF 白名单：sourceUrl / asciiFbx / retargetUrl 是 TokenHub 直连专属，
+// 在 schema 层直接拒绝，避免绕过 UI 的调用把外链源模型或 ASCII 声明送进平台链路。
+export const platformToolSchema = z.object(platformToolFields).strict()
+
+export function validatePlatformTool(raw: unknown): ToolInput & { model: PlatformTool } {
+  const r = platformToolSchema.safeParse(raw)
+  if (!r.success)
+    throw Error(r.error.issues.map((i) => i.path.join('.') + ' ' + i.message).join(' · '))
+  const v = r.data
+  if (v.model === 'hy-3d-motion') {
+    if (!v.prompt || [...v.prompt].length > 128) throw Error('请填写 1 至 128 字动作描述')
+    if (v.sourceId) throw Error('文生动作不接受源模型')
+    return v as ToolInput & { model: PlatformTool }
+  }
+  if (!v.sourceId) throw Error('请选择一个工作台模型作为源模型，外链模型请先导入')
+  if (v.model === 'hy-3d-rigging' && v.motionType && v.humanoid !== true)
+    throw Error('动作模板仅支持人形角色')
+  if (v.model === 'hy-3d-format' && !v.format) throw Error('请选择目标格式')
+  if (v.model.startsWith('hy-3d-polygen')) {
+    if (v.faces && v.faces > 60000) throw Error('目标面数超过当前 Polygen 模型范围')
+    if (v.polygonType === 'quadrilateral' && v.format === 'GLB')
+      throw Error('GLB 输入只有三角面，四边面请用 FBX 或 OBJ 源模型')
+  }
+  if (v.model.startsWith('hy-3d-texture')) {
+    if (!v.reference) throw Error('请提供正面材质参考图')
+    if (v.resolution === '8k' && v.model !== 'hy-3d-texture-3.6')
+      throw Error('仅材质 3.6 标准版支持 8K')
+    if ((v.rma || v.ao || v.bakeLighting) && !v.views?.length)
+      throw Error('RMA、光照烘焙与 AO 仅支持多视图')
+    if (v.views?.length && new Set(v.views.map((x) => x.viewType)).size !== v.views.length)
+      throw Error('材质视角不能重复')
+  }
+  return v as ToolInput & { model: PlatformTool }
+}
+
+export function checkPlatformSource(model: PlatformTool, type: string, size?: number) {
+  if (model === 'hy-3d-motion') throw Error('文生动作不需要源模型')
+  const allowed: Record<string, readonly string[]> = {
+    'hy-3d-component': ['fbx'], 'hy-3d-texture-3.6': ['glb', 'obj', 'zip'],
+    'hy-3d-texture-3.6-flash': ['glb', 'obj', 'zip'], 'hy-3d-rigging': ['glb', 'fbx'],
+    'hy-3d-format': ['glb', 'fbx', 'obj', 'zip'],
+  }
+  const formats = allowed[model] ?? ['glb', 'obj', 'fbx', 'zip']
+  if (!formats.includes(type)) throw Error(toolNames[model] + ' 支持 ' + formats.join(' / ').toUpperCase())
+  const mb: Record<string, number> = {
+    'hy-3d-retopology': 150, 'hy-3d-polygen-mesh-3.0': 150, 'hy-3d-polygen-flash-mesh-3.0': 150,
+    'hy-3d-uv-3.0': 60, 'hy-3d-uv-4.0': 60, 'hy-3d-texture-3.6': 50,
+    'hy-3d-texture-3.6-flash': 50, 'hy-3d-rigging': 60, 'hy-3d-format': 60, 'hy-3d-component': 60,
+  }
+  const limit = mb[model]
+  if (!limit || !size) return
+  const maxBytes = limit * 1024 * 1024
+  const texture = model.startsWith('hy-3d-texture')
+  // 材质接口要求「小于 50MB」，恰好 50MiB 也拒绝；其余接口是「不超过」。
+  if (size > maxBytes || (texture && size === maxBytes))
+    throw Error(
+      toolNames[model] + ' 源模型须' + (texture ? '小于' : '不超过') + limit + ' MB，当前 ' +
+        (size / 1_000_000).toFixed(2) + ' MB',
+    )
+}
+
+export function estimatePlatformToolCredits(v: Pick<ToolInput, 'model' | 'resolution' | 'postProcess'>): number | null {
+  if (!isPlatformTool(v.model)) return null
+  if (v.model === 'hy-3d-component') return 30 + (v.postProcess ? 20 : 0)
+  if (v.model === 'hy-3d-texture-3.6') return ({ '2k': 15, '4k': 20, '8k': 40 } as Record<string, number>)[v.resolution || '4k'] ?? 20
+  if (v.model === 'hy-3d-texture-3.6-flash') return ({ '2k': 10, '4k': 15 } as Record<string, number>)[v.resolution || '4k'] ?? 15
+  return ({ 'hy-3d-retopology': 50, 'hy-3d-uv-3.0': 20, 'hy-3d-uv-4.0': 15,
+    'hy-3d-polygen-mesh-3.0': 10, 'hy-3d-polygen-flash-mesh-3.0': 8,
+    'hy-3d-rigging': 10, 'hy-3d-motion': 10, 'hy-3d-format': 5 } as Record<string, number>)[v.model] ?? null
+}
+
+// BFF camelCase 白名单（hy3dTokenhub.ts Hy3dSubmitInput）。布尔显式 false 必须保留。
+// sourceVideoId 只作为 BFF metadata 溯源字段；上游 snake_case 由 BFF 负责映射。
+export function buildPlatformToolRequest(
+  v: ToolInput,
+  source?: { url: string; sizeBytes?: number },
+): Record<string, unknown> {
+  if (!isPlatformTool(v.model)) throw Error('该模型不属于平台 3D 后处理目录')
+  const body: Record<string, unknown> = { operation: platformOperation[v.model], model: v.model }
+  const put = (key: string, value: unknown) => {
+    if (value !== undefined) body[key] = value
+  }
+  if (v.model === 'hy-3d-motion') {
+    put('prompt', v.prompt)
+    put('duration', v.autoDuration ? undefined : v.duration)
+    put('enableMesh', v.enableMesh)
+    put('enableRewrite', v.rewrite)
+    put('enableDurationEst', v.autoDuration)
+    return body
+  }
+  if (!source?.url) throw Error('平台后处理需要已上传的源模型地址')
+  body.sourceModelUrl = source.url
+  put('sourceSizeBytes', source.sizeBytes)
+  put('sourceVideoId', v.sourceId)
+  put('numOfFaces', v.faces)
+  put('faceLevel', v.faceLevel)
+  put('polygonType', v.polygonType)
+  put('enableAutoSmoothing', v.smoothing)
+  put('disableNormalization', v.preserveScale)
+  put('keepUv', v.keepUV)
+  put('enablePbr', v.pbr)
+  put('seamLess', v.seamless)
+  put('textureResolution', v.resolution)
+  put('textureFormat', v.textureFormat)
+  if (v.views?.length) {
+    put('addRma', v.rma)
+    put('occlusionStrength', v.ao)
+    put('bakeLighting', v.bakeLighting)
+  }
+  put('motionType', v.motionType)
+  put('targetFormat', v.format)
+  put('enablePostProcess', v.postProcess)
+  put('imageUrl', v.reference)
+  if (v.views?.length) {
+    body.multiViewImages = [
+      ...(v.reference ? [{ viewType: 'front', url: v.reference }] : []),
+      ...v.views.map((x) => ({ viewType: x.viewType, url: x.url })),
+    ]
+    delete body.imageUrl
+  }
+  return body
+}

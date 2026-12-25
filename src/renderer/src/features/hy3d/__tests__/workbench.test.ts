@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkInput, estimateCredits, gatewayInput } from '../../../../../shared/hy3d'
+import { checkInput, checkPlatformInput, buildPlatformInput, estimateCredits, gatewayInput } from '../../../../../shared/hy3d'
 import { fileList, verifyGlb } from '../../../../../main/services/hy3d/contract'
 import { processModel } from '../process'
 import {
@@ -36,10 +36,10 @@ describe('3D studio', () => {
   it('estimates all 3.6 presets, including text surcharge, and applies the older model gates', () => {
     for (const [i, preset] of (['white', 'standard', 'high'] as const).entries()) {
       const p = { ...opts, ...presetProps(preset) }
-      expect(estimateCredits(checkInput(buildHy3dInput(p, '', { front: { url: 'asset://a' } })))).toBe(
-        [25, 45, 60][i],
-      )
-      expect(estimateCredits(checkInput(buildHy3dInput(p, '台灯', {})))).toBe([30, 50, 65][i])
+      const image = buildHy3dInput(p, '', { front: { url: 'asset://a' } })
+      const text = buildHy3dInput(p, '台灯', {})
+      expect(estimateCredits(checkPlatformInput(checkPlatformInput(image)))).toBe([25, 45, 60][i])
+      expect(estimateCredits(checkInput(checkInput(text)))).toBe([30, 50, 65][i])
     }
     expect(() => checkInput({ model: 'hy-3d-3.1', prompt: 'test', texRes: '4k' })).toThrow()
     expect(() => checkInput({ prompt: 'test', generateType: 'Geometry', enablePbr: true })).toThrow()
@@ -48,6 +48,34 @@ describe('3D studio', () => {
       estimateCredits(checkInput({ model: 'hy-3d-3.0', prompt: '灯', generateType: 'LowPoly', count: 4 })),
     ).toBe(100)
     expect(() => checkInput({ model: 'hy-3d-3.0', prompt: '灯', generateType: 'Sketch' })).toThrow()
+  })
+  it('enforces the platform gateway gates: explicit false on 3.6 Geometry, polygonType and Express shape', () => {
+    // 3.6 白模：enablePbr / texRes 字段出现即拒（含显式 false），与网关插件一致。
+    expect(() =>
+      checkPlatformInput({ model: 'hy-3d-3.6', prompt: 'x', generateType: 'Geometry', enablePbr: false }),
+    ).toThrow(/显式 false/)
+    expect(() =>
+      checkPlatformInput({ model: 'hy-3d-3.6', prompt: 'x', generateType: 'Geometry', texRes: '4k' }),
+    ).toThrow(/纹理分辨率/)
+    // 3.0 LowPoly 可选 polygonType；LowPoly 不传面数；Sketch 需图。
+    const low = checkPlatformInput({
+      model: 'hy-3d-3.0', prompt: '灯', generateType: 'LowPoly', polygonType: 'quadrilateral',
+    })
+    expect(buildPlatformInput(low).polygonType).toBe('quadrilateral')
+    expect(() =>
+      checkPlatformInput({ model: 'hy-3d-3.0', prompt: '灯', generateType: 'LowPoly', faceCount: 5000 }),
+    ).toThrow(/面数/)
+    expect(() => checkPlatformInput({ model: 'hy-3d-3.1', prompt: 'x', generateType: 'LowPoly' })).toThrow()
+    expect(() => checkPlatformInput({ model: 'hy-3d-3.0', prompt: 'x', polygonType: 'triangle' })).toThrow()
+    // Express 输出不带 generateType，白模走 enableGeometry。
+    const express = buildHy3dInput(
+      { ...opts, model: 'hy-3d-express', generateType: 'Geometry' }, '白模城堡', {},
+    )
+    expect(express).not.toHaveProperty('generateType')
+    expect(express.enableGeometry).toBe(true)
+    const expressBody = buildPlatformInput(checkPlatformInput(checkPlatformInput({ ...express, count: 1 })))
+    expect(expressBody).not.toHaveProperty('generateType')
+    expect(expressBody.enableGeometry).toBe(true)
   })
   it('prefers the transferred GLB and ignores malformed, preview and archive candidates', () => {
     const files = fileList({
