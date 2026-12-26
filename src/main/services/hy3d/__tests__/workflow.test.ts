@@ -11,6 +11,7 @@ import type { Scope, ModelJob } from '../../../../shared/hy3d'
 import { startCatimationMcpServer, type McpRuntime } from '../../../mcp/server'
 import { CATIMATION_MCP_HOST, CATIMATION_MCP_TOKEN_HEADER } from '../../../mcp/config'
 import { agent3d } from '../../../../renderer/src/features/hy3d/actions'
+import { useTabStore } from '../../../../renderer/src/stores/useTabStore'
 import { registerHy3d } from '../ipc'
 
 const f = vi.hoisted(() => ({
@@ -49,7 +50,7 @@ vi.mock('../../../../renderer/src/stores/useQuotaStore', () => ({
   useQuotaStore: { getState: () => ({ billingSource: f.scope.wallet, selectedPool: f.scope }) },
 }))
 vi.mock('../../../../renderer/src/features/agent-chat/store', () => ({
-  useAgentChatStore: { getState: () => ({ threadId: f.active }) },
+  useAgentChatStore: { getState: () => ({ threadId: f.active, isOpen: false, toggle: () => {} }) },
 }))
 
 let server: McpRuntime | null = null
@@ -105,6 +106,7 @@ beforeAll(async () => {
   ipc = (command) =>
     invoke({ sender: webContents, senderFrame: webContents.mainFrame }, { scope: f.scope, ...command })
   vi.stubGlobal('window', { dispatchEvent: f.dispatchEvent, electronAPI: { hy3d: { request: ipc } } })
+  vi.stubGlobal('sessionStorage', { setItem: vi.fn(), getItem: vi.fn() })
   f.confirm.mockImplementation(async () => ({ response: f.decision }))
   let n = 0
   f.send.mockImplementation(async (path: string, method: string) => {
@@ -245,7 +247,7 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     // 平台历史按保存池仍可见（2 个）+ 本次自填 Key 任务 1 个。
     expect((await call('list_3d_assets', {})).assets).toHaveLength(3)
   })
-  it('imports a local GLB into the same task history and rejects a detached caller', async () => {
+  it('imports a local GLB and keeps working after the user switches conversation', async () => {
     f.scope = { wallet: 'platform', projectId: 2, producerProjectId: 7 }
     const before = f.send.mock.calls.length
     const local = await call('import_3d_asset', { path: fixture })
@@ -254,11 +256,38 @@ describe('standalone 3D workflow through HTTP MCP', () => {
     expect(f.send.mock.calls.length).toBe(before)
     f.active = 'chat-B'
     try {
-      await expect(call('generate_3d', { prompt: '茶具', estimateOnly: false })).rejects.toThrow(/对话/)
+      expect((await call('list_3d_assets', {})).assets[0].id).toBe(local.id)
+      expect((await call('check_3d_task', { id: local.id })).status).toBe('completed')
+      await expect(call('pack_3d_asset', { id: local.id, format: 'GLB' })).rejects.toThrow(/别的对话/)
+      await expect(call('place_3d_asset', { id: local.id, target: 'download' })).rejects.toThrow(/别的对话/)
+      // focus=true from a conversation the user is not looking at still leaves the screen alone.
+      const hidden = await call('place_3d_asset', { id: local.id, target: 'preview', focus: true })
+      expect(hidden.opened).toBe(false)
+      expect(useTabStore.getState().activeTab).toBe('generate')
     } finally {
       f.active = 'chat-A'
     }
     expect(f.send.mock.calls.length).toBe(before)
+  })
+  it('leaves the screen alone unless the user asked to see the model', async () => {
+    const { id } = (await call('list_3d_assets', {})).assets[0]
+    useTabStore.setState({ activeTab: 'generate' })
+    for (const target of ['preview', 'director', 'play']) {
+      expect(await call('place_3d_asset', { id, target })).toMatchObject({ opened: false, id })
+      expect(useTabStore.getState().activeTab).toBe('generate')
+    }
+    // While the user is on the 3D page a new copy must not replace their selection.
+    useTabStore.setState({ activeTab: 'hy3d' })
+    f.dispatchEvent.mockClear()
+    await call('import_3d_asset', { path: fixture })
+    expect(f.dispatchEvent).not.toHaveBeenCalled()
+    useTabStore.setState({ activeTab: 'videoWorkbench' })
+    await call('import_3d_asset', { path: fixture })
+    expect(f.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'hy3d-created' }))
+    expect(useTabStore.getState().activeTab).toBe('videoWorkbench')
+    expect(await call('place_3d_asset', { id, target: 'preview', focus: true })).toMatchObject({ opened: true })
+    expect(useTabStore.getState().activeTab).toBe('hy3d')
+    useTabStore.setState({ activeTab: 'generate' })
   })
   it('submits an independent rigging job, queries and caches the FBX via the real MCP routes', async () => {
     const tools = await call('list_3d_tools', {})

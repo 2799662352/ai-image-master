@@ -43,7 +43,11 @@ function jobSummary({
     saved,
   }
 }
+// 3D agent tools work in the background: the user's screen only moves when they asked for it.
 function announce(id: string) {
+  // On the 3D page the user keeps their own selection; the list refreshes by itself.
+  if (useTabStore.getState().activeTab === 'hy3d') return
+  sessionStorage.setItem('hy3d-selected', id)
   window.dispatchEvent(new CustomEvent('hy3d-created', { detail: id }))
 }
 export function open3d(id: string) {
@@ -160,7 +164,7 @@ export async function addToStage(job: ModelJob, thread?: string) {
   }
 }
 export async function agent3d(tool: string, params: Record<string, unknown>, thread?: string) {
-  if (!thread || thread !== useAgentChatStore.getState().threadId) throw Error('请在发起任务的对话操作模型')
+  if (!thread) throw Error('请在对话中操作模型')
   const id = String(params.id || '')
   if (tool === 'list_3d_tools') {
     const { toolNames, motionPresets, platformToolModels, estimatePlatformToolCredits, platformGenerateModels } =
@@ -218,7 +222,7 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
       billing: resolved,
     })
     if (job.cancelled) return { cancelled: true, billingSource: resolved }
-    if (thread === useAgentChatStore.getState().threadId) announce(job.id)
+    announce(job.id)
     return { ...jobSummary(job), billingSource: resolved }
   }
   if (tool === 'list_3d_models') return request('catalog')
@@ -239,7 +243,7 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
       thread,
       ...(billing === 'platform' || billing === 'own-key' ? { wallet } : {}),
     })
-    if (result.jobs?.length && thread === useAgentChatStore.getState().threadId) announce(result.jobs[0].id)
+    if (result.jobs?.length) announce(result.jobs[0].id)
     return {
       ...result,
       billingSource: wallet,
@@ -260,6 +264,10 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
   if (tool === 'check_3d_task') return jobSummary(await request<ModelJob>('check', { id, thread }))
   const job = (await history3d(thread)).find((x) => x.id === id)
   if (!job) throw Error('当前对话中没有此 3D 资产')
+  // Save dialogs pop over whatever the user is doing, so only the visible conversation may open one.
+  const visible = thread === useAgentChatStore.getState().threadId
+  if (!visible && (tool === 'pack_3d_asset' || (tool === 'place_3d_asset' && params.target === 'download')))
+    throw Error('用户正在别的对话，导出会弹出保存框，请等用户回到本对话再导出')
   if (tool === 'pack_3d_asset') {
     const { savePack, defaultPack } = await import('./pack')
     const { id: _id, ...options } = params
@@ -291,7 +299,7 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
   if (tool === 'optimize_3d_asset') {
     if (params.forRigging === true) {
       const { asset, repaired } = await prepareRigCopy(job, thread)
-      if (thread === useAgentChatStore.getState().threadId) announce(asset.id)
+      announce(asset.id)
       return { asset: jobSummary(asset), repaired }
     }
     if (typeof params.ratio !== 'number') throw Error('请选择保留比例，或启用 forRigging')
@@ -306,11 +314,26 @@ export async function agent3d(tool: string, params: Record<string, unknown>, thr
     announce(asset.id)
     return { asset: jobSummary(asset), after }
   }
-  if (thread !== useAgentChatStore.getState().threadId) throw Error('会话已切换')
+  const target = params.target
+  if (target === 'preview' || target === 'director' || target === 'play') {
+    // An open Director Stage is already on screen, so adding to it opens nothing.
+    const stageOpen = target !== 'preview' && directorBridge.isOpen()
+    if (!visible || (params.focus !== true && !stageOpen)) {
+      announce(id)
+      return {
+        opened: false,
+        id,
+        message:
+          target === 'preview'
+            ? '画面没有切换，模型在「生成 3D」列表里。用户要现在查看时传 focus=true。'
+            : '导演台没有打开，模型还没有导入。用户要现在导入时传 focus=true。',
+      }
+    }
+  }
   switch (params.target) {
     case 'part': {
       const part = await request<ModelJob>('part', { id, index: params.index, thread })
-      if (thread === useAgentChatStore.getState().threadId) announce(part.id)
+      announce(part.id)
       return jobSummary(part)
     }
     case 'director':

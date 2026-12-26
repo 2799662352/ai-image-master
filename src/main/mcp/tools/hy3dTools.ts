@@ -85,7 +85,7 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'generate_3d',
-    'CATIMATION Hunyuan text or image to 3D on the current billing source (platform credits or the self-filled Miau key; billing may pin platform). Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. 3.0 also supports LowPoly (no faceCount, optional polygonType) and Sketch (image required). Express uses enableGeometry instead of generateType. On success use check_3d_task, then place_3d_asset with target director. Returns jobs[].id and billingSource. Never resubmit on uncertain.',
+    'CATIMATION Hunyuan text or image to 3D on the current billing source (platform credits or the self-filled Miau key; billing may pin platform). Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. 3.0 also supports LowPoly (no faceCount, optional polygonType) and Sketch (image required). Express uses enableGeometry instead of generateType. Runs in the background: poll check_3d_task and do not switch pages or call place_3d_asset unless the user asks. Returns jobs[].id and billingSource. Never resubmit on uncertain.',
     z.object({
       ...fields,
       // Express rejects an explicit generateType (even Normal); keep it optional so
@@ -137,11 +137,12 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'place_3d_asset',
-    'Send a model to the standalone 3D studio preview, director stage, cloud favorites or download dialog. Use play for the first embedded clip on a compatible rig. Use part with index to import a split GLB component.',
+    'Send a model to the standalone 3D studio preview, director stage, cloud favorites or download dialog. Only when the user asks; a finished generation is not a request. preview, director and play leave the screen alone unless focus=true. Use play for the first embedded clip on a compatible rig. Use part with index to import a split GLB component.',
     z.object({
       id,
       target: z.enum(['preview', 'director', 'favorite', 'download', 'play', 'part']),
       index: z.number().int().min(0).optional(),
+      focus: z.boolean().optional().describe('true only when the user asks to open or import it now. Omit to stay in the background.'),
     }),
     WRITE_ADDITIVE_REMOTE,
   )

@@ -25,7 +25,7 @@ description: >-
 - 默认 3.6 Normal 4k。Geometry 不加纹理或 PBR，3.6 白模连显式 false 的 enablePbr / texRes 都不传。3.6 文生支持五种风格。3.1 支持 Normal 和 Geometry。3.0 还支持 LowPoly 和 Sketch，LowPoly 可选 polygonType（triangle / quadrilateral）。LowPoly 不传面数，Sketch 必须有图。Flash 最高 4K。Express 不传 generateType，白模用 enableGeometry，白模不支持 PBR 和 OBJ 输出。批量按独立任务收费。
 - 返回 jobs 后记录每个 id，用 check_3d_task 查进度。遇到 uncertain 先核对账单和任务，禁止盲目重提。生成与云端转存分别判断，收藏需平台已转存的 GLB。
 
-生成结果自动出现在独立「生成 3D」工作台。按用户要求用 place_3d_asset 和 target=preview 打开模型，或用 target=director 直接导入导演台。使用用户本机 GLB 时可以先通过 import_3d_asset 导入。
+3D 任务默认在后台做，用户停在哪个页面就留在哪个页面。生成结果自动进入「生成 3D」工作台，做完在对话里报告即可，不要为了生成或查看进度调用 navigate_page，也不要自动打开预览或导演台。只有用户明确要求现在查看或导入时，才用 place_3d_asset 并传 focus=true（target=preview 打开模型，target=director 导入导演台）。返回 opened=false 表示画面没有动，导演台场景下模型也还没有导入。使用用户本机 GLB 时可以先通过 import_3d_asset 导入。
 
 ## 模型交付
 
