@@ -81,6 +81,11 @@ import {
 } from '../../shared/collaborationMode'
 import {
   ASTRA_DEFAULT_EFFORT,
+  CLAUDE_56_DEFAULT_EFFORT,
+  CLAUDE_56_WINDOW,
+  isClaude56,
+  isMiauBaiduVodChannel,
+  modelAutoCompactTokenLimit,
   CANONICAL_MODEL_SETTINGS_ROWS,
   isMiauAstra,
   mergeModelSettingsCapabilities,
@@ -716,6 +721,14 @@ export class AgentManager {
     // choice (selectedGatewayId) from the model/channel choice
     // (selectedModelId) — see CodexProviderStore's PersistedProvidersV2.
     const restoredProvider = resolvePersistedStartupProvider(persisted)
+    // Upgrade the former 200K fallback and experimental 1M/900K pair before
+    // the first spawn, including a restart directly into an existing thread.
+    if (isClaude56(persisted.selectedModelId) && isMiauBaiduVodChannel(restoredProvider.channelId)) {
+      this.runtimeSettings.confirmed = {
+        modelContextWindow: CLAUDE_56_WINDOW,
+        modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(CLAUDE_56_WINDOW, persisted.selectedModelId),
+      }
+    }
     this.activeGatewayId = restoredProvider.gatewayId
     this.codexApiKey = persisted.apiKeys[
       credentialIdForProvider(this.activeGatewayId, persisted.customProviders)
@@ -2052,7 +2065,7 @@ export class AgentManager {
     }
     const target = {
       modelContextWindow: contextWindow,
-      modelAutoCompactTokenLimit: Math.floor(contextWindow * 0.9),
+      modelAutoCompactTokenLimit: pin?.modelAutoCompactTokenLimit ?? modelAutoCompactTokenLimit(contextWindow),
     }
     this.pendingContextPin = pin
     this.runtimeSettings = {
@@ -2547,7 +2560,9 @@ export class AgentManager {
       const supportedPlanEfforts = modelSettings.supportedReasoningEfforts
       const preferredDefault = isMiauAstra(model, route.channelId)
         ? ASTRA_DEFAULT_EFFORT
-        : resolvePlanReasoningEffort('auto', planPresetEffort)
+        : isClaude56(model) && isMiauBaiduVodChannel(route.channelId)
+          ? CLAUDE_56_DEFAULT_EFFORT
+          : resolvePlanReasoningEffort('auto', planPresetEffort)
       const planDefaultEffort: ConcretePlanReasoningEffort | null =
         supportedPlanEfforts.includes(preferredDefault)
           ? preferredDefault
@@ -3832,12 +3847,10 @@ export class AgentManager {
       items,
     }
 
-    // Only consumed by `thread/start` (turns on existing codex threads ignore
-    // it): pin the thread to the sibling Channel + its context window when it
-    // routes off the process-active provider. Spread-omit otherwise so the
-    // legacy wire shape stays byte-identical.
-    if (routesOffActiveChannel && selection && selectionRoute) {
-      input.modelProvider = selectionRoute.channelId
+    // A new Claude thread also needs its own compaction threshold when
+    // sharing the active VOD channel with Astra.
+    if (selection && selectionRoute && (routesOffActiveChannel || isClaude56(model))) {
+      if (routesOffActiveChannel) input.modelProvider = selectionRoute.channelId
       input.threadContextPin = resolveModelContextPin(
         selection.modelId,
         selection.contextWindow,
@@ -3965,7 +3978,7 @@ export class AgentManager {
           mode,
           settings: {
             model,
-            reasoning_effort: defaultEffort ?? null,
+            reasoning_effort: defaultEffort ?? (isClaude56(model) ? CLAUDE_56_DEFAULT_EFFORT : null),
             developer_instructions: null,
           },
         },
@@ -5706,7 +5719,7 @@ function mapSelectionResultToContextResult(
     },
     attemptedConfig: {
       modelContextWindow: payload.contextWindow,
-      modelAutoCompactTokenLimit: Math.floor(payload.contextWindow * 0.9),
+      modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(payload.contextWindow, payload.model),
     },
     requestVersion: result.requestVersion,
     rollback: result.rollback.ok

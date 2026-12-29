@@ -1370,12 +1370,24 @@ describe('Responses request transforms across the HTTP boundary', () => {
           })
           expect(response.status).toBe(200)
           await response.text()
-          return (upstream.body() as { max_output_tokens?: number }).max_output_tokens
+          const body = upstream.body() as { max_output_tokens?: number; reasoning?: unknown }
+          if (index === 0 && path === 'responses' && model.endsWith('-5-6')) {
+            expect(body.reasoning).toEqual({ effort: 'medium' })
+          } else {
+            expect(body.reasoning).toBeUndefined()
+          }
+          return body.max_output_tokens
         }
-        expect(await send('claude-opus-5-6')).toBe(16_384)
-        expect(await send('claude-sonnet-5-6')).toBe(16_384)
+        expect(await send('claude-opus-5-6')).toBe(128_000)
+        expect(await send('claude-sonnet-5-6')).toBe(128_000)
         expect(await send('claude-opus-5-6', 1024)).toBe(1024)
         expect(await send('claude-sonnet-5-6', 32_768)).toBe(32_768)
+        const explicit = { model: 'claude-opus-5-6', reasoning: { effort: 'max', summary: 'auto' } }
+        const response = await fetch(`${group.providers[0].baseUrl}/responses`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(explicit),
+        })
+        await response.text()
+        expect(upstream.body()).toEqual({ ...explicit, max_output_tokens: 128_000 })
         expect(await send('claude-opus-5-5')).toBeUndefined()
         expect(await send('gpt-6.3-astra')).toBeUndefined()
         expect(await send('claude-opus-5-6', undefined, 1)).toBeUndefined()
