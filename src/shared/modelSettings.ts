@@ -44,9 +44,12 @@ export const BAIDU_VOD_CHAT_MODELS = Object.freeze([
   'gemini-4-hydrogen',
 ] as const) // Argon 已有 Miau Gemini 路由，不重复注册。
 
+export function isMiauBaiduVodChannel(channelId: string): boolean {
+  return channelId === 'apiyi-baidu-vod-miau' || channelId === 'rightcode-baidu-vod-miau'
+}
+
 export function isMiauAstra(model: string, channelId: string): boolean {
-  return model === ASTRA_MODEL_ID
-    && (channelId === 'apiyi-baidu-vod-miau' || channelId === 'rightcode-baidu-vod-miau')
+  return model === ASTRA_MODEL_ID && isMiauBaiduVodChannel(channelId)
 }
 
 /** xAI documents 500K for the whole Grok 4.x line (4.5, 4.6 and 4.7 alike). */

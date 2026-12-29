@@ -1329,12 +1329,7 @@ describe('Anthropic Messages bridge', () => {
   })
 })
 
-/**
- * omni 主 agent 的音视频:主进程发的是文本哨兵,桥在这里把它改写成网关文档里的
- * `input_audio` / `input_video`(见 omniMediaInput)。守两件事:改写发生在 HTTP 边界上
- * (不是只在纯函数里),以及非 omni 模型原样透传。
- */
-describe('omni media sentinels across the HTTP boundary', () => {
+describe('Responses request transforms across the HTTP boundary', () => {
   async function startCapturingUpstream(): Promise<{
     baseUrl: string
     body: () => unknown
@@ -1358,6 +1353,41 @@ describe('omni media sentinels across the HTTP boundary', () => {
     }
   }
 
+  it.each(['apiyi-baidu-vod-miau', 'rightcode-baidu-vod-miau'])(
+    'defaults only Claude 5.6 output budgets on %s, per request',
+    async (id) => {
+      const upstream = await startCapturingUpstream()
+      const group = await startProviderCompatibilityProxies([
+        { ...resolveProviderChannel(id), baseUrl: upstream.baseUrl },
+        { ...resolveProviderChannel('apiyi-grok'), baseUrl: upstream.baseUrl },
+      ])
+      try {
+        const send = async (model: string, limit?: number, index = 0, path = 'responses') => {
+          const response = await fetch(`${group.providers[index].baseUrl}/${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model, stream: true, input: [], max_output_tokens: limit }),
+          })
+          expect(response.status).toBe(200)
+          await response.text()
+          return (upstream.body() as { max_output_tokens?: number }).max_output_tokens
+        }
+        expect(await send('claude-opus-5-6')).toBe(16_384)
+        expect(await send('claude-sonnet-5-6')).toBe(16_384)
+        expect(await send('claude-opus-5-6', 1024)).toBe(1024)
+        expect(await send('claude-sonnet-5-6', 32_768)).toBe(32_768)
+        expect(await send('claude-opus-5-5')).toBeUndefined()
+        expect(await send('gpt-6.3-astra')).toBeUndefined()
+        expect(await send('claude-opus-5-6', undefined, 1)).toBeUndefined()
+        expect(await send('claude-opus-5-6', undefined, 0, 'responses/compact')).toBeUndefined()
+      } finally {
+        await group.close()
+        await upstream.close()
+      }
+    },
+  )
+
+  // omni 主 agent 的音视频哨兵只在对应模型上改写为 input_audio / input_video。
   const VIDEO = 'https://cos.example.com/image-history/media-relay/2026/09/20/clip.mp4'
   const AUDIO = 'https://cos.example.com/image-history/media-relay/2026/09/20/talk.wav'
   const userMessage = {
