@@ -294,7 +294,7 @@ describe('model settings capabilities', () => {
       expect(isPickerHiddenModel('glm-5.4')).toBe(false)
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((entry) => entry.id)
       const lastDeepseek = Math.max(...ids.flatMap((id, idx) => (id.startsWith('deepseek') ? [idx] : [])))
-      const firstClaude = ids.indexOf('claude-sonnet-5-5')
+      const firstClaude = ids.indexOf('claude-sonnet-5-6')
       expect(ids.slice(lastDeepseek + 1, firstClaude)).toEqual(['glm-5.4', 'MiniMax/MiniMax-M4'])
     })
 
@@ -360,6 +360,8 @@ describe('model settings capabilities', () => {
       const minimaxIdx = ids.indexOf('MiniMax/MiniMax-M4')
       const firstGrok = ids.findIndex((id) => id.startsWith('grok'))
       expect(ids.slice(minimaxIdx + 1, firstGrok)).toEqual([
+        'claude-sonnet-5-6',
+        'claude-opus-5-6',
         'claude-sonnet-5-5',
         'claude-opus-5-5',
         'claude-fable-5-2',

@@ -36,6 +36,8 @@ export const ASTRA_MODEL_ID = 'gpt-6.3-astra'
 export const ASTRA_DEFAULT_EFFORT = 'high'
 export const BAIDU_VOD_CHAT_MODELS = Object.freeze([
   ASTRA_MODEL_ID,
+  'claude-sonnet-5-6',
+  'claude-opus-5-6',
   'claude-sonnet-5-5',
   'claude-opus-5-5',
   'claude-fable-5-2',
@@ -408,6 +410,20 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     displayName: 'MiniMax M4',
     tier: 'Extra High',
     description: 'MiniMax 新一代旗舰 M4（Miau 网关）。支持文本、图像与视频输入、1M 上下文与工具调用，适合编程、深度思考与多模态理解，可用平台余额结算。',
+    isDefault: false,
+  },
+  {
+    id: 'claude-sonnet-5-6',
+    displayName: 'Claude Sonnet 5.6',
+    tier: 'High',
+    description: 'Claude Sonnet 5.6（百度 VOD / Miau 网关）。',
+    isDefault: false,
+  },
+  {
+    id: 'claude-opus-5-6',
+    displayName: 'Claude Opus 5.6',
+    tier: 'Extra High',
+    description: 'Claude Opus 5.6（百度 VOD / Miau 网关）。',
     isDefault: false,
   },
   {

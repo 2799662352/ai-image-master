@@ -627,6 +627,60 @@ describe('ModelPicker family grouping and route transition status', () => {
     expect(screen.getByRole('option', { name: 'Claude Opus 5' })).toBeTruthy()
   })
 
+  it('pins Claude 5.6 in its own group directly above GPT-6.3 Astra', () => {
+    // 目录里故意把 Claude 放在 Astra 后面，证明位置不是跟着目录顺序来的。
+    const catalog = gatewayFamilyCatalog()
+    const baiduRow = (
+      id: string,
+      displayName: string,
+      family: 'openai' | 'anthropic',
+    ): AgentModelSettingsCatalog['models'][number] => ({
+      id,
+      displayName,
+      description: 'Baidu VOD',
+      hidden: false,
+      isDefault: false,
+      family,
+      route: { gatewayId: 'rightcode', channelId: 'rightcode-baidu-vod-miau', modelId: id, family },
+      availability: { status: 'available' },
+      capabilities: mergeModelSettingsCapabilities({
+        model: id,
+        gatewayId: 'rightcode',
+        channelId: 'rightcode-baidu-vod-miau',
+        supportedReasoningEfforts: [],
+      }),
+    })
+    setPickerState({
+      selectedModelId: 'gpt-5.5',
+      modelSettingsCatalog: {
+        ...catalog,
+        models: [
+          ...catalog.models,
+          baiduRow('gpt-6.3-astra', 'GPT-6.3 Astra', 'openai'),
+          baiduRow('claude-sonnet-5-6', 'Claude Sonnet 5.6', 'anthropic'),
+          baiduRow('claude-opus-5-6', 'Claude Opus 5.6', 'anthropic'),
+          baiduRow('claude-opus-5-5', 'Claude Opus 5.5', 'anthropic'),
+        ],
+      },
+      modelReasoningEffortByModel: {},
+      activeModelContextWindow: 272_000,
+    })
+    render(<ModelPicker />)
+    openPicker()
+
+    const follows = (before: HTMLElement, after: HTMLElement): boolean =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const sonnet = screen.getByRole('option', { name: 'Claude Sonnet 5.6' })
+    const opus = screen.getByRole('option', { name: 'Claude Opus 5.6' })
+    const astraHeader = screen.getByText('GPT-6.3 ASTRA')
+    expect(follows(screen.getByText('CLAUDE 5.6'), sonnet)).toBe(true)
+    expect(follows(sonnet, opus)).toBe(true)
+    expect(follows(opus, astraHeader)).toBe(true)
+    // 5.5 仍留在 ANTHROPIC 组，5.6 不在那里重复出现。
+    expect(follows(screen.getByText('ANTHROPIC'), screen.getByRole('option', { name: 'Claude Opus 5.5' }))).toBe(true)
+    expect(screen.getAllByRole('option', { name: 'Claude Sonnet 5.6' })).toHaveLength(1)
+  })
+
   it('renders Gemini 4 rows in their own GEMINI group between DEEPSEEK and XAI', () => {
     // 产品要求(2026-11-20):Gemini 4 三档排在 DeepSeek 与 Grok 之间。分组顺序由
     // 选择器的 FAMILY_ORDER 决定 —— 目录里故意把 Gemini 放在最前、DeepSeek 放在最后,
