@@ -109,7 +109,7 @@ export function activityTitle(item: ActivityItem): string {
     action = toolLabels.get(tool) ?? `调用 ${label}`
   }
   switch (activityStatus(item)) {
-    case 'running': return `正在${action}`
+    case 'running': return item.progress ? `正在${action} · ${item.progress}` : `正在${action}`
     case 'cancelled': return `已取消${action}`
     case 'error': return `失败 · ${action}`
     case 'success': return `已${action}`

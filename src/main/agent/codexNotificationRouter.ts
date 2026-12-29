@@ -1139,6 +1139,22 @@ export class CodexNotificationRouter {
         }
       }
 
+      // Status of a running MCP call, including task-backed calls that codex
+      // polls to completion (0.180.0, openai/codex#68972). Each message
+      // replaces the previous one.
+      case 'item/mcpToolCall/progress': {
+        const itemId = params.itemId
+        const progress = typeof params.message === 'string' ? params.message.trim() : ''
+        if (typeof itemId !== 'string' || !itemId || !progress) return null
+        return {
+          type: 'item_delta',
+          threadId: params.threadId,
+          itemId,
+          itemType: 'activity',
+          patch: { kind: 'mergeFields', fields: { progress } },
+        }
+      }
+
       case 'item/fileChange/outputDelta': {
         const itemId = params.itemId as string | undefined
         const text =

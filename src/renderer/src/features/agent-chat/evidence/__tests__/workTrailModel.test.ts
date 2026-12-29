@@ -55,6 +55,13 @@ const read = (id: string, endedAt?: number): ActivityItem => ({
   status: endedAt ? 'success' : 'running',
 })
 
+describe('activityTitle progress', () => {
+  it('shows MCP progress only while the call is running', () => {
+    expect(activityTitle({ ...read('r'), progress: 'Page 3' })).toMatch(/^正在.+ · Page 3$/)
+    expect(activityTitle({ ...read('r', 2), progress: 'Page 3' })).not.toContain('Page 3')
+  })
+})
+
 describe('workTrailSummary', () => {
   it('counts steps and measures elapsed time once across parallel work', () => {
     const result = workTrailSummary([edit('e'), search('s'), shell('c', 4001), read('r', 3001)])

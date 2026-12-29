@@ -506,6 +506,10 @@ export function buildCodexLaunchArgs(options?: CodexLaunchOptions): string[] {
     'app-server',
     '--listen', url,
     '-c', `approval_policy=${quote(sessionConfig.approvalPolicy)}`,
+    // Codex 0.180.0 (openai/codex#68884) sends `workspace-write` sessions on the
+    // stock OpenAI provider to automatic approval review unless a reviewer is
+    // set. Approval prompts in this app are answered by the user.
+    '-c', 'approvals_reviewer="user"',
     '-c', `sandbox_mode=${quote(sessionConfig.sandboxMode)}`,
     '-c', `web_search=${quote(sessionConfig.webSearch)}`,
     // Surface chain-of-thought to the chat panel. Codex 0.128's defaults

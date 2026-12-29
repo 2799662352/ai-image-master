@@ -41,6 +41,19 @@ describe('CodexNotificationRouter', () => {
     })
   })
 
+  it('puts MCP progress on the running tool card', () => {
+    const router = new CodexNotificationRouter()
+    const params = { threadId: 't', turnId: 'u', itemId: 'call-1' }
+    expect(router.route('item/mcpToolCall/progress', { ...params, message: ' Page 3 ' })).toEqual({
+      type: 'item_delta',
+      threadId: 't',
+      itemId: 'call-1',
+      itemType: 'activity',
+      patch: { kind: 'mergeFields', fields: { progress: 'Page 3' } },
+    })
+    expect(router.route('item/mcpToolCall/progress', { ...params, message: '  ' })).toBeNull()
+  })
+
   it('translates turn/completed', () => {
     const router = new CodexNotificationRouter()
     expect(

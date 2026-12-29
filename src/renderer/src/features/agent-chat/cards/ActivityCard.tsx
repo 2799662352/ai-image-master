@@ -64,6 +64,7 @@ export function ActivityCard({ item }: { item: ActivityItem }) {
         )}
         <span className="text-[10px] uppercase tracking-[0.18em] opacity-70">{icon}</span>
         <span className="truncate font-medium">{label}</span>
+        {isRunning && item.progress ? <span className="truncate opacity-70">{item.progress}</span> : null}
         {hasDetail ? <span className="ml-1 text-[9px] opacity-60">{expanded ? '▾' : '▸'}</span> : null}
       </button>
       {expanded && hasDetail ? (
