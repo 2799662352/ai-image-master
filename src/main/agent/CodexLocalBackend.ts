@@ -591,6 +591,7 @@ export class CodexLocalBackend implements IAgentBackend {
 
     let compatibilityProxies: ProviderCompatibilityProxyGroup | null = null
     let kbRelay: KbPlatformRelay | null = null
+    let launchProviders: readonly CodexProviderConfig[] = []
     let proc: ChildProcess | null = null
     try {
       const apiKey = this.options.getApiKey?.()
@@ -610,6 +611,7 @@ export class CodexLocalBackend implements IAgentBackend {
       ])
       // Records what THIS spawn can serve: only ids in this set are valid
       // in-process `thread/start.modelProvider` targets (Plan B).
+      launchProviders = providerConfigs
       this.registeredProviderChannelIds = new Set(
         providerConfigs.map((provider) => provider.id),
       )
@@ -722,6 +724,8 @@ export class CodexLocalBackend implements IAgentBackend {
 
     const client = new CodexProtocolClient({
       url: listenUrl,
+      activeProvider: this.currentProvider,
+      channelProviders: launchProviders,
       clientInfo: { name: 'catimation', version: '0.0.0' },
       sessionConfig: this.sessionConfig,
       connectTimeoutMs: this.options.connectTimeoutMs ?? DEFAULT_SPAWN_CONNECT_TIMEOUT_MS,

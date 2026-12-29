@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolveProviderChannel } from '../gatewayModelRouting'
 import {
   buildCodexLaunchArgs,
   DEFAULT_CODEX_SESSION_CONFIG,
@@ -288,6 +289,18 @@ describe('buildCodexLaunchArgs', () => {
     // Absent, not `false`: V1 is codex's default, and emitting the key would
     // imply we had measured V2 as harmful here rather than simply unverified.
     expect(withoutV2.join(' ')).not.toContain('multi_agent_v2')
+  })
+
+  it.each(['apiyi', 'rightcode'])('keeps Claude memory jobs on the selected %s model', (gateway) => {
+    const channel = resolveProviderChannel(gateway + '-baidu-vod-miau')
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6', 'gpt-6.3-astra', 'claude-opus-5-5']) {
+      const memory = model.endsWith('-5-6') ? model : 'qwen3.8-flash'
+      const args = buildCodexLaunchArgs({ provider: { ...channel, model } })
+      expect(args.filter((arg) => arg.startsWith('memories.'))).toEqual([
+        `memories.extract_model="${memory}"`,
+        `memories.consolidation_model="${memory}"`,
+      ])
+    }
   })
 
   it('prefers an explicit memoriesModel over the channel model for memory side requests', () => {

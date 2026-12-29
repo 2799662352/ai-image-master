@@ -173,6 +173,26 @@ describe('CodexProtocolClient session config', () => {
     })
   })
 
+  it('selects memories per VOD thread and restores the background model for Astra', async () => {
+    server = await startFakeCodexServer()
+    const id = 'rightcode-baidu-vod-miau'
+    client = new CodexProtocolClient({
+      url: server.url,
+      clientInfo: { name: 'test', version: '0.0.0' },
+      activeProvider: {
+        id, name: id, baseUrl: 'https://example.com/v1', envKey: 'TEST',
+        model: 'claude-opus-5-6', memoriesModel: 'qwen3.8-flash',
+      },
+    })
+    await client.start()
+    for (const model of ['claude-sonnet-5-6', 'gpt-6.3-astra']) {
+      for await (const _event of client.send(undefined, { ...input, model })) { /* drain */ }
+      const config = server.receivedFromClient.filter((msg) => msg.method === 'thread/start').at(-1)?.params.config
+      const memory = model === 'gpt-6.3-astra' ? 'qwen3.8-flash' : model
+      expect(config).toMatchObject({ 'memories.extract_model': memory, 'memories.consolidation_model': memory })
+    }
+  })
+
   it('routes a new thread to its own provider + context pin via thread/start (Plan B)', async () => {
     server = await startFakeCodexServer()
     client = new CodexProtocolClient({

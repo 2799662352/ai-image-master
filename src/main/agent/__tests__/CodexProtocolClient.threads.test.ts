@@ -136,7 +136,7 @@ describe('CodexProtocolClient thread history wrappers', () => {
   })
 
   async function startClient(
-    extra?: { catimationMcpTransport?: 'stdio' | 'http' },
+    extra?: { catimationMcpTransport?: 'stdio' | 'http'; channelProviders?: readonly import('../codexLaunch').CodexProviderConfig[] },
   ): Promise<void> {
     server = await startFakeCodexServer()
     client = new CodexProtocolClient({
@@ -263,6 +263,21 @@ describe('CodexProtocolClient thread history wrappers', () => {
     const request = server!.receivedFromClient.find((msg) => msg.method === 'thread/fork')
     expect(request?.params).toEqual({ threadId: 'codex-thread-1' })
     expect(Object.keys(request?.params as object)).not.toContain('lastTurnId')
+  })
+
+  it('pins both memory stages to the target model on fork and resume', async () => {
+    const id = 'apiyi-baidu-vod-miau'
+    await startClient({ channelProviders: [
+      { id, name: id, baseUrl: 'https://example.com/v1', envKey: 'TEST', memoriesModel: 'qwen3.8-flash' },
+    ] })
+    await client!.forkThread('source', { model: 'claude-sonnet-5-6', modelProvider: id })
+    await client!.resumeThread('saved', { model: 'claude-opus-5-6', modelProvider: id })
+    for (const [method, model] of [['thread/fork', 'claude-sonnet-5-6'], ['thread/resume', 'claude-opus-5-6']]) {
+      const request = server!.receivedFromClient.find((msg) => msg.method === method)
+      expect(request?.params.config).toEqual({
+        'memories.extract_model': model, 'memories.consolidation_model': model,
+      })
+    }
   })
 
   it('resumeThread forwards the per-thread context pin via config (Plan B)', async () => {

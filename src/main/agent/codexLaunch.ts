@@ -3,7 +3,7 @@ import {
   CATIMATION_MCP_TOKEN_HEADER,
   CATIMATION_TOOL_INPUT_SCHEMA_MAX_BYTES,
 } from '../mcp/config'
-import { assertCodexModelContextConfig } from '../../shared/modelSettings'
+import { assertCodexModelContextConfig, isClaude56, isMiauBaiduVodChannel } from '../../shared/modelSettings'
 import { CINEMATOGRAPHY_KB_ENV_SCAFFOLD } from './cinematographyKbMcpLauncher'
 import type {
   CodexApprovalPolicy,
@@ -17,6 +17,14 @@ import type {
 } from '../../types/agent'
 
 export const DEFAULT_LISTEN_URL = 'ws://127.0.0.1:7345'
+
+// Only memory generation follows Claude 5.6. Titles still use the channel's
+// inexpensive background model, as do Astra and the older VOD models.
+export function resolveMemoryModel(provider: CodexProviderConfig, model?: string): string | undefined {
+  if (provider.supportsMemories === false) return undefined
+  if (isMiauBaiduVodChannel(provider.id) && isClaude56(model)) return model
+  return provider.memoriesModel ?? provider.model
+}
 
 const RESERVED_PROVIDER_TOP_LEVEL_KEYS = new Set([
   'model_context_window',
@@ -444,7 +452,7 @@ export function appendProviderArgs(
   if (provider.supportsMemories === false) {
     args.push('-c', 'features.memories=false')
   } else {
-    const memoriesModel = provider.memoriesModel ?? provider.model
+    const memoriesModel = resolveMemoryModel(provider, provider.model)
     if (memoriesModel) {
       args.push(
         '-c', `memories.extract_model="${memoriesModel}"`,
