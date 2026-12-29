@@ -242,6 +242,8 @@ export interface ActivityItem extends BaseItem {
   label?: string
   detail?: string
   status?: 'running' | 'success' | 'error' | 'cancelled'
+  /** Latest `item/mcpToolCall/progress` message. Shown only while running. */
+  progress?: string
   /** Error text from item/completed, separate from the tool arguments in detail. */
   error?: string
   /**

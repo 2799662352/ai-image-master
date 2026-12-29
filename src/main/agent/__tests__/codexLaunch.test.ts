@@ -16,6 +16,7 @@ describe('buildCodexLaunchArgs', () => {
       'app-server',
       '--listen', DEFAULT_LISTEN_URL,
       '-c', 'approval_policy="never"',
+      '-c', 'approvals_reviewer="user"',
       '-c', 'sandbox_mode="danger-full-access"',
       '-c', 'web_search="live"',
       // Codex defaults to suppressing raw reasoning ("show_raw_agent_reasoning=false")
@@ -69,6 +70,7 @@ describe('buildCodexLaunchArgs', () => {
       'app-server',
       '--listen', 'ws://127.0.0.1:9999',
       '-c', 'approval_policy="never"',
+      '-c', 'approvals_reviewer="user"',
       '-c', 'sandbox_mode="danger-full-access"',
       '-c', 'web_search="live"',
       '-c', 'show_raw_agent_reasoning=true',
