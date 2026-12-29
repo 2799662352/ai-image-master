@@ -90,6 +90,22 @@ function createSelectionHarness(
 }
 
 describe('AgentModelSelectionCoordinator', () => {
+  it('switches compression budgets even when both models have a 1M window', async () => {
+    const harness = createSelectionHarness({
+      channelId: 'rightcode-grok', modelId: 'grok-4.5',
+      contextWindow: 1_000_000, autoCompactTokenLimit: 900_000,
+    })
+    const result = await harness.coordinator.apply({
+      ...selection('rightcode', 'claude-sonnet-5-6', 1), contextWindow: 1_000_000,
+    })
+    expect(result).toMatchObject({ ok: true, data: { contextWindow: 1_000_000, autoCompactTokenLimit: 367_000 } })
+    expect(harness.applyContext).toHaveBeenCalledWith(1_000_000, expect.any(Number), {
+      modelContextWindow: 1_000_000, modelAutoCompactTokenLimit: 367_000,
+    })
+    const back = await harness.coordinator.apply(selection('rightcode', 'grok-4.5', 2))
+    expect(back).toMatchObject({ ok: true, data: { autoCompactTokenLimit: 900_000 } })
+  })
+
   it('switches models in the same channel without restart', async () => {
     const harness = createSelectionHarness({
       gatewayId: 'rightcode',

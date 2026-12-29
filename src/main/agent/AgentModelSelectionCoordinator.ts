@@ -395,7 +395,7 @@ export class AgentModelSelectionCoordinator {
     }
     return {
       modelContextWindow: contextWindow,
-      modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(contextWindow),
+      modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(contextWindow, modelId),
     }
   }
 
@@ -538,7 +538,7 @@ export class AgentModelSelectionCoordinator {
           modelId: route.modelId,
           contextWindow: effectivePayload.contextWindow,
           autoCompactTokenLimit: modelAutoCompactTokenLimit(
-            effectivePayload.contextWindow,
+            effectivePayload.contextWindow, route.modelId,
           ),
           catalogRevision: effectivePayload.catalogRevision,
           requestVersion: effectivePayload.requestVersion,
@@ -707,7 +707,7 @@ export class AgentModelSelectionCoordinator {
           : {}),
         contextWindow: effectivePayload.contextWindow,
         autoCompactTokenLimit: modelAutoCompactTokenLimit(
-          effectivePayload.contextWindow,
+          effectivePayload.contextWindow, route.modelId,
         ),
         catalogRevision: effectivePayload.catalogRevision,
         backendEpoch: this.options.backendEpoch(),

@@ -17,7 +17,14 @@ import {
 } from './anthropicUsageRepair'
 import type { CodexProviderConfig } from './codexLaunch'
 import { notePlatformSpend } from '../services/auth/platformSpend'
-import { ASTRA_MODEL_ID, isMiauBaiduVodChannel, supportsRemoteImageUrl } from '../../shared/modelSettings'
+import {
+  ASTRA_MODEL_ID,
+  CLAUDE_56_DEFAULT_EFFORT,
+  CLAUDE_56_OUTPUT,
+  isClaude56,
+  isMiauBaiduVodChannel,
+  supportsRemoteImageUrl,
+} from '../../shared/modelSettings'
 import { inferModelFamily } from './gatewayModelRouting'
 import { rewriteOmniMediaInput } from './omniMediaInput'
 import { evictStaleToolImages, STALE_TOOL_IMAGE_MAX_BYTES, type StaleToolImageOptions } from './staleToolImages'
@@ -892,12 +899,12 @@ export async function startResponsesCompatibilityProxy(
     },
     transformBody: async (body, signal, headers) => {
       if (options.isFastAstraTurn) applyAstraTier(body, headers, options.isFastAstraTurn)
-      // Codex omits the single-response cap. Miau's Claude adapter otherwise
-      // defaults to 8192, truncating long tool arguments well before compaction.
-      // 16K fits inside the 20K reserve at the 200K window's 90% threshold.
-      if (isMiauBaiduVodChannel(options.channelId ?? '')
-        && (body.model === 'claude-opus-5-6' || body.model === 'claude-sonnet-5-6')) {
-        body.max_output_tokens ??= 16_384
+      // Thinking and tool arguments share the Messages output budget. Keep
+      // explicit client limits and let Miau translate Responses reasoning.
+      if (isMiauBaiduVodChannel(options.channelId ?? '') && isClaude56(body.model)) {
+        body.max_output_tokens ??= CLAUDE_56_OUTPUT
+        body.reasoning ??= {}
+        if (isJsonObject(body.reasoning)) body.reasoning.effort ??= CLAUDE_56_DEFAULT_EFFORT
       }
       rewriteOmniMediaInput(body)
       if (xaiServerTools) {

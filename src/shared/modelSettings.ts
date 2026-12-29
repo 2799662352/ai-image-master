@@ -34,10 +34,24 @@ export const EXPERIMENTAL_CONTEXT_WINDOW = 1_000_000
 export const ASTRA_63_LONG_CONTEXT_WINDOW = 872_000
 export const ASTRA_MODEL_ID = 'gpt-6.3-astra'
 export const ASTRA_DEFAULT_EFFORT = 'high'
+// https://platform.claude.com/docs/en/models/overview
+// https://platform.claude.com/docs/en/build-with-claude/effort
+export const CLAUDE_56_MODELS = ['claude-sonnet-5-6', 'claude-opus-5-6'] as const
+export const CLAUDE_56_WINDOW = 1_000_000
+export const CLAUDE_56_OUTPUT = 128_000
+export const CLAUDE_56_DEFAULT_EFFORT = 'medium'
+export const CLAUDE_56_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+// Claude Code auto uses a 400K budget, starting compaction near 367K.
+// https://code.claude.com/docs/en/model-config#default-auto-compact-thresholds
+export const CLAUDE_56_COMPACT = 367_000
+
+export function isClaude56(model: unknown): model is typeof CLAUDE_56_MODELS[number] {
+  return CLAUDE_56_MODELS.some((id) => id === model)
+}
+
 export const BAIDU_VOD_CHAT_MODELS = Object.freeze([
   ASTRA_MODEL_ID,
-  'claude-sonnet-5-6',
-  'claude-opus-5-6',
+  ...CLAUDE_56_MODELS,
   'claude-sonnet-5-5',
   'claude-opus-5-5',
   'claude-fable-5-2',
@@ -615,6 +629,9 @@ interface ProviderReasoningPolicy {
 }
 
 const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new Map([
+  ...CLAUDE_56_MODELS.map((id): [string, ModelContextPolicy] => [
+    id, { defaultWindow: CLAUDE_56_WINDOW, allowExperimental1M: false },
+  ]),
   ['grok-4.5', {
     defaultWindow: GROK_CONTEXT_WINDOW,
     allowExperimental1M: false,
@@ -940,6 +957,9 @@ function reasoningPolicy(
   gatewayId: string,
   channelId: string,
 ): ProviderReasoningPolicy | undefined {
+  if (isClaude56(model) && isMiauBaiduVodChannel(channelId)) {
+    return { defaultEffort: CLAUDE_56_DEFAULT_EFFORT, supportedEfforts: CLAUDE_56_EFFORTS }
+  }
   return PROVIDER_REASONING_POLICIES.get(
     providerModelKey(gatewayId, channelId, model),
   )
@@ -1057,6 +1077,7 @@ export function mergeModelSettingsCapabilities(input: {
   )
   // Codex 内置目录描述的是原厂模型，并非这条 Miau 路由的档位和默认值。
   const useRoutePolicy = isMiauAstra(input.model, input.channelId)
+    || (isClaude56(input.model) && isMiauBaiduVodChannel(input.channelId))
   const supported = new Set(
     !useRoutePolicy && (input.supportedReasoningEfforts?.length ?? 0) > 0
       ? input.supportedReasoningEfforts
@@ -1105,7 +1126,8 @@ export function migrateLegacyModelSelection(id: string): LegacyModelSelection {
     : { model: id, reasoningEffort: 'auto', migrated: false }
 }
 
-export function modelAutoCompactTokenLimit(contextWindow: number): number {
+export function modelAutoCompactTokenLimit(contextWindow: number, model?: string): number {
+  if (isClaude56(model) && contextWindow === CLAUDE_56_WINDOW) return CLAUDE_56_COMPACT
   return Math.floor(contextWindow * 0.9)
 }
 
@@ -1158,7 +1180,7 @@ export function resolveModelContextPin(
   if (native !== undefined && native === contextWindow) return null
   return {
     modelContextWindow: contextWindow,
-    modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(contextWindow),
+    modelAutoCompactTokenLimit: modelAutoCompactTokenLimit(contextWindow, model),
   }
 }
 
@@ -1214,7 +1236,8 @@ export function isCodexModelContextConfig(
     && typeof compactLimit === 'number'
     && Number.isSafeInteger(compactLimit)
     && compactLimit > 0
-    && compactLimit === modelAutoCompactTokenLimit(contextWindow)
+    && (compactLimit === modelAutoCompactTokenLimit(contextWindow)
+      || (contextWindow === CLAUDE_56_WINDOW && compactLimit === CLAUDE_56_COMPACT))
   )
 }
 

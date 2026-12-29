@@ -3,7 +3,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { promises as fs, type WriteStream } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { assertCodexModelContextConfig } from '../../shared/modelSettings'
+import { assertCodexModelContextConfig, isMiauBaiduVodChannel } from '../../shared/modelSettings'
+import { prepareClaudeCatalog } from './claudeModelCatalog'
 import { buildCodexLaunchArgs, redactCodexLaunchArgsForLog, resolveCodexSessionConfig, type CatimationMcpLaunchInfo, type CodexLaunchOptions, type CodexProviderConfig } from './codexLaunch'
 import { mergeCodexConfigs } from './codexConfigMerge'
 import { appendAuditLog, atomicWriteFile } from './codexConfigStore'
@@ -665,6 +666,15 @@ export class CodexLocalBackend implements IAgentBackend {
           ? { url: kbRelay.url, token: kbRelay.token }
           : undefined,
       })
+      // A sibling channel may receive the very first Claude thread without a restart.
+      if (providerConfigs.some((provider) => isMiauBaiduVodChannel(provider.id))) {
+        try {
+          const catalog = await prepareClaudeCatalog(bin, this.codexHome)
+          launchArgs.push('-c', `model_catalog_json=${JSON.stringify(catalog)}`)
+        } catch (error) {
+          log.write(`[CodexLaunch] Claude catalog unavailable, using bundled metadata: ${String(error)}\n`)
+        }
+      }
       const spawnLine = `[CodexLaunch] spawn ${bin} ${redactCodexLaunchArgsForLog(launchArgs).join(' ')}`
       log.write(spawnLine + '\n')
       console.log(spawnLine)

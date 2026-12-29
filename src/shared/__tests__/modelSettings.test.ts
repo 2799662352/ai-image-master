@@ -704,6 +704,23 @@ describe('model settings capabilities', () => {
     })
   })
 
+  it.each(['claude-sonnet-5-6', 'claude-opus-5-6'])('uses official limits for %s', (model) => {
+    for (const gatewayId of ['apiyi', 'rightcode']) {
+      const capabilities = mergeModelSettingsCapabilities({
+        model, gatewayId, channelId: gatewayId + '-baidu-vod-miau',
+        defaultReasoningEffort: 'high', supportedReasoningEfforts: ['ultra'],
+      })
+      expect(capabilities.contextOptions).toEqual([{ value: 1_000_000, experimental: false }])
+      expect(capabilities.defaultContextWindow).toBe(1_000_000)
+      expect(capabilities.defaultReasoningEffort).toBe('medium')
+      expect(capabilities.supportedReasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+      expect(resolveModelContextPin(model, capabilities.defaultContextWindow)).toEqual({
+        modelContextWindow: 1_000_000, modelAutoCompactTokenLimit: 367_000,
+      })
+    }
+    expect(modelAutoCompactTokenLimit(1_000_000, 'deepseek-v4-pro')).toBe(900_000)
+  })
+
   it('marks an unknown model context as a conservative default', () => {
     expect(modelContextOptions('custom-model')).toEqual([
       {
