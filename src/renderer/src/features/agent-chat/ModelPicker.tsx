@@ -52,6 +52,8 @@ const FAMILY_ORDER: readonly AgentModelFamily[] = [
   'other',
 ]
 const ASTRA_PINNED_MODEL_ID = 'gpt-6.3-astra'
+// 两个 Claude 5.6 单独成组，置顶在 GPT-6.3 Astra 正上方。
+const CLAUDE_PINNED_MODEL_IDS: ReadonlySet<string> = new Set(['claude-sonnet-5-6', 'claude-opus-5-6'])
 
 const FAMILY_LABEL: Record<AgentModelFamily, string> = {
   uncensored: 'UNCENSORED',
@@ -460,8 +462,9 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
       items: PickerModel[]
       sections: PickerModelSection[]
     }> = []
+    const claudePinned = filtered.filter((model) => CLAUDE_PINNED_MODEL_IDS.has(model.id))
     for (const family of FAMILY_ORDER) {
-      let items = buckets.get(family) ?? []
+      let items = (buckets.get(family) ?? []).filter((model) => !CLAUDE_PINNED_MODEL_IDS.has(model.id))
       if (family === 'openai') {
         const pinned = items.filter((model) => model.id === ASTRA_PINNED_MODEL_ID)
         items = items.filter((model) => model.id !== ASTRA_PINNED_MODEL_ID)
@@ -485,6 +488,19 @@ export function ModelPicker({ disabled }: ModelPickerProps) {
         label: FAMILY_LABEL[family],
         items,
         sections: partitionBySubGroup(items),
+      })
+    }
+    if (claudePinned.length > 0) {
+      const astraAt = groups.findIndex((group) => group.key === ASTRA_PINNED_MODEL_ID)
+      const qwenAt = groups.findIndex((group) => group.family === 'qwen')
+      const uncensoredAt = groups.findIndex((group) => group.family === 'uncensored')
+      const at = astraAt >= 0 ? astraAt : qwenAt >= 0 ? qwenAt : uncensoredAt >= 0 ? uncensoredAt + 1 : 0
+      groups.splice(at, 0, {
+        key: 'claude-5-6',
+        family: 'anthropic',
+        label: 'CLAUDE 5.6',
+        items: claudePinned,
+        sections: partitionBySubGroup(claudePinned),
       })
     }
     return groups
