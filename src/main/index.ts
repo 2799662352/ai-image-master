@@ -78,6 +78,8 @@ import { registerCanvasCheckpointIpc } from './file-explorer/canvasCheckpointIpc
 import { registerFsWatcherIpc, disposeAll as disposeFsWatchers } from './file-explorer/fsWatcher'
 import { startCatimationMcpServer } from './mcp/server'
 import type { McpRuntime } from './mcp/server'
+import { initExternalMcpAccess } from './mcp/externalAccess'
+import { registerExternalMcpIpc } from './mcp/externalAccessIpc'
 import { wireRendererLifecycle } from './mcp/rendererLifecycle'
 import { imageTaskManager } from './mcp/tools/imageTaskRegistry'
 import { registerAuthIpc } from './services/auth/ipc'
@@ -1499,6 +1501,9 @@ app.whenReady().then(async () => {
   // 界面比例 / 字号 / 横幅偏好，赶在 createWindow 前读盘以应用初始缩放。
   initDisplayPreferences(app.getPath('userData'))
   wireDisplayPreferencesListenerOnce()
+  // 「外部 MCP 接入」:开关与口令要赶在 MCP 服务起来前读盘。
+  initExternalMcpAccess(app.getPath('userData'))
+  registerExternalMcpIpc(() => agentMcpRuntime?.port ?? null)
 
   // Register agent IPC handlers BEFORE the window starts loading so the
   // renderer's mount-time calls (e.g. `agent:list-threads`) always hit a

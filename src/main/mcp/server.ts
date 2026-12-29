@@ -18,6 +18,7 @@ import {
   type BridgeRuntime,
   type McpConnectionContext,
 } from './bridge'
+import { isExternalMcpToken } from './externalAccess'
 import { ToolRouter } from './ToolRouter'
 import { CATIMATION_SERVER_INSTRUCTIONS } from './serverInstructions'
 import { setToolTelemetrySink } from './toolTelemetry'
@@ -125,7 +126,9 @@ export async function startCatimationMcpServer(
 
   const app = createMcpExpressApp({ host: CATIMATION_MCP_HOST })
   app.use((req, res, next) => {
-    if (req.headers[CATIMATION_MCP_TOKEN_HEADER] !== token) {
+    // 会话口令给内置 Codex;外部客户端只认用户在设置页显式开启的固定口令。
+    const given = req.headers[CATIMATION_MCP_TOKEN_HEADER]
+    if (given !== token && !isExternalMcpToken(given)) {
       res.status(401).send('unauthorized')
       return
     }
