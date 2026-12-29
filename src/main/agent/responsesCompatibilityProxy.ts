@@ -17,7 +17,7 @@ import {
 } from './anthropicUsageRepair'
 import type { CodexProviderConfig } from './codexLaunch'
 import { notePlatformSpend } from '../services/auth/platformSpend'
-import { ASTRA_MODEL_ID, isMiauAstra, supportsRemoteImageUrl } from '../../shared/modelSettings'
+import { ASTRA_MODEL_ID, isMiauBaiduVodChannel, supportsRemoteImageUrl } from '../../shared/modelSettings'
 import { inferModelFamily } from './gatewayModelRouting'
 import { rewriteOmniMediaInput } from './omniMediaInput'
 import { evictStaleToolImages, STALE_TOOL_IMAGE_MAX_BYTES, type StaleToolImageOptions } from './staleToolImages'
@@ -871,7 +871,7 @@ function isInlineImageOffloadDisabledByEnv(): boolean {
  */
 export async function startResponsesCompatibilityProxy(
   upstreamBaseUrl: string,
-  options: CompatibilityProxyOptions = {},
+  options: CompatibilityProxyOptions & { channelId?: string } = {},
 ): Promise<ResponsesCompatibilityProxy> {
   const upstreamBase = parseUpstreamBase(upstreamBaseUrl, 'Responses')
   const xaiServerTools = options.xaiServerTools
@@ -892,6 +892,13 @@ export async function startResponsesCompatibilityProxy(
     },
     transformBody: async (body, signal, headers) => {
       if (options.isFastAstraTurn) applyAstraTier(body, headers, options.isFastAstraTurn)
+      // Codex omits the single-response cap. Miau's Claude adapter otherwise
+      // defaults to 8192, truncating long tool arguments well before compaction.
+      // 16K fits inside the 20K reserve at the 200K window's 90% threshold.
+      if (isMiauBaiduVodChannel(options.channelId ?? '')
+        && (body.model === 'claude-opus-5-6' || body.model === 'claude-sonnet-5-6')) {
+        body.max_output_tokens ??= 16_384
+      }
       rewriteOmniMediaInput(body)
       if (xaiServerTools) {
         try {
@@ -1066,7 +1073,8 @@ export async function startProviderCompatibilityProxies(
         // 不在 Miau 网关上,平台凭据发过去既没用也不该发。
         : await startResponsesCompatibilityProxy(provider.baseUrl, {
             ...options,
-            isFastAstraTurn: isMiauAstra(ASTRA_MODEL_ID, provider.id) ? options.isFastAstraTurn : undefined,
+            channelId: provider.id,
+            isFastAstraTurn: isMiauBaiduVodChannel(provider.id) ? options.isFastAstraTurn : undefined,
           })
       proxies.push(proxy)
       rewritten.push({ ...provider, baseUrl: proxy.baseUrl })
