@@ -9,6 +9,7 @@
 //
 import { ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
 import type { AssetStorageRegion } from '../shared/assetStorageRegion'
+import type { ExternalMcpSnapshot } from '../shared/externalMcp'
 import type {
   DisplayPreferencesPatch,
   DisplayPreferencesSnapshot,
@@ -583,6 +584,13 @@ export type {
 
 export interface ElectronAPI {
   hy3d: import('../shared/hy3d').HyBridge
+  /** 设置页「外部 MCP 接入」。 */
+  mcpExternal: {
+    get: () => Promise<ExternalMcpSnapshot>
+    setEnabled: (enabled: boolean) => Promise<ExternalMcpSnapshot>
+    regenerateToken: () => Promise<ExternalMcpSnapshot>
+    copyConfig: () => Promise<{ ok: boolean }>
+  }
   agentBrowser: import('../shared/agentBrowser').BrowserBridge
   isElectron: boolean
   // AI Skills
@@ -1850,6 +1858,15 @@ const electronAPI: ElectronAPI = {
         | { ok: true; changed: boolean; region: AssetStorageRegion }
         | { ok: false; error: string }
       >('cos:set-asset-storage-region', region),
+  },
+
+  // ============ 外部 MCP 接入(设置页) ============
+  mcpExternal: {
+    get: () => safeInvoke<ExternalMcpSnapshot>('mcp-external:get'),
+    setEnabled: (enabled: boolean) =>
+      safeInvoke<ExternalMcpSnapshot>('mcp-external:set-enabled', enabled),
+    regenerateToken: () => safeInvoke<ExternalMcpSnapshot>('mcp-external:regenerate-token'),
+    copyConfig: () => safeInvoke<{ ok: boolean }>('mcp-external:copy-config'),
   },
 
   // ============ Seedance 视频生成 ============

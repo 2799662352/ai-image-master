@@ -10,6 +10,7 @@ import { AccountSection } from './settings/AccountSection'
 import { CustomGatewayUrlField } from './settings/CustomGatewayUrlField'
 import { AssetStorageRegionField } from './settings/AssetStorageRegionField'
 import { DisplayPrefsSection } from './settings/DisplayPrefsSection'
+import { ExternalMcpSection } from './settings/ExternalMcpSection'
 import { getAgentApi } from '../utils/agentBridge'
 import {
   CINEMATOGRAPHY_KB_MCP_PROVIDER_ID,
@@ -457,6 +458,8 @@ export default function SettingsPage() {
       </section>
 
       <CinematographyKbSection />
+
+      <ExternalMcpSection />
 
       <section className="space-y-3 pt-4 border-t border-zinc-700">
         <div className="flex items-center gap-2">

@@ -184,6 +184,8 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // Gemini 4 三档（两个网关都挂了同一条 gemini-miau 渠道），夹在
           // DeepSeek 与 Grok 之间。
+          expect.objectContaining({ id: 'claude-sonnet-5-6' }),
+          expect.objectContaining({ id: 'claude-opus-5-6' }),
           expect.objectContaining({ id: 'claude-sonnet-5-5' }),
           expect.objectContaining({ id: 'claude-opus-5-5' }),
           expect.objectContaining({ id: 'claude-fable-5-2' }),
@@ -281,6 +283,8 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'deepseek-flash' }),
           expect.objectContaining({ id: 'glm-5.4' }),
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
+          expect.objectContaining({ id: 'claude-sonnet-5-6' }),
+          expect.objectContaining({ id: 'claude-opus-5-6' }),
           expect.objectContaining({ id: 'claude-sonnet-5-5' }),
           expect.objectContaining({ id: 'claude-opus-5-5' }),
           expect.objectContaining({ id: 'claude-fable-5-2' }),
@@ -508,6 +512,14 @@ describe('AgentManager model settings catalog and snapshot', () => {
           }),
           // Gemini 4 三档落本网关下的 Miau 渠道（可吃平台余额）。
           expect.objectContaining({
+            id: 'claude-sonnet-5-6',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
+          expect.objectContaining({
+            id: 'claude-opus-5-6',
+            route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
+          }),
+          expect.objectContaining({
             id: 'claude-sonnet-5-5',
             route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
           }),
@@ -618,6 +630,8 @@ describe('AgentManager model settings catalog and snapshot', () => {
       'deepseek-flash',
       'glm-5.4',
       'MiniMax/MiniMax-M4',
+      'claude-sonnet-5-6',
+      'claude-opus-5-6',
       'claude-sonnet-5-5',
       'claude-opus-5-5',
       'claude-fable-5-2',
@@ -687,6 +701,8 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.4' }),
           expect.objectContaining({ id: 'MiniMax/MiniMax-M4' }),
           // Gemini 4 三档走 Miau，两个网关目录里都有。
+          expect.objectContaining({ id: 'claude-sonnet-5-6' }),
+          expect.objectContaining({ id: 'claude-opus-5-6' }),
           expect.objectContaining({ id: 'claude-sonnet-5-5' }),
           expect.objectContaining({ id: 'claude-opus-5-5' }),
           expect.objectContaining({ id: 'claude-fable-5-2' }),
