@@ -37,6 +37,7 @@ function deferred(): {
 
 function createSelectionHarness(
   overrides: Partial<AgentModelSelectionSnapshot> = {},
+  registered = false,
 ) {
   let snapshot: AgentModelSelectionSnapshot = {
     gatewayId: 'rightcode',
@@ -69,19 +70,22 @@ function createSelectionHarness(
   const restoreSelection = vi.fn(async (next: AgentModelSelectionSnapshot) => {
     snapshot = next
   })
+  const resumeThread = vi.fn(async () => undefined)
   const coordinator = new AgentModelSelectionCoordinator({
     channelController,
+    canRouteInProcess: () => registered,
     getSnapshot: () => snapshot,
     catalogRevisionIsCurrent: () => true,
     applyContext,
     persistSelection,
     restoreSelection,
-    resumeThread: vi.fn(async () => undefined),
+    resumeThread,
     backendEpoch: () => 2,
   })
 
   return {
     coordinator,
+    resumeThread,
     channelController,
     applyContext,
     persistSelection,
@@ -104,6 +108,20 @@ describe('AgentModelSelectionCoordinator', () => {
     })
     const back = await harness.coordinator.apply(selection('rightcode', 'grok-4.5', 2))
     expect(back).toMatchObject({ ok: true, data: { autoCompactTokenLimit: 900_000 } })
+  })
+
+  it('rebinds a loaded Opus thread when switching to Sonnet on the same VOD channel', async () => {
+    const harness = createSelectionHarness({
+      channelId: 'rightcode-baidu-vod-miau', modelId: 'claude-opus-5-6',
+      thread: { exists: true, model: 'claude-opus-5-6', modelProvider: 'rightcode-baidu-vod-miau' },
+      contextWindow: 1_000_000, autoCompactTokenLimit: 367_000,
+    }, true)
+    const result = await harness.coordinator.apply({
+      ...selection('rightcode', 'claude-sonnet-5-6', 1), contextWindow: 1_000_000, threadId: 'chat',
+    })
+    expect(result).toMatchObject({ ok: true, data: { threadRestored: true } })
+    expect(harness.resumeThread).toHaveBeenCalledWith('chat', expect.objectContaining({ modelId: 'claude-sonnet-5-6' }))
+    expect(harness.applyContext).not.toHaveBeenCalled()
   })
 
   it('switches models in the same channel without restart', async () => {

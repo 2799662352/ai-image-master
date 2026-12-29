@@ -3,9 +3,9 @@
 // Rust binary. CodexLocalBackend composes this client with its spawn lifecycle.
 
 import WebSocket from 'ws'
-import { ASTRA_MODEL_ID } from '../../shared/modelSettings'
+import { ASTRA_MODEL_ID, isClaude56, isMiauBaiduVodChannel } from '../../shared/modelSettings'
 import { connectWithRetry } from './connectWithRetry'
-import { resolveCodexSessionConfig } from './codexLaunch'
+import { resolveCodexSessionConfig, resolveMemoryModel, type CodexProviderConfig } from './codexLaunch'
 import { CodexNotificationRouter } from './codexNotificationRouter'
 import { mapUserInput } from './codexUserInput'
 import { buildExtraRootsDeveloperInstructions } from './projectDocs'
@@ -98,11 +98,12 @@ function mcpOwnerConfigOverride(
 function threadConfigOverrideParams(
   overrides: CodexThreadConfigOverrides | undefined,
   catimationMcpTransport?: CatimationMcpTransportKind,
+  memoryConfig?: ReturnType<typeof threadMemoryConfig>,
 ): Partial<Omit<CodexThreadConfigOverrides, 'ownerDbThreadId'>> {
   const ownerConfig = mcpOwnerConfigOverride(catimationMcpTransport, overrides?.ownerDbThreadId)
   if (!overrides && !ownerConfig) return {}
-  const mergedConfig = overrides?.config || ownerConfig
-    ? { ...(overrides?.config ?? {}), ...(ownerConfig ?? {}) }
+  const mergedConfig = overrides?.config || ownerConfig || memoryConfig
+    ? { ...(overrides?.config ?? {}), ...memoryConfig, ...(ownerConfig ?? {}) }
     : undefined
   return {
     ...(overrides?.model ? { model: overrides.model } : {}),
@@ -258,9 +259,31 @@ type PendingServerRequest = {
   timer: ReturnType<typeof setTimeout>
 }
 
+// Memory jobs start when a root session is opened, before turn/start.
+// Override both leaf keys without replacing the rest of the memories table.
+function threadMemoryConfig(
+  options: CodexProtocolClientOptions,
+  model?: string,
+  channel?: string,
+) {
+  if (!model) return undefined
+  const active = options.activeProvider
+  const id = channel ?? active?.id
+  if (!id) return undefined
+  const provider = id === active?.id ? active : options.channelProviders?.find((p) => p.id === id)
+  if (!provider || provider.supportsMemories === false) return undefined
+  const vod = isMiauBaiduVodChannel(id)
+  const launchedOnClaude = active && isMiauBaiduVodChannel(active.id) && isClaude56(active.model)
+  if (!vod && !launchedOnClaude) return undefined
+  const memory = resolveMemoryModel(provider, model)
+  return memory ? { 'memories.extract_model': memory, 'memories.consolidation_model': memory } : undefined
+}
+
 const ORPHAN_BUFFER_LIMIT = 1024
 
 export interface CodexProtocolClientOptions {
+  activeProvider?: CodexProviderConfig
+  channelProviders?: readonly CodexProviderConfig[]
   url: string
   clientInfo: ClientInfo
   sessionConfig?: Partial<CodexSessionConfig>
@@ -862,7 +885,10 @@ export class CodexProtocolClient {
     // the legacy no-branch wire shape stays byte-identical for old binaries.
     const response = await this.rpc<unknown>('thread/fork', {
       threadId,
-      ...threadConfigOverrideParams(overrides, this.options.catimationMcpTransport),
+      ...threadConfigOverrideParams(
+        overrides, this.options.catimationMcpTransport,
+        threadMemoryConfig(this.options, overrides?.model, overrides?.modelProvider),
+      ),
       ...(lastTurnId ? { lastTurnId } : {}),
     })
     return normalizeThreadSummary(extractThreadRecord(response))
@@ -902,7 +928,10 @@ export class CodexProtocolClient {
   ): Promise<void> {
     await this.rpc<unknown>('thread/resume', {
       threadId,
-      ...threadConfigOverrideParams(overrides, this.options.catimationMcpTransport),
+      ...threadConfigOverrideParams(
+        overrides, this.options.catimationMcpTransport,
+        threadMemoryConfig(this.options, overrides?.model, overrides?.modelProvider),
+      ),
     })
   }
 
@@ -1244,6 +1273,7 @@ export class CodexProtocolClient {
       sandbox: sessionConfig.sandboxMode,
       approvalPolicy: sessionConfig.approvalPolicy,
       config: {
+        ...threadMemoryConfig(this.options, input.model, input.modelProvider),
         web_search: sessionConfig.webSearch,
         sandbox_workspace_write: {
           writable_roots: sessionConfig.writableRoots,
