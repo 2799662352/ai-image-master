@@ -120,3 +120,15 @@ v4.4.5 接入)与**音频生成链路配套说明**(对应 v4.4.6 `generate_audi
 - 排障备忘:git worktree 不共享 untracked 的 `.env`,在新 worktree 真发前需从主 checkout
   复制 `.env`(含 `COS_SECRET_ID/KEY`),否则发布器在「Publish plugin catalog」步骤报缺密钥中止
   (dry-run 不受影响)。
+
+### 2026-12-30 — 新增 `catimation-3d` 1.0.0
+
+一键 `npm run publish:marketplace:both`。插件目录从 8 个变为 9 个。`catimation-3d` 是应用内技能，不进入单技能目录。
+
+| 通道 | 升版条目 |
+|------|----------|
+| 插件 `plugins-catalog.json`（9 插件） | 新增 `catimation-3d` 1.0.0；`catimation-video` 1.0.58 → 1.0.59（内容签名与上次发布记录不一致，脚本自动升版） |
+| 单技能 `catalog.json`（60 项） | 无新增，仅重建 catalog |
+
+- R2：`https://assets.catimation.com/plugins/plugins-catalog.json`
+- COS：`https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/plugins/plugins-catalog.json`
