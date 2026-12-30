@@ -227,7 +227,7 @@ describe('ConnectorsSection', () => {
     await waitFor(() =>
       expect(api.installPlugin).toHaveBeenCalledWith({ marketplacePath: '/m/curated', pluginName: 'weather' }),
     )
-    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(2))
   })
 
   it('shows an auth notice when install reports apps needing sign-in', async () => {
@@ -272,7 +272,7 @@ describe('ConnectorsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
 
     await waitFor(() => expect(api.addMarketplace).toHaveBeenCalledWith({ source: 'https://github.com/me/mp' }))
-    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(2))
   })
 
   it('upgrades all marketplaces', async () => {
@@ -318,8 +318,15 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Tripo AI')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>>; shell: { openExternal: ReturnType<typeof vi.fn> } } }).electronAPI
+    // 只是打开页面,不能改用户的 Codex 配置。
+    expect(api.agent.addMarketplace).not.toHaveBeenCalled()
+    expect(api.agent.batchWriteConfig).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: '接入 Tripo' }))
+
+    await waitFor(() =>
+      expect(api.agent.addMarketplace).toHaveBeenCalledWith({ source: 'Tripo-Developer/Tripo-Studio-MCP' }),
+    )
 
     await waitFor(() =>
       expect(api.agent.batchWriteConfig).toHaveBeenCalledWith(

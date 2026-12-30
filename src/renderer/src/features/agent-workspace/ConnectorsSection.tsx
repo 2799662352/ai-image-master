@@ -87,23 +87,12 @@ function PluginsPanel(): React.JSX.Element {
   const [featured, setFeatured] = useState<string[]>([])
   const [loadErrors, setLoadErrors] = useState<string[]>([])
   const [tripoMcpReady, setTripoMcpReady] = useState(false)
-  const tripoEnsureAttempted = useRef(false)
   const fetcher = useCallback(async () => {
     const api = getAgentApi()
     if (!api?.listPlugins) throw new Error('插件接口不可用。')
-    let res = await api.listPlugins()
+    const res = await api.listPlugins()
     if (!res?.ok || !res.data) throw new Error(res?.error ?? '读取插件列表失败。')
-    const hasTripoMarket = res.data.marketplaces.some((m) => isTripoMarketplace(m.name, m.plugins))
-    if (!hasTripoMarket && !tripoEnsureAttempted.current && api.addMarketplace) {
-      tripoEnsureAttempted.current = true
-      const added = await api.addMarketplace({ source: TRIPO_MARKETPLACE_SOURCE })
-      if (added?.ok) {
-        const again = await api.listPlugins()
-        if (again?.ok && again.data) res = again
-      }
-    }
     const listed = res.data
-    if (!listed) throw new Error('读取插件列表失败。')
     const flat = listed.marketplaces.flatMap((m) =>
       m.plugins.map((p) => ({ ...p, marketplace: m.name, marketplacePath: m.path })),
     )
@@ -344,11 +333,6 @@ function MarketplaceBar({
       ) : null}
     </div>
   )
-}
-
-function isTripoMarketplace(name: string, plugins: PluginSummary[]): boolean {
-  if (/tripo/i.test(name)) return true
-  return plugins.some((plugin) => /tripo/i.test(plugin.name) || /tripo/i.test(plugin.interface?.displayName ?? ''))
 }
 
 function tripoCardVisible(query: string): boolean {
