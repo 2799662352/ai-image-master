@@ -1504,11 +1504,16 @@ export class CodexNotificationRouter {
         const hasDuration =
           (typeof rawDuration === 'number' && Number.isFinite(rawDuration))
           || rawDuration === null
+        const failureReason = params.failureReason ?? params.failure_reason
+        const rawError = typeof params.error === 'string' ? params.error : null
+        const error =
+          rawError ??
+          (failureReason === 'reauthenticationRequired' ? '需要重新登录' : null)
         return {
           type: 'mcp_status_updated' as const,
           name: params.name as string,
           status: params.status as string,
-          error: (params.error as string) ?? null,
+          error,
           ...(hasDuration ? { durationMs: rawDuration } : {}),
         }
       }

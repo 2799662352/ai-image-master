@@ -338,4 +338,18 @@ describe('ConnectorsSection', () => {
     expect(api.shell.openExternal).toHaveBeenCalledWith('https://auth.example/tripo')
     expect(await screen.findByText(/打开登录页/)).toBeTruthy()
   })
+
+  it('opens the Tripo login page when Codex returns authorizationUrl', async () => {
+    installApi({
+      mcpOAuthLogin: vi.fn().mockResolvedValue({ ok: true, authorizationUrl: 'https://auth.example/tripo-v2' }),
+    })
+    render(<ConnectorsSection />)
+    await screen.findByText('Tripo AI')
+    const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>>; shell: { openExternal: ReturnType<typeof vi.fn> } } }).electronAPI
+
+    fireEvent.click(screen.getByRole('button', { name: '接入 Tripo' }))
+
+    await waitFor(() => expect(api.shell.openExternal).toHaveBeenCalledWith('https://auth.example/tripo-v2'))
+    expect(screen.queryByText(/未返回/)).toBeNull()
+  })
 })

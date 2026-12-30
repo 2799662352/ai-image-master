@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 
+import { readMcpAuthorizationUrl } from '../../../../shared/mcpOAuthLogin'
+
 export interface McpTool {
   name: string
   description?: string
@@ -324,8 +326,7 @@ function normalizeTools(raw: any): McpTool[] {
 }
 
 function getAuthorizationUrl(res: any): string | null {
-  const url = res?.authorization_url ?? res?.authorizationUrl
-  return typeof url === 'string' && url.length > 0 ? url : null
+  return readMcpAuthorizationUrl(res)
 }
 
 function setServerError(set: (partial: any) => void, name: string, error: string): void {
@@ -382,7 +383,7 @@ export const useMcpStore = create<McpStore>((set, get) => ({
       }
       const authorizationUrl = getAuthorizationUrl(res)
       if (!authorizationUrl) {
-        setServerError(set, name, 'Codex 未返回登录链接')
+        setServerError(set, name, 'Codex 未返回可用的登录链接')
         return
       }
 
@@ -647,7 +648,12 @@ export const useMcpStore = create<McpStore>((set, get) => ({
       servers: state.servers.map((server) => {
         if (server.name !== name) return server
         if (success) {
-          const loginError = server.error === '需要登录' || server.error?.startsWith('登录未完成')
+          const loginError =
+            server.error === '需要登录' ||
+            server.error === '需要重新登录' ||
+            server.error?.startsWith('登录未完成') ||
+            server.error?.startsWith('Codex 未返回') ||
+            server.error?.startsWith('无法打开浏览器')
           return {
             ...server,
             authStatus: 'oAuth' as const,

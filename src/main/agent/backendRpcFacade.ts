@@ -13,6 +13,7 @@
 import os from 'node:os'
 import path from 'node:path'
 
+import { readMcpAuthorizationUrl } from '../../shared/mcpOAuthLogin'
 import { readRawCodexConfig } from './codexConfigDiscovery'
 import type { IAgentBackend } from './types'
 import type {
@@ -133,10 +134,9 @@ export function createBackendRpcFacade(getBackend: () => IAgentBackend) {
       const b = getBackend()
       const res = await envelope('MCP OAuth', b.mcpOAuthLogin && (() => b.mcpOAuthLogin!(name)))
       if (!res.ok) return { ok: false, error: res.error }
-      return {
-        ok: true,
-        authorization_url: (res.data as { authorization_url?: string } | undefined)?.authorization_url,
-      }
+      const authorizationUrl = readMcpAuthorizationUrl(res.data) ?? readMcpAuthorizationUrl(res)
+      if (!authorizationUrl) return { ok: false, error: 'Codex 未返回可用的登录链接。' }
+      return { ok: true, authorization_url: authorizationUrl }
     },
 
     // ─── plugins / marketplaces / apps ──────────────────────────────────────
