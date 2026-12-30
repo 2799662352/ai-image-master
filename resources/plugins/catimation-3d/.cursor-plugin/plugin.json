@@ -1,0 +1,20 @@
+{
+  "name": "catimation-3d",
+  "displayName": "CATIMATION 3D",
+  "description": "编程建模为主，专用 3D 生成模型按需调用。",
+  "version": "1.0.0",
+  "author": {
+    "name": "CATIMATION",
+    "url": "https://github.com/zuozuoliang999"
+  },
+  "homepage": "https://github.com/zuozuoliang999/catimation-plugins",
+  "repository": "https://github.com/zuozuoliang999/catimation-plugins",
+  "license": "MIT",
+  "keywords": [
+    "catimation",
+    "3d",
+    "modeling",
+    "mcp"
+  ],
+  "skills": "./skills/"
+}

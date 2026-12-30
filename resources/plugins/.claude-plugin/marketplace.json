@@ -49,8 +49,18 @@
     {
       "name": "catimation-video",
       "description": "视频出片与后期:sd2-pe 提示词工程化(总兜底,/sd2)→ Seedance 2.0 出片技法、catimation 应用内 generate_video(/gen-video)→ ffmpeg 剪辑拼接(/edit-video);研究驱动提示词。",
-      "version": "1.0.58",
+      "version": "1.0.59",
       "source": "./catimation-video",
+      "author": {
+        "name": "CATIMATION",
+        "url": "https://github.com/zuozuoliang999"
+      }
+    },
+    {
+      "name": "catimation-3d",
+      "description": "3D 模型默认由 AI 自己编程建模并导出 GLB。只有用户明确要求混元、文生 3D 或图生 3D 时，才调用专用生成模型。",
+      "version": "1.0.0",
+      "source": "./catimation-3d",
       "author": {
         "name": "CATIMATION",
         "url": "https://github.com/zuozuoliang999"

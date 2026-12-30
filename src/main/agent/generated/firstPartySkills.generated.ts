@@ -1517,13 +1517,25 @@ Use checkpoints for "存个版本 / 回到之前那版 / 试一个分支" type r
 export const CATIMATION_3D_SKILL_CONTENT = `---
 name: catimation-3d
 description: >-
-  Generate, inspect, optimize and stage 3D models in Image Master. Use for 混元生3D、文生3D、图生3D、多视图、模型减面、骨骼绑定、文生动作、材质重绘、UV、LOD 打包、GLB 校验和送入导演台. Use the built-in CATIMATION MCP tools; follow the workbench billing source and distinguish the Miau key from the Tencent TokenHub key.
+  Make 3D models in Image Master. Default to writing code that builds the mesh yourself. Call a dedicated 3D generation model (混元生3D、文生3D、图生3D) only when the user asks for it. Also covers 多视图、模型减面、骨骼绑定、文生动作、材质重绘、UV、LOD 打包、GLB 校验和送入导演台. Use the built-in CATIMATION MCP tools; follow the workbench billing source and distinguish the Miau key from the Tencent TokenHub key.
 ---
 <!-- skill-budget: fast -->
 
-# 混元 3D
+# 3D 模型
+
+默认自己编程建模。用户要一个 3D 模型时，先写代码把网格做出来，不要先调用 generate_3d。只有用户明确要求专用生成模型时才调用，例如点名混元、文生 3D、图生 3D，或要求按照片还原写实模型。用户只说「做个 3D 模型」不算点名。编程做不到用户要的还原时，先说明并询问，用户同意后再走专用模型。
 
 有现成模型时先用 list_3d_assets，或从「生成 3D」导入本机 GLB、FBX、OBJ、ZIP（OBJ+MTL+贴图包）。已生成的资产可直接使用。生成、查任务、检查模型、放置分别调用不同工具。对话中引用本工具返回的 id，不猜测编号。
+
+## 编程建模
+
+- 道具、家具、建筑构件、机械零件、可参数化的形体，用代码建模。本机有 Blender 时用 \`blender --background --python\` 写出网格并导出 GLB；没有 Blender 时用能导出 GLB 的脚本。导出后用 import_3d_asset 导入，再用 inspect_3d_asset 检查。
+- 在对话里报告文件、尺寸和检查结果。不要为了建模去跳页，也不要自动打开预览或导演台。只有用户明确要求现在查看或导入时，才用 place_3d_asset 并传 focus=true。
+- 编程建模不调用 generate_3d，不扣 3D 生成额度。
+
+## 专用生成模型
+
+下面各节只在用户要求专用生成模型时使用。
 
 ## 选择计费来源
 

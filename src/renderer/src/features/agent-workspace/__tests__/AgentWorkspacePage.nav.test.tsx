@@ -13,7 +13,7 @@ describe('AgentWorkspacePage', () => {
   it('renders all sections in nav', () => {
     render(<AgentWorkspacePage />)
 
-    for (const label of ['Overview', 'Permissions', 'MCP Servers', 'Skills', 'Connectors', 'Threads', 'Logs', 'Doctor']) {
+    for (const label of ['Overview', 'Permissions', 'MCP Servers', 'Skills', '连接器', 'Threads', 'Logs', 'Doctor']) {
       expect(screen.getByText(label)).toBeTruthy()
     }
   })
@@ -29,7 +29,7 @@ describe('AgentWorkspacePage', () => {
   it('switches to the Connectors section', () => {
     render(<AgentWorkspacePage />)
 
-    fireEvent.click(screen.getByText('Connectors'))
+    fireEvent.click(screen.getByText('连接器'))
 
     expect(screen.getByTestId('section-connectors')).toBeTruthy()
   })

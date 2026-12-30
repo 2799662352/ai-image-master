@@ -48,14 +48,14 @@ interface CategoryDef {
 }
 
 const CATEGORIES: CategoryDef[] = [
-  { key: 'plugins', label: 'Plugins', icon: '🧩', blurb: '整插件 — 一键安装整组 skill' },
-  { key: 'featured', label: 'Featured', icon: '✨', blurb: '推荐技能 — 适合大多数用户' },
-  { key: 'director', label: 'Director', icon: '🎬', blurb: '导演模式 — 镜头、构图、连续性', match: (e) => e.name.startsWith('director-') },
-  { key: 'storyboard', label: 'Storyboard', icon: '🎞️', blurb: '分镜模式 — 物理、对白、风格', match: (e) => e.name.startsWith('storyboard-') },
-  { key: 'research', label: 'Methodology', icon: '🔬', blurb: '研究 / 方法论 — 学术化提示词工程', match: (e) => e.name.startsWith('codex-research') },
-  { key: 'other', label: 'Other', icon: '📦', blurb: '其他 / 未分类', match: (e) => !e.name.startsWith('director-') && !e.name.startsWith('storyboard-') && !e.name.startsWith('codex-research') },
-  { key: 'installed', label: 'Installed', icon: '✓', blurb: '本机已安装的技能' },
-  { key: 'updates', label: 'Updates', icon: '⬆', blurb: '本地版本与目录版本不一致' },
+  { key: 'plugins', label: '插件', icon: '🧩', blurb: '整插件 — 一键安装整组 skill' },
+  { key: 'featured', label: '精选', icon: '✨', blurb: '推荐技能 — 适合大多数用户' },
+  { key: 'director', label: '导演', icon: '🎬', blurb: '导演模式 — 镜头、构图、连续性', match: (e) => e.name.startsWith('director-') },
+  { key: 'storyboard', label: '分镜', icon: '🎞️', blurb: '分镜模式 — 物理、对白、风格', match: (e) => e.name.startsWith('storyboard-') },
+  { key: 'research', label: '方法', icon: '🔬', blurb: '研究 / 方法论 — 学术化提示词工程', match: (e) => e.name.startsWith('codex-research') },
+  { key: 'other', label: '其他', icon: '📦', blurb: '其他 / 未分类', match: (e) => !e.name.startsWith('director-') && !e.name.startsWith('storyboard-') && !e.name.startsWith('codex-research') },
+  { key: 'installed', label: '已安装', icon: '✓', blurb: '本机已安装的技能' },
+  { key: 'updates', label: '有更新', icon: '⬆', blurb: '本地版本与目录版本不一致' },
 ]
 
 const FEATURED_NAMES = new Set<string>([
@@ -330,9 +330,9 @@ export default function MarketplacePage() {
       <aside className="w-56 shrink-0 border-r border-zinc-800 bg-zinc-950/50 overflow-y-auto">
         <div className="px-4 py-5">
           <h1 className="text-lg font-bold uppercase tracking-wide">
-            <span className="text-cyberpunk-yellow">Skill</span>
+            <span className="text-cyberpunk-yellow">技能</span>
             <br />
-            <span className="text-white">Marketplace</span>
+            <span className="text-white">市场</span>
           </h1>
           <p className="mt-1 text-[11px] text-zinc-500 leading-relaxed">
             按需安装 Codex skill<br />
@@ -426,7 +426,7 @@ export default function MarketplacePage() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜索 skill 名称或描述…"
+                placeholder={section === 'plugins' ? '搜索插件名称或描述…' : '搜索 skill 名称或描述…'}
                 className="w-full pl-9 pr-3 py-2 bg-zinc-900/70 border border-zinc-800 rounded text-sm focus:outline-none focus:border-cyberpunk-yellow/50 placeholder:text-zinc-600"
               />
             </div>
@@ -560,7 +560,7 @@ function SkillCard({ entry, installed, hasUpdate, busy, installDir, onInstall, o
             disabled={busy}
             className="inline-flex items-center justify-center w-24 h-7 text-xs bg-cyberpunk-yellow text-cyberpunk-black font-semibold rounded hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? '安装中…' : 'Get'}
+            {busy ? '安装中…' : '获取'}
           </button>
         )}
         {installed && !hasUpdate && (
@@ -571,10 +571,10 @@ function SkillCard({ entry, installed, hasUpdate, busy, installDir, onInstall, o
             title="点击卸载"
           >
             <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0">
-              ✓ Installed
+              ✓ 已安装
             </span>
             <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-              Uninstall
+              卸载
             </span>
           </button>
         )}
@@ -584,7 +584,7 @@ function SkillCard({ entry, installed, hasUpdate, busy, installDir, onInstall, o
             disabled={busy}
             className="inline-flex items-center justify-center w-24 h-7 text-xs bg-cyberpunk-yellow/90 text-cyberpunk-black font-semibold rounded hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? '更新中…' : 'Update'}
+            {busy ? '更新中…' : '更新'}
           </button>
         )}
       </div>
@@ -627,9 +627,9 @@ function PluginCard({ entry, installed, hasUpdate, busy, installDir, onInstall, 
         <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">{entry.description}</p>
         <div className="flex items-center gap-2 mt-2 text-[10px] text-zinc-600">
           <span className="px-1.5 py-0.5 border border-cyberpunk-yellow/30 text-cyberpunk-yellow/80 rounded">
-            {entry.skills} skills
+            {entry.skills} 个技能
           </span>
-          {entry.commands > 0 && <span>{entry.commands} cmds</span>}
+          {entry.commands > 0 && <span>{entry.commands} 个命令</span>}
           <span>{(entry.size / 1024).toFixed(1)} KB</span>
         </div>
         {installDir && (
@@ -637,7 +637,7 @@ function PluginCard({ entry, installed, hasUpdate, busy, installDir, onInstall, 
             className="mt-1 text-[10px] text-zinc-600 font-mono truncate"
             title={`${installed ? `已安装 ${installed.skills.length} 个 skill 到 ` : '安装到 '}${installDir}`}
           >
-            📁 {installed ? `${installed.skills.length} 个 skill → ` : '安装到 '}
+            📁 {installed ? `${installed.skills.length} 个技能 → ` : '安装到 '}
             {installDir}
           </p>
         )}
@@ -649,7 +649,7 @@ function PluginCard({ entry, installed, hasUpdate, busy, installDir, onInstall, 
             disabled={busy}
             className="inline-flex items-center justify-center w-24 h-7 text-xs bg-cyberpunk-yellow text-cyberpunk-black font-semibold rounded hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? '安装中…' : 'Get'}
+            {busy ? '安装中…' : '获取'}
           </button>
         )}
         {installed && !hasUpdate && (
@@ -660,10 +660,10 @@ function PluginCard({ entry, installed, hasUpdate, busy, installDir, onInstall, 
             title="点击卸载"
           >
             <span className="absolute inset-0 flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0">
-              ✓ Installed
+              ✓ 已安装
             </span>
             <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-              Uninstall
+              卸载
             </span>
           </button>
         )}
@@ -673,7 +673,7 @@ function PluginCard({ entry, installed, hasUpdate, busy, installDir, onInstall, 
             disabled={busy}
             className="inline-flex items-center justify-center w-24 h-7 text-xs bg-cyberpunk-yellow/90 text-cyberpunk-black font-semibold rounded hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? '更新中…' : 'Update'}
+            {busy ? '更新中…' : '更新'}
           </button>
         )}
       </div>

@@ -31,7 +31,7 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   }
   register(
     'list_3d_models',
-    'Read available Miau 3D models for this billing pool and the catimation-3d workflow.',
+    'Read available dedicated 3D generation models for this billing pool. The catimation-3d workflow builds meshes in code first and calls these models only when the user asks.',
     z.object({}),
     READ_ONLY_REMOTE,
   )
@@ -85,7 +85,7 @@ export function registerHy3dTools(server: McpServer, router: ToolRouter) {
   )
   register(
     'generate_3d',
-    'CATIMATION Hunyuan text or image to 3D on the current billing source (platform credits or the self-filled Miau key; billing may pin platform). Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. 3.0 also supports LowPoly (no faceCount, optional polygonType) and Sketch (image required). Express uses enableGeometry instead of generateType. Runs in the background: poll check_3d_task and do not switch pages or call place_3d_asset unless the user asks. Returns jobs[].id and billingSource. Never resubmit on uncertain.',
+    'Dedicated Hunyuan 3D generation. Call only when the user asks for a dedicated 3D generation model. Otherwise build the mesh in code and import the GLB. Uses the current billing source (platform credits or the self-filled Miau key; billing may pin platform). Estimate first. Set estimateOnly=false only for authorized generation. Use prompt OR imageUrl (front), extra views optional. 3.0 also supports LowPoly (no faceCount, optional polygonType) and Sketch (image required). Express uses enableGeometry instead of generateType. Runs in the background: poll check_3d_task and do not switch pages or call place_3d_asset unless the user asks. Returns jobs[].id and billingSource. Never resubmit on uncertain.',
     z.object({
       ...fields,
       // Express rejects an explicit generateType (even Normal); keep it optional so

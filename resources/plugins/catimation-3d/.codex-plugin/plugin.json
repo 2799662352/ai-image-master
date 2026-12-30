@@ -1,0 +1,38 @@
+{
+  "name": "catimation-3d",
+  "version": "1.0.0",
+  "description": "3D 模型默认由 AI 编程建模；用户要求时再调用专用 3D 生成模型。",
+  "author": {
+    "name": "CATIMATION",
+    "url": "https://github.com/zuozuoliang999"
+  },
+  "homepage": "https://github.com/zuozuoliang999/catimation-plugins",
+  "repository": "https://github.com/zuozuoliang999/catimation-plugins",
+  "license": "MIT",
+  "keywords": [
+    "catimation",
+    "3d",
+    "modeling",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "CATIMATION 3D",
+    "shortDescription": "编程建模为主，专用生成模型按需调用",
+    "longDescription": "默认由模型自己写代码生成 3D 网格并导出 GLB。只有用户明确要求混元、文生 3D 或图生 3D 时，才调用专用生成模型。导入、检查、减面、绑骨和导演台仍走应用内工具。",
+    "developerName": "CATIMATION",
+    "category": "Creative",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "做一张木桌的 3D 模型。",
+      "用混元按这张图生成 3D 模型。"
+    ],
+    "websiteURL": "https://github.com/zuozuoliang999/catimation-plugins",
+    "brandColor": "#10B981",
+    "screenshots": []
+  }
+}
