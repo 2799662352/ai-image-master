@@ -222,6 +222,7 @@ export default function MarketplacePage() {
       featured: byCategory.get('featured')?.length ?? 0,
       director: byCategory.get('director')?.length ?? 0,
       storyboard: byCategory.get('storyboard')?.length ?? 0,
+      'three-d': byCategory.get('three-d')?.length ?? 0,
       research: byCategory.get('research')?.length ?? 0,
       other: byCategory.get('other')?.length ?? 0,
       installed: installedRows.length,
