@@ -86,6 +86,26 @@ describe('backendRpcFacade 形状变体', () => {
     })
   })
 
+  it('mcpOAuthLogin 也接受 Codex 0.180 的 authorizationUrl', async () => {
+    const rpc = facadeWith({
+      mcpOAuthLogin: vi.fn(async () => ({ authorizationUrl: 'https://auth.example/login', loginId: '1' }) as never),
+    })
+    await expect(rpc.mcpOAuthLogin('srv')).resolves.toEqual({
+      ok: true,
+      authorization_url: 'https://auth.example/login',
+    })
+  })
+
+  it('mcpOAuthLogin 没有可用链接时返回失败，不假装成功', async () => {
+    const rpc = facadeWith({
+      mcpOAuthLogin: vi.fn(async () => ({ authorizationUrl: 'javascript:alert(1)' }) as never),
+    })
+    await expect(rpc.mcpOAuthLogin('srv')).resolves.toEqual({
+      ok: false,
+      error: 'Codex 未返回可用的登录链接。',
+    })
+  })
+
   it('每个方法的 unavailable 文案沿用原文,不被统一改写', async () => {
     const rpc = facadeWith({})
     const cases: Array<[Promise<{ error?: string }>, string]> = [

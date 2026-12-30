@@ -32,6 +32,23 @@ describe('MCP notification routing', () => {
     })
   })
 
+  it('turns reauthenticationRequired into a login prompt when Codex sends no error text', () => {
+    const router = new CodexNotificationRouter()
+    expect(
+      router.route('mcpServer/startupStatus/updated', {
+        name: 'tripo',
+        status: 'failed',
+        error: null,
+        failureReason: 'reauthenticationRequired',
+      }),
+    ).toEqual({
+      type: 'mcp_status_updated',
+      name: 'tripo',
+      status: 'failed',
+      error: '需要重新登录',
+    })
+  })
+
   it('routes mcpServer/startupStatus/updated with error', () => {
     const router = new CodexNotificationRouter()
     const event = router.route('mcpServer/startupStatus/updated', {

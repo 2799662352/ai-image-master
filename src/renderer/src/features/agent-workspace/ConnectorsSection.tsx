@@ -8,6 +8,7 @@ import type {
   PluginInstallParams,
   PluginSummary,
 } from '../../../../types/codexPlugins'
+import { readMcpAuthorizationUrl } from '../../../../shared/mcpOAuthLogin'
 import { getAgentApi } from '../../utils/agentBridge'
 
 // Codex native plugin / app / external-agent-import surface (app-server v2,
@@ -388,8 +389,8 @@ async function connectTripo(opts: {
     if (!api?.mcpOAuthLogin) throw new Error('登录接口不可用。')
     const login = await api.mcpOAuthLogin(TRIPO_MCP_NAME)
     if (!login?.ok) throw new Error(login?.error ?? '启动 Tripo 登录失败。')
-    const authorizationUrl = login.authorization_url ?? (login as { authorizationUrl?: string }).authorizationUrl
-    if (!authorizationUrl) throw new Error('Codex 未返回登录链接。')
+    const authorizationUrl = readMcpAuthorizationUrl(login)
+    if (!authorizationUrl) throw new Error('Codex 未返回可用的登录链接。')
     const shell = (window as unknown as { electronAPI?: { shell?: { openExternal?: (url: string) => Promise<{ success?: boolean; error?: string }> } } }).electronAPI?.shell
     if (shell?.openExternal) {
       const openResult = await shell.openExternal(authorizationUrl)

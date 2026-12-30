@@ -334,6 +334,20 @@ describe('useMcpStore', () => {
     expect(useMcpStore.getState().servers[0].error).toBeNull()
   })
 
+  it('startOAuthLogin refuses a non-http login URL', async () => {
+    mockApi.mcpOAuthLogin.mockResolvedValue({ ok: true, authorizationUrl: 'javascript:alert(1)' })
+    useMcpStore.setState({
+      servers: [
+        { name: 'hf', type: 'http', url: 'https://huggingface.co/mcp', enabled: true, status: 'failed', error: '需要登录', tools: [], authStatus: 'notLoggedIn', isBuiltin: false, isAppBundled: false },
+      ],
+    })
+
+    await useMcpStore.getState().startOAuthLogin('hf')
+
+    expect((window as any).electronAPI.shell.openExternal).not.toHaveBeenCalled()
+    expect(useMcpStore.getState().servers[0].error).toBe('Codex 未返回可用的登录链接')
+  })
+
   it('startOAuthLogin surfaces browser open failures with the manual URL', async () => {
     mockApi.mcpOAuthLogin.mockResolvedValue({ ok: true, authorization_url: 'https://auth.example.com/login' })
     ;(window as any).electronAPI.shell.openExternal.mockResolvedValue({ success: false, error: 'unsafe_scheme' })

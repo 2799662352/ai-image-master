@@ -38,6 +38,7 @@ import type {
   CodexThreadSummary,
 } from '../../types/agent'
 import { CODEX_REQUEST_USER_INPUT_METHOD } from '../../types/agent'
+import { readMcpAuthorizationUrl } from '../../shared/mcpOAuthLogin'
 import {
   CATIMATION_MCP_OWNER_ENV_CONFIG_KEY,
   CATIMATION_MCP_OWNER_HEADER_CONFIG_KEY,
@@ -1037,7 +1038,10 @@ export class CodexProtocolClient {
   }
 
   async mcpOAuthLogin(name: string, scopes?: string[]): Promise<{ authorization_url: string }> {
-    return this.rpc('mcpServer/oauth/login', { name, ...(scopes ? { scopes } : {}) })
+    const raw = await this.rpc<unknown>('mcpServer/oauth/login', { name, ...(scopes ? { scopes } : {}) })
+    const authorizationUrl = readMcpAuthorizationUrl(raw)
+    if (!authorizationUrl) throw new Error('Codex 未返回可用的登录链接。')
+    return { authorization_url: authorizationUrl }
   }
 
   async mcpToolCall(params: { threadId?: string; server: string; tool: string; arguments?: unknown }): Promise<unknown> {

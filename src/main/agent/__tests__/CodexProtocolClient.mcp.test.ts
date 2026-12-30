@@ -109,4 +109,15 @@ describe('CodexProtocolClient MCP methods', () => {
     const result = await client.mcpOAuthLogin('my-server')
     expect(result.authorization_url).toBe('https://auth.example.com/login')
   })
+
+  it('mcpOAuthLogin accepts the Codex 0.180 authorizationUrl field', async () => {
+    server.setResponder((msg: any) => {
+      if (msg.method === 'mcpServer/oauth/login') {
+        return { authorizationUrl: 'https://auth.example.com/v2', loginId: 'login-1' }
+      }
+      return {}
+    })
+    const result = await client.mcpOAuthLogin('my-server')
+    expect(result.authorization_url).toBe('https://auth.example.com/v2')
+  })
 })
