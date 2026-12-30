@@ -132,3 +132,16 @@ v4.4.5 接入)与**音频生成链路配套说明**(对应 v4.4.6 `generate_audi
 
 - R2：`https://assets.catimation.com/plugins/plugins-catalog.json`
 - COS：`https://image-master-1345773498.cos.ap-guangzhou.myqcloud.com/plugins/plugins-catalog.json`
+
+### 2026-12-30 — 上架 3D 技能与插件
+
+| 插件 / 技能 | 版本 | 来源与许可 |
+|------|------|------|
+| `blender-skills` | 插件 1.0.1 / 技能 1.0.0 | EL4CTEO/blender-skills（MIT）；28 个上游技能合并为一个入口 |
+| `character-rig-craft` | 1.0.0 | YILING0013/character-rig-craft（MIT） |
+| `anime-video-to-blender` | 插件 1.0.0 / 技能 1.0.1 | 自有仓库 |
+| `lida-avatar-workflow` | 1.0.0 | Lida-V/3DCharaMakeSkills-Lida（Lida Attribution License 1.0，未收录参考模型） |
+| `cxp-character-forge` | 1.0.0 | 仅入口技能；上游无许可证，不复制内容 |
+
+- 插件目录 14 个、技能目录 65 个，R2 与 COS 一致。
+- 同日早些时候曾把 28 个 Blender 技能单独上架，随后合并，单独条目已从技能目录移除。

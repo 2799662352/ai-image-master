@@ -1,7 +1,7 @@
 {
   "name": "catimation-3d",
   "description": "3D 模型默认由 AI 编程建模；用户要求时再调用专用 3D 生成模型。",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "author": {
     "name": "CATIMATION",
     "url": "https://github.com/zuozuoliang999"

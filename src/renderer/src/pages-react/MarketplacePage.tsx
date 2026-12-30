@@ -222,7 +222,10 @@ export default function MarketplacePage() {
       featured: byCategory.get('featured')?.length ?? 0,
       director: byCategory.get('director')?.length ?? 0,
       storyboard: byCategory.get('storyboard')?.length ?? 0,
-      'three-d': byCategory.get('three-d')?.length ?? 0,
+      // 3D 分类同时列出插件和单个技能，数字是两者之和。
+      'three-d':
+        (byCategory.get('three-d')?.length ?? 0) +
+        (pluginCatalog?.plugins?.filter((e) => isThreeD(e.name)).length ?? 0),
       research: byCategory.get('research')?.length ?? 0,
       other: byCategory.get('other')?.length ?? 0,
       installed: installedRows.length,
@@ -253,6 +256,11 @@ export default function MarketplacePage() {
         e.name.toLowerCase().includes(q) || (e.description ?? '').toLowerCase().includes(q),
     )
   }, [pluginCatalog, search])
+
+  const showPlugins = section === 'plugins' || section === 'three-d'
+  const showSkills = section !== 'plugins'
+  const sectionPlugins =
+    section === 'three-d' ? visiblePlugins.filter((e) => isThreeD(e.name)) : visiblePlugins
 
   const handleInstall = async (name: string) => {
     setBusyName(name)
@@ -438,7 +446,13 @@ export default function MarketplacePage() {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={section === 'plugins' ? '搜索插件名称或描述…' : '搜索 skill 名称或描述…'}
+                placeholder={
+                  section === 'plugins'
+                    ? '搜索插件名称或描述…'
+                    : section === 'three-d'
+                      ? '搜索插件或 skill…'
+                      : '搜索 skill 名称或描述…'
+                }
                 className="w-full pl-9 pr-3 py-2 bg-zinc-900/70 border border-zinc-800 rounded text-sm focus:outline-none focus:border-cyberpunk-yellow/50 placeholder:text-zinc-600"
               />
             </div>
@@ -456,15 +470,16 @@ export default function MarketplacePage() {
             <div className="text-center text-zinc-500 py-16">正在拉取技能目录…</div>
           )}
 
-          {section === 'plugins' ? (
-            <>
-              {!loading && visiblePlugins.length === 0 && (
+          {showPlugins && (
+            <section className={section === 'three-d' ? 'mb-6' : undefined}>
+              {section === 'three-d' && <h3 className="mb-3 text-sm text-zinc-400">插件</h3>}
+              {!loading && sectionPlugins.length === 0 && (
                 <div className="text-center text-zinc-500 py-16">
                   {search ? `没有匹配 "${search}" 的插件` : '暂无可安装的插件'}
                 </div>
               )}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {visiblePlugins.map((entry) => {
+                {sectionPlugins.map((entry) => {
                   const rec = pluginInstalledByName.get(entry.name)
                   const hasUpdate = rec && rec.version !== entry.version
                   return (
@@ -481,9 +496,11 @@ export default function MarketplacePage() {
                   )
                 })}
               </div>
-            </>
-          ) : (
-            <>
+            </section>
+          )}
+          {showSkills && (
+            <section>
+              {section === 'three-d' && <h3 className="mb-3 text-sm text-zinc-400">单个技能</h3>}
               {!loading && visible.length === 0 && (
                 <div className="text-center text-zinc-500 py-16">
                   {search ? `没有匹配 "${search}" 的 skill` : '此分类暂无技能'}
@@ -507,7 +524,7 @@ export default function MarketplacePage() {
                   )
                 })}
               </div>
-            </>
+            </section>
           )}
         </div>
       </div>

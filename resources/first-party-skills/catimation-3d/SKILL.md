@@ -21,7 +21,7 @@ description: >-
 
 接到 3D 任务先看本机有没有下面对应的技能，有就读完再动手。没装时可以告诉用户在技能商城的「3D」分类安装，不要当作已经装了。
 
-- Blender 建模、UV、材质、灯光、渲染、导出、资产质检：blender-core 和其余 blender- 开头的技能。
+- Blender 建模、UV、材质、灯光、渲染、导出、资产质检：blender-skills。
 - 角色绑定、蒙皮、关节修形、绑定与动画验收：character-rig-craft。
 - 从图片制作 3D 角色（素材、网格、表情、部位修正）：lida-avatar-workflow。
 - 在 Blender 里还原二次元打斗视频：anime-video-to-blender。

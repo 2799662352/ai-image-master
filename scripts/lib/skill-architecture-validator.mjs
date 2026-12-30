@@ -62,7 +62,7 @@ export const SKILL_BODY_DEBT = Object.freeze({
  * 只按「插件目录」匹配(resources/plugins/<name>/skills/),名字前缀相同、顶层镜像、
  * codex 镜像都不享受豁免。**不要往这个表里加自家插件。**
  */
-export const THIRD_PARTY_PLUGINS = Object.freeze(['novelai-nai5', 'novelai-assistant', 'blender-skills'])
+export const THIRD_PARTY_PLUGINS = Object.freeze(['novelai-nai5', 'novelai-assistant'])
 
 const BUDGET_LIMITS = Object.freeze({
   fast: 1,
