@@ -1,0 +1,21 @@
+{
+  "name": "lida-avatar-workflow",
+  "version": "1.0.0",
+  "description": "从图片制作 3D 角色的流程（第三方 3DCharaMakeSkills-Lida，作者 Lida，Lida Attribution License 1.0，部分脚本 GPL-3.0-or-later）：素材设计、网格 / 绑定 / 表情修正、部位统合与制作记录。不含参考模型。",
+  "author": {
+    "name": "Lida",
+    "url": "https://github.com/Lida-V"
+  },
+  "homepage": "https://github.com/Lida-V/3DCharaMakeSkills-Lida",
+  "repository": "https://github.com/Lida-V/3DCharaMakeSkills-Lida",
+  "license": "LicenseRef-Lida-Attribution-1.0",
+  "keywords": [
+    "3d",
+    "avatar",
+    "image-to-3d",
+    "rigging",
+    "third-party"
+  ],
+  "displayName": "图生 3D 角色流程（Lida Avatar Workflow）",
+  "skills": "./skills/"
+}

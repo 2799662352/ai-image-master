@@ -1,0 +1,19 @@
+{
+  "name": "anime-video-to-blender",
+  "version": "1.0.0",
+  "description": "在 Blender 里还原二次元打斗参考视频时的要求与常见错误清单：看图判断动作、绑定权重、穿模、裙发物理、握刀挥刀、重算与汇报。",
+  "author": {
+    "name": "CATIMATION",
+    "url": "https://github.com/2799662352"
+  },
+  "homepage": "https://github.com/2799662352/anime-video-to-blender",
+  "repository": "https://github.com/2799662352/anime-video-to-blender",
+  "keywords": [
+    "blender",
+    "3d",
+    "animation",
+    "mmd"
+  ],
+  "displayName": "二次元打斗视频还原（anime-video-to-blender）",
+  "skills": "./skills/"
+}

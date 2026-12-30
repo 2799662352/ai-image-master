@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender Export and Verification"
+  short_description: "Export assets and verify the re-imported delivery"
+  default_prompt: "Use $blender-export-pipelines to export this asset and compare scale, materials and animation after re-import."
