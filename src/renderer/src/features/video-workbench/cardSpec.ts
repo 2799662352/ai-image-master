@@ -70,7 +70,9 @@ export function defaultModeFor(model: SeedanceModelAlias, referenceImageCount = 
   const { modes } = capabilitiesFor(model)
   if (modes.length === 0 || modes.includes('multimodal_ref')) return 'multimodal_ref'
   // 海螺同时支持首尾帧和多参考图，未明确指定首尾帧时不要改变参考图的角色。
-  if (referenceImageCount > 0 && modes.includes('reference_images')) return 'reference_images'
+  // 可灵 4.5 与网页端同口径：1–2 张仍当首帧 / 首尾帧，超过 2 张才走图片参考。
+  const minReferences = model === 'kling45' ? 3 : 1
+  if (referenceImageCount >= minReferences && modes.includes('reference_images')) return 'reference_images'
   const wanted: VideoWorkbenchMode =
     referenceImageCount >= 2 ? 'first_last_frame' : referenceImageCount === 1 ? 'first_frame' : 'text2video'
   return modes.includes(wanted) ? wanted : (modes[0] as VideoWorkbenchMode)

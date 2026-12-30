@@ -189,6 +189,24 @@ describe('updateCard · 换模型', () => {
     expect(card.duration).toBe(5)
   })
 
+  it('可灵 4.5：1–2 张图默认首帧 / 首尾帧，超过 2 张走图片参考，也可显式选参考图', () => {
+    const images = (n: number) => Array.from({ length: n }, (_, i) => `https://cdn.example/${i}.png`)
+    const modeOf = (n: number) => normalizeSpec({ model: 'kling45', prompt: 'x', referenceImages: images(n) }).mode
+    expect([modeOf(0), modeOf(1), modeOf(2), modeOf(3)]).toEqual([
+      'text2video',
+      'first_frame',
+      'first_last_frame',
+      'reference_images',
+    ])
+    const explicit = normalizeSpec({
+      model: 'kling45',
+      prompt: 'x',
+      mode: 'reference_images',
+      referenceImages: images(1),
+    })
+    expect(explicit.mode).toBe('reference_images')
+  })
+
   it('可灵 4.5 没写分辨率时缺省 1080p；显式 720p 留下，换模型时旧的 720p 落到 1080p', () => {
     expect(normalizeSpec({ model: 'kling45', prompt: 'x' }).resolution).toBe('1080p')
     expect(normalizeSpec({ model: 'kling45', prompt: 'x', resolution: '720p' }).resolution).toBe('720p')

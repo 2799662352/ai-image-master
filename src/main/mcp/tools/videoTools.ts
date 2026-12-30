@@ -405,7 +405,7 @@ export function registerVideoTools(server: McpServer, router: ToolRouter): void 
         '"happywan-prime": faster, identical capabilities (¥0.45/0.9/1.8 per second). ' +
         '"kling4" = 可灵 4.0: 3–30s fixed, 720p/1080p/2k, 16:9/9:16/1:1/21:9/adaptive, text / firstFrame / firstFrame+lastFrame ONLY. No reference images, videos, audio, seed, web search or asset://. ' +
         'Local files and https URLs relayed to public URLs; platform balance ¥1.2/s at 720p, ×1.5 at 1080p, ×1.8 at 2k. "kling4-omni": same plus 10 images + 5 videos (≤30s combined); video input adds to billed seconds. ' +
-        '"kling45" = 可灵 4.5 Preview (TokenHub): only when requested, text or frames, 3–45s fixed, ONLY 480p/1080p (¥0.40/1.50 per second), 16:9/9:16/1:1/21:9/4:3/3:4 (image-to-video ignores ratio); supports draft (480p->1080p, 14d, either wallet); no references, multiShot, web search or asset://. Avoid large Kling batches (~5 concurrent tasks). ' +
+        '"kling45" = 可灵 4.5 Preview (TokenHub): only when requested, text, frames or 1–9 referenceImages (never both; cite them @Image1…), 3–45s fixed, ONLY 480p/1080p (¥0.40/1.50 per second), 16:9/9:16/1:1/21:9/4:3/3:4 (first/last frame ignores ratio); supports draft (480p->1080p, 14d, either wallet); no reference video/audio, multiShot, web search or asset://. Avoid large Kling batches (~5 concurrent tasks). ' +
         `${BAIDU_VIDEO_DIRECTIVE} ` +
         '"seed-audio-1.5" is workbench-only; skill seed-audio-1-5-pe only rewrites text. ' +
         '"depth" = 深度捕捉: converts ONE source video to grayscale depth (near bright, far dark) for motion/structure reference. Pass exactly one referenceVideos item (local ≤100 MB or https; compress with ffmpeg-win first if needed); ' +

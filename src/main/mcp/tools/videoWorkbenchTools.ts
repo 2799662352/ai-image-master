@@ -123,9 +123,10 @@ const cardInputSchema = z.object({
     + 'multimodal_ref with up to 10 images + 5 videos (≤15 total, videos combined ≤30s, NO audio refs). '
     + 'Kling takes local files / https URLs (uploaded to a public link automatically) but NOT asset:// portrait '
     + 'references. For reference images/videos use "kling4-omni". '
-    + '"kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text2video / first_frame / first_last_frame ONLY, '
-    + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), text ratios 16:9/9:16/1:1/21:9/4:3/3:4 '
-    + '(image-to-video ignores ratio; no adaptive), supports draft (480p->1080p, 14d, either wallet, no 4k), NO reference images/videos/audio, NO multiShot, '
+    + '"kling45" = 可灵 4.5 Preview (TokenHub, NOT kling4): text2video / first_frame / first_last_frame / reference_images ONLY, '
+    + 'reference_images takes 1–9 images (never mixed with frames; cite them as @Image1…; set this mode explicitly for 1–2 images, else they become frames), '
+    + '3–45 whole seconds, resolutions ONLY 480p and 1080p (no 720p/2k/4k), ratios 16:9/9:16/1:1/21:9/4:3/3:4 '
+    + '(first/last frame ignores ratio; no adaptive), supports draft (480p->1080p, 14d, either wallet, no 4k), NO reference videos/audio, NO multiShot, '
     + 'NO web search, NO asset://; billed per second ¥0.40 at 480p and ¥1.50 at 1080p. '
     + `${BAIDU_VIDEO_DIRECTIVE} `
     + '"seed-audio-1.5" is the 音频 channel (Seed Audio 1.5), not a Seedance task. '
@@ -606,7 +607,7 @@ const irCardSchema = z.looseObject({
   generateAudio: z.boolean().optional(),
   mode: zMode().optional().describe(
     `${EDIT_MODE_DOC} Model "kling4" only has `
-    + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref. "kling45" has the same three modes as "kling4" and nothing else.',
+    + 'text2video / first_frame / first_last_frame; "kling4-omni" adds multimodal_ref. "kling45" has those three modes plus reference_images (1–9 images).',
   ),
   seed: z.number().int().min(0).max(4294967295).optional(),
   webSearch: z.boolean().optional(),
