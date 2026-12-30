@@ -203,6 +203,8 @@ export const KNOWN_UNMARKED_FIRST_PARTY_SKILL_HASHES: ReadonlyMap<
       'e12506c23e4ef92dff501945eb44c621b9eda07afa17a28c8249ad8fa4faee01',
       // Volcengine Seedance 2.6 and 2.6 Flash (2026-12-22).
       'ffec27d6d9ece976f07e40c574f00084d72d9151f111c07e3e9f6b4b640a7e80',
+      // Kling 4.5 reference_images (1–9) on the workbench card (2026-12-30).
+      '23114f602557d0f3522f0985988d7774004c4a5e9d1a31238647b7859e03379f',
     ]),
   ],
 ])

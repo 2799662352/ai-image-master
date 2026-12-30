@@ -1111,10 +1111,10 @@ const BASE_VIDEO_CAPABILITIES: Record<
    * 可灵 4.5 Preview（`kling-video-v4.5-preview`）—— TokenHub，经 Miau 网关插件路由
    * `/kling-tokenhub/*`（渠道类型 66）。不是腾讯云 VOD 的可灵 4.0。
    *
-   * 文生 / 首帧 / 首尾帧。分辨率只有 480p / 1080p。时长 3–45 秒整数。
-   * 文生画幅 16:9 / 9:16 / 1:1 / 21:9 / 4:3 / 3:4；图生不传画幅。
+   * 文生 / 首帧 / 首尾帧 / 参考图（1–9 张，不能和首尾帧混用）。分辨率只有 480p / 1080p。时长 3–45 秒整数。
+   * 文生和参考图画幅 16:9 / 9:16 / 1:1 / 21:9 / 4:3 / 3:4；首帧 / 首尾帧不传画幅。
    * 样片模式：480p 样片生成后 14 天内可一键转 1080p 正片（`/kling-tokenhub/draft-to-video`，不支持 4K），
-   * 两个钱包均开放（成片须与样片同一个钱包）。没有参考图、参考视频、音频、分镜、联网搜索。
+   * 两个钱包均开放（成片须与样片同一个钱包）。没有参考视频、音频、分镜、联网搜索。
    * 按秒计费：480p ¥0.40，1080p ¥1.50。
    */
   kling45: {
@@ -1133,13 +1133,13 @@ const BASE_VIDEO_CAPABILITIES: Record<
     publicUrlMediaOnly: true,
     webSearch: false,
     multiShot: false,
-    modes: KLING_MODES,
+    modes: [...KLING_MODES, 'reference_images'],
     duration: { min: 3, max: 45 },
     resolutions: ['480p', '1080p'],
-    maxImages: 2,
+    maxImages: 9,
     maxVideos: 0,
     maxAudios: 0,
-    maxMaterialsTotal: 2,
+    maxMaterialsTotal: 9,
     taskModes: [],
     subtitleErase: false,
     audioOnlyReference: false,

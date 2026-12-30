@@ -64,7 +64,45 @@ describe('buildKling45CreateBody', () => {
     expect(JSON.stringify(built.body)).not.toContain('aspect_ratio')
   })
 
-  it('720p、越界时长、音频、视频、参考图、人像库、空提示词都在本地拒绝', () => {
+  const refer = (url: string): SeedanceContentItem => ({
+    type: 'image_url',
+    role: 'reference_image',
+    image_url: { url },
+  })
+
+  it('图片参考：refer_image 带 image_N 编号和画幅，应用的引用写法翻成 @image_N', () => {
+    const built = build({
+      content: [
+        text('@Image1 是主演，走进 @图片2 的场景，@Image3 不存在'),
+        refer('https://cdn.example/actor.png'),
+        refer('data:image/png;base64,aaaa'),
+      ],
+      ratio: '9:16',
+    })
+    expect(built.path).toBe(KLING45_IMAGE_PATH)
+    expect(built.body).toEqual({
+      model: KLING_45_UPSTREAM_MODEL_ID,
+      contents: [
+        { type: 'prompt', text: '@image_1 是主演，走进 @image_2 的场景，@Image3 不存在' },
+        { type: 'refer_image', url: 'https://cdn.example/actor.png', id: 'image_1' },
+        { type: 'refer_image', url: 'data:image/png;base64,aaaa', id: 'image_2' },
+      ],
+      settings: { resolution: '1080p', aspect_ratio: '9:16', duration: 5 },
+    })
+  })
+
+  it('图片参考：超过 9 张、和首尾帧混用、人像库、adaptive 画幅都在本地拒绝', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => refer(`https://cdn.example/${i}.png`))
+    expect(() => build({ content: [text(), ...nine] })).not.toThrow()
+    expect(() => build({ content: [text(), ...nine, refer('https://cdn.example/x.png')] })).toThrow(/最多 9 张/)
+    expect(() =>
+      build({ content: [text(), frame('first_frame', 'https://a/a.png'), refer('https://a/b.png')] }),
+    ).toThrow(/不能和首帧或尾帧/)
+    expect(() => build({ content: [text(), refer('asset://abc')] })).toThrow(/人像库/)
+    expect(() => build({ content: [text(), refer('https://a/a.png')], ratio: 'adaptive' })).toThrow(/画幅/)
+  })
+
+  it('720p、越界时长、音频、视频、人像库、空提示词都在本地拒绝', () => {
     expect(() => build({ resolution: '720p' })).toThrow(/480p 和 1080p/)
     expect(() => build({ duration: 2 })).toThrow(Kling45RequestError)
     expect(() => build({ duration: 46 })).toThrow(/45/)
@@ -75,9 +113,6 @@ describe('buildKling45CreateBody', () => {
     expect(() =>
       build({ content: [text(), { type: 'video_url', video_url: { url: 'https://a/a.mp4' } }] }),
     ).toThrow(/视频/)
-    expect(() =>
-      build({ content: [text(), { type: 'image_url', role: 'reference_image', image_url: { url: 'https://a/a.png' } }] }),
-    ).toThrow(/参考图/)
     expect(() => build({ content: [text(), frame('first_frame', 'asset://abc')] })).toThrow(/人像库/)
     expect(() => build({ content: [text(), frame('last_frame', 'https://a/b.png')] })).toThrow(/尾帧必须配首帧/)
     expect(() => build({ content: [{ type: 'text', text: '  ' }], promptFallback: '' })).toThrow(/提示词/)

@@ -330,15 +330,15 @@ describe('可灵 4.0 能力', () => {
     }
   })
 
-  it('可灵 4.5 是文生 / 首尾帧,3–45 秒,480p 样片→1080p 正片(14 天,两钱包),画幅含 4:3/3:4', () => {
+  it('可灵 4.5 是文生 / 首尾帧 / 参考图,3–45 秒,480p 样片→1080p 正片(14 天,两钱包),画幅含 4:3/3:4', () => {
     const caps = capabilitiesFor('kling45')
     expect(caps.channel).toBe('kling')
     expect(caps.duration).toEqual({ min: 3, max: 45 })
     expect(caps.resolutions).toEqual(['480p', '1080p'])
     expect(caps.ratios).toEqual(['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'])
     expect(caps.ratios).not.toContain('adaptive')
-    expect(caps.modes).toEqual(['text2video', 'first_frame', 'first_last_frame'])
-    expect([caps.maxImages, caps.maxVideos, caps.maxAudios]).toEqual([2, 0, 0])
+    expect(caps.modes).toEqual(['text2video', 'first_frame', 'first_last_frame', 'reference_images'])
+    expect([caps.maxImages, caps.maxVideos, caps.maxAudios]).toEqual([9, 0, 0])
     expect(caps.multiShot).toBe(false)
     expect(caps.draft).toBe(true)
     expect(caps.draftBillings).toEqual(['platform', 'own-key'])
