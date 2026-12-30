@@ -1,0 +1,32 @@
+{
+  "name": "character-rig-craft",
+  "version": "1.0.0",
+  "description": "三维角色的骨骼绑定、蒙皮、关节与软组织修形、角色动画与返工排查（第三方 character-rig-craft，MIT，原样收录）。",
+  "author": {
+    "name": "YILING0013",
+    "url": "https://github.com/YILING0013"
+  },
+  "homepage": "https://github.com/YILING0013/character-rig-craft",
+  "repository": "https://github.com/YILING0013/character-rig-craft",
+  "license": "MIT",
+  "keywords": [
+    "3d",
+    "rigging",
+    "skinning",
+    "animation",
+    "third-party"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "角色绑定与修形（character-rig-craft）",
+    "shortDescription": "角色绑定、蒙皮、修形与动画验收",
+    "longDescription": "三维角色的骨骼绑定、蒙皮、关节与软组织修形、角色动画与返工排查（第三方 character-rig-craft，MIT，原样收录）。",
+    "developerName": "YILING0013",
+    "category": "Creative",
+    "capabilities": [
+      "Read"
+    ],
+    "websiteURL": "https://github.com/YILING0013/character-rig-craft",
+    "screenshots": []
+  }
+}

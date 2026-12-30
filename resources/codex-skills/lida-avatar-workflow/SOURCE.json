@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/Lida-V/3DCharaMakeSkills-Lida",
+  "commit": "d04fcf21a8b4494f6b596e0e1bdeff0a5518f384",
+  "license": "LicenseRef-Lida-Attribution-1.0",
+  "note": "原样收录上游 skills/lida-avatar-workflow 目录。上游完整包里的参考模型（China Wafuku r35 VRM、Elyse Blend）禁止再分发，未包含；需要时请到原仓库下载。"
+}

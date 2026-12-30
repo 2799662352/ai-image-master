@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender Core"
+  short_description: "Inspect scenes, run tools and plan complete Blender jobs"
+  default_prompt: "Use $blender-core to inspect the scene and choose the tools and checkpoints for this deliverable."

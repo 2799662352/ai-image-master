@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender Materials and Texturing"
+  short_description: "Build PBR materials, layer wear and place decals"
+  default_prompt: "Use $blender-pbr-materials to build a Principled material and verify its surface detail under grazing light."

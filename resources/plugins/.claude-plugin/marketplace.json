@@ -95,6 +95,56 @@
         "name": "歌靡Abyss",
         "url": "https://github.com/2332239652"
       }
+    },
+    {
+      "name": "blender-skills",
+      "description": "Blender 全流程技能包（第三方 blender-skills，MIT，原样收录）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，共 28 个技能。",
+      "version": "1.0.0",
+      "source": "./blender-skills",
+      "author": {
+        "name": "EL4CTEO",
+        "url": "https://github.com/EL4CTEO"
+      }
+    },
+    {
+      "name": "character-rig-craft",
+      "description": "三维角色的骨骼绑定、蒙皮、关节与软组织修形、角色动画与返工排查（第三方 character-rig-craft，MIT，原样收录）。",
+      "version": "1.0.0",
+      "source": "./character-rig-craft",
+      "author": {
+        "name": "YILING0013",
+        "url": "https://github.com/YILING0013"
+      }
+    },
+    {
+      "name": "anime-video-to-blender",
+      "description": "在 Blender 里还原二次元打斗参考视频时的要求与常见错误清单：看图判断动作、绑定权重、穿模、裙发物理、握刀挥刀、重算与汇报。",
+      "version": "1.0.0",
+      "source": "./anime-video-to-blender",
+      "author": {
+        "name": "CATIMATION",
+        "url": "https://github.com/2799662352"
+      }
+    },
+    {
+      "name": "lida-avatar-workflow",
+      "description": "从图片制作 3D 角色的流程（第三方 3DCharaMakeSkills-Lida，作者 Lida，Lida Attribution License 1.0，部分脚本 GPL-3.0-or-later）：素材设计、网格 / 绑定 / 表情修正、部位统合与制作记录。不含参考模型。",
+      "version": "1.0.0",
+      "source": "./lida-avatar-workflow",
+      "author": {
+        "name": "Lida",
+        "url": "https://github.com/Lida-V"
+      }
+    },
+    {
+      "name": "cxp-character-forge",
+      "description": "CXP Character Forge 的入口技能：原仓库没有许可证，不附带其内容，只在用户同意后指引从原仓库取用。",
+      "version": "1.0.0",
+      "source": "./cxp-character-forge",
+      "author": {
+        "name": "CXP-2024",
+        "url": "https://github.com/CXP-2024"
+      }
     }
   ]
 }

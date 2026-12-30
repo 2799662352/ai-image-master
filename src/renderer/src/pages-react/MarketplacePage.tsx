@@ -32,6 +32,7 @@ type Section =
   | 'featured'
   | 'director'
   | 'storyboard'
+  | 'three-d'
   | 'research'
   | 'other'
   | 'installed'
@@ -47,13 +48,23 @@ interface CategoryDef {
   match?: (entry: CatalogEntry) => boolean
 }
 
+const THREE_D_NAMES = new Set([
+  'catimation-3d',
+  'character-rig-craft',
+  'anime-video-to-blender',
+  'lida-avatar-workflow',
+  'cxp-character-forge',
+])
+const isThreeD = (name: string): boolean => name.startsWith('blender-') || THREE_D_NAMES.has(name)
+
 const CATEGORIES: CategoryDef[] = [
   { key: 'plugins', label: '插件', icon: '🧩', blurb: '整插件 — 一键安装整组 skill' },
   { key: 'featured', label: '精选', icon: '✨', blurb: '推荐技能 — 适合大多数用户' },
   { key: 'director', label: '导演', icon: '🎬', blurb: '导演模式 — 镜头、构图、连续性', match: (e) => e.name.startsWith('director-') },
   { key: 'storyboard', label: '分镜', icon: '🎞️', blurb: '分镜模式 — 物理、对白、风格', match: (e) => e.name.startsWith('storyboard-') },
+  { key: 'three-d', label: '3D', icon: '🧊', blurb: '3D — Blender、绑定、动画与角色制作', match: (e) => isThreeD(e.name) },
   { key: 'research', label: '方法', icon: '🔬', blurb: '研究 / 方法论 — 学术化提示词工程', match: (e) => e.name.startsWith('codex-research') },
-  { key: 'other', label: '其他', icon: '📦', blurb: '其他 / 未分类', match: (e) => !e.name.startsWith('director-') && !e.name.startsWith('storyboard-') && !e.name.startsWith('codex-research') },
+  { key: 'other', label: '其他', icon: '📦', blurb: '其他 / 未分类', match: (e) => !e.name.startsWith('director-') && !e.name.startsWith('storyboard-') && !e.name.startsWith('codex-research') && !isThreeD(e.name) },
   { key: 'installed', label: '已安装', icon: '✓', blurb: '本机已安装的技能' },
   { key: 'updates', label: '有更新', icon: '⬆', blurb: '本地版本与目录版本不一致' },
 ]

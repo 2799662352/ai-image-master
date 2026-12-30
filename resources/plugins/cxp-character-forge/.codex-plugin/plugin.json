@@ -1,0 +1,30 @@
+{
+  "name": "cxp-character-forge",
+  "version": "1.0.0",
+  "description": "CXP Character Forge 的入口技能：原仓库没有许可证，不附带其内容，只在用户同意后指引从原仓库取用。",
+  "author": {
+    "name": "CXP-2024",
+    "url": "https://github.com/CXP-2024"
+  },
+  "homepage": "https://github.com/CXP-2024/cxp-character-forge",
+  "repository": "https://github.com/CXP-2024/cxp-character-forge",
+  "keywords": [
+    "3d",
+    "tripo",
+    "character",
+    "third-party"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "CXP Character Forge（入口）",
+    "shortDescription": "立绘到带贴图 3D 人物的流程入口",
+    "longDescription": "CXP Character Forge 的入口技能：原仓库没有许可证，不附带其内容，只在用户同意后指引从原仓库取用。",
+    "developerName": "CXP-2024",
+    "category": "Creative",
+    "capabilities": [
+      "Read"
+    ],
+    "websiteURL": "https://github.com/CXP-2024/cxp-character-forge",
+    "screenshots": []
+  }
+}

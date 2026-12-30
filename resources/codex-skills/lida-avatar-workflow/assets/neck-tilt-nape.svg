@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1602" viewBox="0 0 1500 1602">
+<defs><marker id="ar182d45" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#182d45"/></marker><marker id="ar82909f" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#82909f"/></marker><marker id="arc44957" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#c44957"/></marker><marker id="ar247bb8" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#247bb8"/></marker><marker id="ar258c71" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#258c71"/></marker><marker id="arbd8532" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#bd8532"/></marker><marker id="ar8954a5" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#8954a5"/></marker><marker id="ar6f8192" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#6f8192"/></marker></defs>
+<rect width="1500" height="1480" fill="#f3f6fa"/>
+<text x="38" y="62" font-family="Meiryo, sans-serif" font-size="34" font-weight="700" fill="#182d45">横から見て、首の傾きとうなじ・後頭部の線を直す</text>
+<text x="38" y="105" font-family="Meiryo, sans-serif" font-size="21" font-weight="400" fill="#82909f">自作模式図（横から見た図。左が顔の前）：エリースの作例の直し方。角度と量は作例の値で、共通の設定値ではありません。</text>
+<rect x="40" y="130" width="690" height="820" rx="12" fill="#ffffff" stroke="#d9e3ed" stroke-width="2"/>
+<line x1="60" y1="610" x2="710" y2="610" stroke="#82909f" stroke-width="2" stroke-dasharray="10 8"/>
+<text x="66" y="600" font-family="Meiryo, sans-serif" font-size="18" font-weight="400" fill="#82909f" text-anchor="start">肩の高さ</text>
+<rect x="770" y="130" width="690" height="820" rx="12" fill="#ffffff" stroke="#d9e3ed" stroke-width="2"/>
+<line x1="790" y1="610" x2="1440" y2="610" stroke="#82909f" stroke-width="2" stroke-dasharray="10 8"/>
+<text x="796" y="600" font-family="Meiryo, sans-serif" font-size="18" font-weight="400" fill="#82909f" text-anchor="start">肩の高さ</text>
+<text x="60" y="175" font-family="Meiryo, sans-serif" font-size="27" font-weight="700" fill="#c44957" text-anchor="start">直す前</text>
+<text x="790" y="175" font-family="Meiryo, sans-serif" font-size="27" font-weight="700" fill="#258c71" text-anchor="start">直した後</text>
+<path d="M 268 470 Q 248 445 248 415 L 218 375 L 242 355 Q 215 250 320 185 Q 420 140 490 205 Q 510 250 508 330 Q 506 400 472 440" fill="none" stroke="#8954a5" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 268 470 Q 290 482 322 478" fill="none" stroke="#8954a5" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 390 315 Q 422 305 420 345 Q 418 380 394 377" fill="none" stroke="#8954a5" stroke-width="3" stroke-linejoin="round" opacity="1"/>
+<ellipse cx="397" cy="460" rx="76" ry="9" fill="none" stroke="#8954a5" stroke-width="3" stroke-dasharray="8 6" transform="rotate(-14 397 460)"/>
+<path d="M 298 500 L 328 625 C 332 660 315 710 302 760" fill="none" stroke="#258c71" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 412 492 L 446 632 L 452 760" fill="none" stroke="#258c71" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<line x1="355" y1="496" x2="389" y2="636" stroke="#c44957" stroke-width="3" stroke-dasharray="12 8"/>
+<line x1="389" y1="636" x2="389" y2="480" stroke="#82909f" stroke-width="2" stroke-dasharray="4 6"/>
+<text x="200" y="530" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">筒のまま</text>
+<text x="200" y="554" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">前へ傾く</text>
+<text x="200" y="578" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#c44957" text-anchor="start">（作例 約11°）</text>
+<path d="M 472 440 L 412 492" fill="none" stroke="#c44957" stroke-width="3" stroke-linejoin="round" opacity="1" stroke-dasharray="6 6"/>
+<text x="485" y="470" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">うなじのすき間</text>
+<text x="485" y="494" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">くぼみが無い</text>
+<text x="525" y="330" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">後頭部が平ら</text>
+<text x="465" y="690" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">背中の上が</text>
+<text x="465" y="714" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#c44957" text-anchor="start">前へ逃げる</text>
+<text x="70" y="800" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">首の上端の中心が頭の首の縁（紫の点線）より前にある。</text>
+<text x="70" y="832" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">後ろの線がまっすぐで、後頭部〜うなじ〜背中に曲線が無い。</text>
+<text x="70" y="864" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">筒を立て直すだけでは、まっすぐな筒が立つだけ。</text>
+<text x="70" y="896" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">付け根だけ動かすと行き過ぎる（作例：前11° → 後ろ8°）。</text>
+<path d="M 998 470 Q 978 445 978 415 L 948 375 L 972 355 Q 945 250 1050 185 Q 1150 140 1220 205 Q 1258 255 1253 335 Q 1248 405 1202 442" fill="none" stroke="#8954a5" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 998 470 Q 1020 482 1052 478" fill="none" stroke="#8954a5" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 1120 315 Q 1152 305 1150 345 Q 1148 380 1124 377" fill="none" stroke="#8954a5" stroke-width="3" stroke-linejoin="round" opacity="1"/>
+<ellipse cx="1127" cy="460" rx="76" ry="9" fill="none" stroke="#8954a5" stroke-width="3" stroke-dasharray="8 6" transform="rotate(-14 1127 460)"/>
+<path d="M 1150 560 Q 1210 590 1240 700" fill="none" stroke="#247bb8" stroke-width="26" stroke-linejoin="round" opacity="0.13"/>
+<path d="M 1052 480 C 1054 530 1063 585 1063 612 C 1063 640 1040 700 1018 760" fill="none" stroke="#258c71" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<path d="M 1202 442 Q 1176 470 1174 510 Q 1174 560 1200 590 Q 1240 625 1242 700 L 1240 760" fill="none" stroke="#258c71" stroke-width="4" stroke-linejoin="round" opacity="1"/>
+<line x1="1114" y1="480" x2="1127" y2="612" stroke="#258c71" stroke-width="3" stroke-dasharray="12 8"/>
+<line x1="1127" y1="612" x2="1127" y2="470" stroke="#82909f" stroke-width="2" stroke-dasharray="4 6"/>
+<text x="885" y="520" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#258c71" text-anchor="start">少し前へ傾く</text>
+<text x="885" y="544" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#258c71" text-anchor="start">垂直にしない</text>
+<text x="885" y="568" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#258c71" text-anchor="start">（作例 約5°）</text>
+<line x1="1253" y1="335" x2="1253" y2="520" stroke="#82909f" stroke-width="2" stroke-dasharray="4 6"/>
+<line x1="1251" y1="505" x2="1178" y2="505" stroke="#bd8532" stroke-width="2.5" marker-end="url(#arbd8532)"/>
+<text x="1266" y="470" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#bd8532" text-anchor="start">うなじのくぼみ</text>
+<text x="1266" y="494" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#bd8532" text-anchor="start">後頭部からの</text>
+<text x="1266" y="516" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#bd8532" text-anchor="start">深さを原画と比べる</text>
+<path d="M 1240 262 Q 1270 335 1240 418" fill="none" stroke="#bd8532" stroke-width="10" stroke-linejoin="round" opacity="0.35"/>
+<text x="1272" y="270" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#bd8532" text-anchor="start">後頭部の丸み</text>
+<text x="1272" y="294" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#bd8532" text-anchor="start">ベル形で後ろへ</text>
+<circle cx="1202" cy="442" r="6" fill="#bd8532" stroke="none" stroke-width="2"/>
+<text x="1250" y="650" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#247bb8" text-anchor="start">背中の上の丸み</text>
+<text x="1250" y="674" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#247bb8" text-anchor="start">1つのなめらかな</text>
+<text x="1250" y="696" font-family="Meiryo, sans-serif" font-size="17" font-weight="400" fill="#247bb8" text-anchor="start">変形を全部の層へ</text>
+<text x="800" y="800" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">後ろの線は S 字：後頭部の丸み → うなじのくぼみ</text>
+<text x="800" y="832" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">→ 首の後ろ → 背中の上の丸み。前の線は、あごの下</text>
+<text x="800" y="864" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">→ 喉 → 鎖骨のくぼみへゆるく曲がる。</text>
+<text x="800" y="896" font-family="Meiryo, sans-serif" font-size="20" font-weight="400" fill="#182d45" text-anchor="start">頭・顔・胸の前は動かさない。頭身と首の長さも変えない。</text>
+<rect x="40" y="970" width="1420" height="440" rx="12" fill="#ffffff" stroke="#d9e3ed" stroke-width="2"/>
+<text x="62" y="1012" font-family="Meiryo, sans-serif" font-size="22" font-weight="700" fill="#182d45" text-anchor="start">手順（頭の大きさは1節、首の長さは原画の比で別に決める。この図はどちらも変えない）</text>
+<text x="62" y="1054" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">① 横から測る：高さごとに首の前面・後面へ光線を当て、中点の線の傾き、うなじのくぼみの深さ（後頭部のいちばん後ろとの差）、</text>
+<text x="62" y="1092" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">　 背中の上のいちばん後ろと首の付け根の差を出し、原画の横の図と同じ縮尺で表にする</text>
+<text x="62" y="1130" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">② 頭の前後が長い・首があごの前に出るなら、先に頭を直す（1節・2節）</text>
+<text x="62" y="1168" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">③ 首だけを筒のまま動かさない。付け根〜背中の上に後ろ向きの1つのなめらかな変形を作り、高さごとの量の表で、</text>
+<text x="62" y="1206" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">　 肌・首・髪・服の全部の層へ同じ量かける。傾きは首の上端と付け根の前後差で決まる。1回ごとに角度を測り直す</text>
+<text x="62" y="1244" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">④ 後頭部が平らなら、後頭部の高さの帯にベル形の量で後ろへ出す（髪も同じ量）。くぼみは後頭部と首の後ろの差で出る</text>
+<text x="62" y="1282" font-family="Meiryo, sans-serif" font-size="18.5" font-weight="400" fill="#182d45" text-anchor="start">⑤ 上端の前への広がりを取る。うなじの開いた縁は、頭の縁の向き（内向き・やや下）から首の面の向き（下）へ曲線で張る</text>
+<text x="62" y="1340" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#247bb8" text-anchor="start">確かめ：横の輪郭を原画と重ねて S 字・傾き・くぼみを見る／服と体の重なり・突き抜けを前後で数える／</text>
+<text x="62" y="1372" font-family="Meiryo, sans-serif" font-size="19" font-weight="700" fill="#247bb8" text-anchor="start">裏面を描かない設定で後ろ・下から描いて背景の画素を数える</text>
+<text x="42" y="1458" font-family="Meiryo, sans-serif" font-size="21" font-weight="400" fill="#82909f">紫 = 頭（点線は首の縁）  ／  緑 = 体の首・肩・背中  ／  赤 = 直す所  ／  青 = 後ろへ動かす範囲  ／  橙 = くぼみ・丸み</text>
+<g id="lida-provenance" aria-label="© 2026 Lida · 3DCharaMakeSkills-Lida; github.com/Lida-V/3DCharaMakeSkills-Lida">
+<rect x="0" y="1480" width="1500" height="122" fill="#eef3f8"/>
+<path d="M 32 1488 H 1468" fill="none" stroke="#b7c7d7" stroke-width="1"/>
+<text x="32" y="1529" font-family="Meiryo, sans-serif" font-size="31" font-weight="700" fill="#223e57">© 2026 Lida · 3DCharaMakeSkills-Lida</text>
+<text x="32" y="1568" font-family="Meiryo, sans-serif" font-size="31" fill="#355770">github.com/Lida-V/3DCharaMakeSkills-Lida</text>
+</g>
+</svg>

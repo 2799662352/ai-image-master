@@ -1533,6 +1533,16 @@ description: >-
 - 在对话里报告文件、尺寸和检查结果。不要为了建模去跳页，也不要自动打开预览或导演台。只有用户明确要求现在查看或导入时，才用 place_3d_asset 并传 focus=true。
 - 编程建模不调用 generate_3d，不扣 3D 生成额度。
 
+## 配套技能（从技能商城安装后可用）
+
+接到 3D 任务先看本机有没有下面对应的技能，有就读完再动手。没装时可以告诉用户在技能商城的「3D」分类安装，不要当作已经装了。
+
+- Blender 建模、UV、材质、灯光、渲染、导出、资产质检：blender-core 和其余 blender- 开头的技能。
+- 角色绑定、蒙皮、关节修形、绑定与动画验收：character-rig-craft。
+- 从图片制作 3D 角色（素材、网格、表情、部位修正）：lida-avatar-workflow。
+- 在 Blender 里还原二次元打斗视频：anime-video-to-blender。
+- 用户点名 CXP Character Forge：cxp-character-forge。
+
 ## 专用生成模型
 
 下面各节只在用户要求专用生成模型时使用。

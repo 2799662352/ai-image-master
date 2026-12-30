@@ -1,0 +1,22 @@
+{
+  "name": "blender-skills",
+  "version": "1.0.0",
+  "description": "Blender 全流程技能包（第三方 blender-skills，MIT，原样收录）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，共 28 个技能。",
+  "author": {
+    "name": "EL4CTEO",
+    "url": "https://github.com/EL4CTEO"
+  },
+  "homepage": "https://github.com/EL4CTEO/blender-skills",
+  "repository": "https://github.com/EL4CTEO/blender-skills",
+  "license": "MIT",
+  "keywords": [
+    "blender",
+    "3d",
+    "modeling",
+    "rigging",
+    "rendering",
+    "third-party"
+  ],
+  "displayName": "Blender 技能包（blender-skills）",
+  "skills": "./skills/"
+}
