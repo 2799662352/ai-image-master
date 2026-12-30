@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/EL4CTEO/blender-skills",
+  "commit": "d26a1324ab74b5e1b952b1f7d5e776231d3aae8e",
+  "license": "MIT",
+  "changes": "28 个上游技能合并为一个入口：各自的 SKILL.md 改名为 references/<原名>/GUIDE.md，正文未改；run_in_blender.py 的兄弟目录探测改为查找 GUIDE.md；去掉逐技能的 agents/ 元数据。"
+}

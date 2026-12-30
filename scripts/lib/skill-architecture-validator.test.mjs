@@ -401,8 +401,8 @@ test('third-party skills still answer to third-party description limits and the 
   )
 })
 
-test('the shipped third-party list is exactly the reviewed packages', () => {
-  assert.deepEqual([...THIRD_PARTY_PLUGINS].sort(), ['blender-skills', 'novelai-assistant', 'novelai-nai5'])
+test('the shipped third-party list is exactly the two reviewed packages', () => {
+  assert.deepEqual([...THIRD_PARTY_PLUGINS].sort(), ['novelai-assistant', 'novelai-nai5'])
 })
 
 test('reports missing first-party source/generated inputs and content parity drift', () => {

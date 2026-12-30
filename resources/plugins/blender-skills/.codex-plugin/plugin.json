@@ -1,7 +1,7 @@
 {
   "name": "blender-skills",
-  "version": "1.0.0",
-  "description": "Blender 全流程技能包（第三方 blender-skills，MIT，原样收录）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，共 28 个技能。",
+  "version": "1.0.1",
+  "description": "Blender 全流程技能包（第三方 blender-skills，MIT，正文未改）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，合并为一个技能，按任务读 28 个章节。",
   "author": {
     "name": "EL4CTEO",
     "url": "https://github.com/EL4CTEO"
@@ -20,8 +20,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Blender 技能包（blender-skills）",
-    "shortDescription": "Blender 建模、绑定、动画、材质、渲染等 28 个技能",
-    "longDescription": "Blender 全流程技能包（第三方 blender-skills，MIT，原样收录）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，共 28 个技能。",
+    "shortDescription": "Blender 建模、绑定、动画、材质、渲染等，一个技能入口",
+    "longDescription": "Blender 全流程技能包（第三方 blender-skills，MIT，正文未改）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，合并为一个技能，按任务读 28 个章节。",
     "developerName": "EL4CTEO",
     "category": "Creative",
     "capabilities": [

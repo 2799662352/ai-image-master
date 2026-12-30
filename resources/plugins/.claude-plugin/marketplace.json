@@ -49,7 +49,7 @@
     {
       "name": "catimation-video",
       "description": "视频出片与后期:sd2-pe 提示词工程化(总兜底,/sd2)→ Seedance 2.0 出片技法、catimation 应用内 generate_video(/gen-video)→ ffmpeg 剪辑拼接(/edit-video);研究驱动提示词。",
-      "version": "1.0.59",
+      "version": "1.0.60",
       "source": "./catimation-video",
       "author": {
         "name": "CATIMATION",
@@ -59,7 +59,7 @@
     {
       "name": "catimation-3d",
       "description": "3D 模型默认由 AI 自己编程建模并导出 GLB。只有用户明确要求混元、文生 3D 或图生 3D 时，才调用专用生成模型。",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "source": "./catimation-3d",
       "author": {
         "name": "CATIMATION",
@@ -98,8 +98,8 @@
     },
     {
       "name": "blender-skills",
-      "description": "Blender 全流程技能包（第三方 blender-skills，MIT，原样收录）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，共 28 个技能。",
-      "version": "1.0.0",
+      "description": "Blender 全流程技能包（第三方 blender-skills，MIT，正文未改）：场景、硬表面与雕刻建模、拓扑 UV、材质烘焙、绑定、表情、动画、服装毛发、几何节点、灯光渲染、导出与资产质检，合并为一个技能，按任务读 28 个章节。",
+      "version": "1.0.1",
       "source": "./blender-skills",
       "author": {
         "name": "EL4CTEO",
@@ -108,7 +108,7 @@
     },
     {
       "name": "character-rig-craft",
-      "description": "三维角色的骨骼绑定、蒙皮、关节与软组织修形、角色动画与返工排查（第三方 character-rig-craft，MIT，原样收录）。",
+      "description": "三维角色的骨骼绑定、蒙皮、关节与软组织修形、角色动画与返工排查（第三方 character-rig-craft，MIT，正文未改）。",
       "version": "1.0.0",
       "source": "./character-rig-craft",
       "author": {
