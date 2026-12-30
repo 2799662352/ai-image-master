@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 
 import type { AgentApiBridge } from '../../../../types/agentApi'
@@ -20,10 +20,16 @@ import { getAgentApi } from '../../utils/agentBridge'
 type SubTab = 'plugins' | 'apps' | 'import'
 
 const SUB_TABS: Array<{ key: SubTab; label: string }> = [
-  { key: 'plugins', label: 'Plugins' },
-  { key: 'apps', label: 'Apps' },
-  { key: 'import', label: 'Import' },
+  { key: 'plugins', label: '插件' },
+  { key: 'apps', label: '应用' },
+  { key: 'import', label: '导入' },
 ]
+
+/** Tripo 官方给 Codex 的接法：远程 MCP，浏览器登录。ChatGPT 插件目录里的 Tripo AI 不能直接装进这里。 */
+const TRIPO_MARKETPLACE_SOURCE = 'Tripo-Developer/Tripo-Studio-MCP'
+const TRIPO_MCP_NAME = 'tripo'
+const TRIPO_MCP_URL = 'https://msapi.tripo3d.ai/mcp'
+const TRIPO_SEARCH_TEXT = 'tripo ai tripo studio mcp chatgpt 3d 三维 插件'
 
 export function ConnectorsSection(): React.JSX.Element {
   const [tab, setTab] = useState<SubTab>('plugins')
@@ -31,9 +37,9 @@ export function ConnectorsSection(): React.JSX.Element {
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold text-cyan-100">Connectors</h2>
+        <h2 className="text-lg font-semibold text-cyan-100">连接器</h2>
         <p className="mt-1 text-sm text-zinc-500">
-          Codex native plugins, apps, and importable agent configs (app-server v2).
+          Codex 自带的插件、应用，以及可导入的其他助手配置。
         </p>
       </div>
 
@@ -80,18 +86,32 @@ function PluginsPanel(): React.JSX.Element {
   const [marketplaces, setMarketplaces] = useState<MarketplaceRef[]>([])
   const [featured, setFeatured] = useState<string[]>([])
   const [loadErrors, setLoadErrors] = useState<string[]>([])
+  const [tripoMcpReady, setTripoMcpReady] = useState(false)
+  const tripoEnsureAttempted = useRef(false)
   const fetcher = useCallback(async () => {
     const api = getAgentApi()
-    if (!api?.listPlugins) throw new Error('Plugin API is unavailable.')
-    const res = await api.listPlugins()
-    if (!res?.ok || !res.data) throw new Error(res?.error ?? 'plugin/list failed.')
-    const flat = res.data.marketplaces.flatMap((m) =>
+    if (!api?.listPlugins) throw new Error('插件接口不可用。')
+    let res = await api.listPlugins()
+    if (!res?.ok || !res.data) throw new Error(res?.error ?? '读取插件列表失败。')
+    const hasTripoMarket = res.data.marketplaces.some((m) => isTripoMarketplace(m.name, m.plugins))
+    if (!hasTripoMarket && !tripoEnsureAttempted.current && api.addMarketplace) {
+      tripoEnsureAttempted.current = true
+      const added = await api.addMarketplace({ source: TRIPO_MARKETPLACE_SOURCE })
+      if (added?.ok) {
+        const again = await api.listPlugins()
+        if (again?.ok && again.data) res = again
+      }
+    }
+    const listed = res.data
+    if (!listed) throw new Error('读取插件列表失败。')
+    const flat = listed.marketplaces.flatMap((m) =>
       m.plugins.map((p) => ({ ...p, marketplace: m.name, marketplacePath: m.path })),
     )
     setPlugins(flat)
-    setMarketplaces(res.data.marketplaces.map((m) => ({ name: m.name, path: m.path })))
-    setFeatured(res.data.featuredPluginIds ?? [])
-    setLoadErrors((res.data.marketplaceLoadErrors ?? []).map((e) => e.message))
+    setMarketplaces(listed.marketplaces.map((m) => ({ name: m.name, path: m.path })))
+    setFeatured(listed.featuredPluginIds ?? [])
+    setLoadErrors((listed.marketplaceLoadErrors ?? []).map((e) => e.message))
+    setTripoMcpReady(await readTripoMcpReady())
   }, [])
 
   const { error, running, reload } = useAsyncLoad(fetcher)
@@ -100,6 +120,8 @@ function PluginsPanel(): React.JSX.Element {
   const [notice, setNotice] = useState<string>()
   const [actionError, setActionError] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const visible = useMemo(() => pinTripoFirst(filterPlugins(plugins ?? [], query)), [plugins, query])
 
   const runWrite = useCallback(
     async (label: string, fn: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) => {
@@ -108,7 +130,7 @@ function PluginsPanel(): React.JSX.Element {
       try {
         const res = await fn()
         if (!res?.ok) {
-          setActionError(res?.error ?? `${label} failed.`)
+          setActionError(res?.error ?? `${label}失败。`)
           return false
         }
         onOk?.()
@@ -126,23 +148,14 @@ function PluginsPanel(): React.JSX.Element {
 
   return (
     <PanelShell
-      title="Plugins"
-      hint="Plugins discovered across local marketplaces (remote catalogs require ChatGPT auth)."
+      title="插件"
+      hint="列出本机插件市场里的插件。远程目录需要登录 ChatGPT。Tripo AI 在 ChatGPT 里是插件，在 Codex 里按官方方式走 MCP。"
       error={error}
       running={running}
-      empty={plugins !== null && plugins.length === 0}
-      emptyText="No plugins found in any marketplace."
+      empty={plugins !== null && plugins.length === 0 && !tripoCardVisible(query)}
+      emptyText="任何插件市场里都没有找到插件。"
       onReload={reload}
     >
-      <MarketplaceBar
-        marketplaces={marketplaces}
-        busy={busy || running}
-        onAdd={(source) => void runWrite('Add marketplace', () => requireApi('addMarketplace')({ source }), () => setNotice(`Added marketplace from ${source}.`))}
-        onUpgradeAll={() => void runWrite('Upgrade marketplaces', () => requireApi('upgradeMarketplaces')(undefined), () => setNotice('Upgraded all marketplaces.'))}
-        onUpgradeOne={(name) => void runWrite('Upgrade marketplace', () => requireApi('upgradeMarketplaces')(name), () => setNotice(`Upgraded ${name}.`))}
-        onRemove={(name) => void runWrite('Remove marketplace', () => requireApi('removeMarketplace')(name), () => setNotice(`Removed marketplace ${name}.`))}
-      />
-
       {notice ? (
         <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3 text-xs text-emerald-100">
           {notice}
@@ -156,19 +169,60 @@ function PluginsPanel(): React.JSX.Element {
 
       {loadErrors.length > 0 ? (
         <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">
-          {loadErrors.length} marketplace load error(s): {loadErrors.join('; ')}
+          {loadErrors.length} 个插件市场加载失败：{loadErrors.join('；')}
         </div>
       ) : null}
-      {plugins?.map((p) => (
+      {plugins ? (
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索插件名称、描述或关键词"
+            aria-label="搜索插件"
+            className="min-w-0 flex-1 rounded-md border border-zinc-700/70 bg-zinc-900/60 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400/40 focus:outline-none"
+          />
+          <span className="shrink-0 text-xs text-zinc-500">
+            {visible.length + (tripoCardVisible(query) ? 1 : 0)} / {plugins.length + 1}
+          </span>
+        </div>
+      ) : null}
+      {plugins && visible.length === 0 && !tripoCardVisible(query) ? (
+        <p className="text-sm text-zinc-500">没有匹配「{query.trim()}」的插件。</p>
+      ) : null}
+      {plugins && tripoCardVisible(query) ? (
+        <TripoCard
+          mcpReady={tripoMcpReady}
+          busy={busy}
+          onConnect={() =>
+            void connectTripo({
+              marketplaces,
+              setNotice,
+              setActionError,
+              setBusy,
+              reload,
+            })
+          }
+        />
+      ) : null}
+      {visible.map((p) => (
         <PluginCard
           key={`${p.marketplace}:${p.id}`}
           plugin={p}
           featured={featured.includes(p.id)}
           busy={busy}
           onInstall={() => void installWithAuthNote(p, setNotice, setActionError, reload, setBusy)}
-          onUninstall={() => void runWrite('Uninstall', () => requireApi('uninstallPlugin')(p.id), () => setNotice(`Uninstalled ${p.name}.`))}
+          onUninstall={() => void runWrite('卸载', () => requireApi('uninstallPlugin')(p.id), () => setNotice(`已卸载 ${p.name}。`))}
         />
       ))}
+      <MarketplaceBar
+        marketplaces={marketplaces}
+        busy={busy || running}
+        onAdd={(source) => void runWrite('添加插件市场', () => requireApi('addMarketplace')({ source }), () => setNotice(`已添加插件市场：${source}`))}
+        onUpgradeAll={() => void runWrite('升级插件市场', () => requireApi('upgradeMarketplaces')(undefined), () => setNotice('已升级全部插件市场。'))}
+        onUpgradeOne={(name) => void runWrite('升级插件市场', () => requireApi('upgradeMarketplaces')(name), () => setNotice(`已升级 ${name}。`))}
+        onRemove={(name) => void runWrite('移除插件市场', () => requireApi('removeMarketplace')(name), () => setNotice(`已移除插件市场 ${name}。`))}
+      />
     </PanelShell>
   )
 }
@@ -185,7 +239,7 @@ async function installWithAuthNote(
 ): Promise<void> {
   const api = getAgentApi()
   if (!api?.installPlugin) {
-    setActionError('Install API is unavailable.')
+    setActionError('安装接口不可用。')
     return
   }
   const params: PluginInstallParams = p.marketplacePath
@@ -196,14 +250,14 @@ async function installWithAuthNote(
   try {
     const res = await api.installPlugin(params)
     if (!res?.ok) {
-      setActionError(res?.error ?? 'Install failed.')
+      setActionError(res?.error ?? '安装失败。')
       return
     }
     const apps = res.data?.appsNeedingAuth ?? []
     if (apps.length > 0) {
-      setNotice(`Installed ${p.name}. ${apps.length} app(s) need ChatGPT sign-in: ${apps.map((a) => a.name).join(', ')}.`)
+      setNotice(`已安装 ${p.name}。有 ${apps.length} 个应用需要登录 ChatGPT：${apps.map((a) => a.name).join('、')}。`)
     } else {
-      setNotice(`Installed ${p.name}.`)
+      setNotice(`已安装 ${p.name}。`)
     }
     reload()
   } catch (reason) {
@@ -236,7 +290,7 @@ function MarketplaceBar({
           type="text"
           value={source}
           onChange={(e) => setSource(e.target.value)}
-          placeholder="Marketplace source (git URL or path)"
+          placeholder="插件市场地址（Git 链接或本地路径）"
           className="min-w-0 flex-1 rounded-md border border-zinc-700/70 bg-zinc-900/60 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-cyan-400/40 focus:outline-none"
         />
         <button
@@ -248,7 +302,7 @@ function MarketplaceBar({
           }}
           className="cursor-pointer rounded-md border border-cyan-400/30 px-3 py-1.5 text-sm text-cyan-100 transition-colors duration-200 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Add
+          添加
         </button>
         <button
           type="button"
@@ -256,7 +310,7 @@ function MarketplaceBar({
           onClick={onUpgradeAll}
           className="cursor-pointer rounded-md border border-zinc-700/70 px-3 py-1.5 text-sm text-zinc-200 transition-colors duration-200 hover:bg-zinc-800/60 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Upgrade all
+          全部升级
         </button>
       </div>
       {marketplaces.length > 0 ? (
@@ -265,7 +319,7 @@ function MarketplaceBar({
             <li key={m.name} className="flex items-center justify-between gap-2 text-xs text-zinc-400">
               <span className="truncate">
                 {m.name}
-                {m.path ? '' : ' · remote'}
+                {m.path ? '' : ' · 远程'}
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 <button
@@ -274,11 +328,11 @@ function MarketplaceBar({
                   onClick={() => onUpgradeOne(m.name)}
                   className="cursor-pointer rounded border border-zinc-700/70 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800/60 disabled:opacity-50"
                 >
-                  Upgrade
+                  升级
                 </button>
                 <ConfirmButton
-                  label="Remove"
-                  confirmLabel="Confirm remove"
+                  label="移除"
+                  confirmLabel="确认移除"
                   tone="rose"
                   disabled={busy}
                   onConfirm={() => onRemove(m.name)}
@@ -290,6 +344,148 @@ function MarketplaceBar({
       ) : null}
     </div>
   )
+}
+
+function isTripoMarketplace(name: string, plugins: PluginSummary[]): boolean {
+  if (/tripo/i.test(name)) return true
+  return plugins.some((plugin) => /tripo/i.test(plugin.name) || /tripo/i.test(plugin.interface?.displayName ?? ''))
+}
+
+function tripoCardVisible(query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  return TRIPO_SEARCH_TEXT.includes(q)
+}
+
+async function readTripoMcpReady(): Promise<boolean> {
+  const api = getAgentApi()
+  if (!api?.readConfig) return false
+  try {
+    const res = await api.readConfig()
+    const servers = res?.config?.mcp_servers
+    if (!servers || typeof servers !== 'object') return false
+    const tripo = (servers as Record<string, unknown>)[TRIPO_MCP_NAME]
+    if (!tripo || typeof tripo !== 'object') return false
+    const url = (tripo as { url?: unknown }).url
+    return typeof url === 'string' && url.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+async function connectTripo(opts: {
+  marketplaces: MarketplaceRef[]
+  setNotice: (s: string) => void
+  setActionError: (s?: string) => void
+  setBusy: (b: boolean) => void
+  reload: () => void
+}): Promise<void> {
+  const api = getAgentApi()
+  opts.setBusy(true)
+  opts.setActionError(undefined)
+  try {
+    const hasMarket = opts.marketplaces.some((m) => /tripo/i.test(m.name))
+    if (!hasMarket && api?.addMarketplace) {
+      const added = await api.addMarketplace({ source: TRIPO_MARKETPLACE_SOURCE })
+      if (!added?.ok) {
+        opts.setActionError(added?.error ?? '添加 Tripo 插件市场失败，将继续写入 MCP。')
+      }
+    }
+    const ready = await readTripoMcpReady()
+    if (!ready) {
+      if (!api?.batchWriteConfig) throw new Error('写入 MCP 配置的接口不可用。')
+      const written = await api.batchWriteConfig(
+        [{ keyPath: `mcp_servers.${TRIPO_MCP_NAME}`, value: { url: TRIPO_MCP_URL }, mergeStrategy: 'replace' }],
+        true,
+      )
+      if (!written?.ok) throw new Error(written?.error ?? '写入 Tripo MCP 失败。')
+    }
+    if (api?.reloadMcpServers) await api.reloadMcpServers()
+    if (!api?.mcpOAuthLogin) throw new Error('登录接口不可用。')
+    const login = await api.mcpOAuthLogin(TRIPO_MCP_NAME)
+    if (!login?.ok) throw new Error(login?.error ?? '启动 Tripo 登录失败。')
+    const authorizationUrl = login.authorization_url ?? (login as { authorizationUrl?: string }).authorizationUrl
+    if (!authorizationUrl) throw new Error('Codex 未返回登录链接。')
+    const shell = (window as unknown as { electronAPI?: { shell?: { openExternal?: (url: string) => Promise<{ success?: boolean; error?: string }> } } }).electronAPI?.shell
+    if (shell?.openExternal) {
+      const openResult = await shell.openExternal(authorizationUrl)
+      if (openResult?.success === false) {
+        opts.setNotice(`无法打开浏览器，请手动访问：${authorizationUrl}`)
+      } else {
+        opts.setNotice('已写入 Tripo MCP，并打开登录页。请在浏览器里完成 Tripo Studio 授权。')
+      }
+    } else {
+      opts.setNotice(`请在浏览器打开并完成授权：${authorizationUrl}`)
+    }
+    opts.reload()
+  } catch (reason) {
+    opts.setActionError(reason instanceof Error ? reason.message : String(reason))
+  } finally {
+    opts.setBusy(false)
+  }
+}
+
+function TripoCard({
+  mcpReady,
+  busy,
+  onConnect,
+}: {
+  mcpReady: boolean
+  busy: boolean
+  onConnect: () => void
+}): React.JSX.Element {
+  return (
+    <article className="rounded-xl border border-cyan-400/25 bg-zinc-950/70 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-zinc-100">Tripo AI</span>
+            <Badge tone="zinc">ChatGPT 插件</Badge>
+            <Badge tone={mcpReady ? 'emerald' : 'zinc'}>{mcpReady ? 'MCP 已写入' : '尚未接入'}</Badge>
+          </div>
+          <p className="mt-2 text-sm text-zinc-400">
+            ChatGPT 里的 Tripo AI 不能直接装进 Codex 插件列表。官方给 Codex 的接法是添加 MCP
+            <span className="text-zinc-300"> {TRIPO_MCP_URL}</span>
+            ，再在浏览器登录 Tripo Studio。不需要把 API Key 贴进对话。
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onConnect}
+          className="shrink-0 cursor-pointer rounded-md border border-cyan-400/30 px-3 py-1.5 text-sm text-cyan-100 transition-colors duration-200 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {mcpReady ? '登录授权' : '接入 Tripo'}
+        </button>
+      </div>
+    </article>
+  )
+}
+
+/** Match name, display name, descriptions, marketplace and keywords. */
+function filterPlugins(plugins: FlatPlugin[], query: string): FlatPlugin[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return plugins
+  return plugins.filter((plugin) => {
+    const haystack = [
+      plugin.name,
+      plugin.interface?.displayName,
+      plugin.interface?.shortDescription,
+      plugin.interface?.longDescription,
+      plugin.marketplace,
+      ...plugin.keywords,
+    ]
+    return haystack.some((part) => part?.toLowerCase().includes(q))
+  })
+}
+
+/** Tripo 固定排在插件列表最前；自定义卡片已经在它前面。 */
+function pinTripoFirst(plugins: FlatPlugin[]): FlatPlugin[] {
+  return [...plugins].sort((a, b) => Number(isTripoPlugin(b)) - Number(isTripoPlugin(a)))
+}
+
+function isTripoPlugin(plugin: FlatPlugin): boolean {
+  return /tripo/i.test(plugin.name) || /tripo/i.test(plugin.interface?.displayName ?? '') || /tripo/i.test(plugin.marketplace)
 }
 
 function PluginCard({
@@ -316,15 +512,15 @@ function PluginCard({
             </span>
             {featured ? (
               <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-cyan-100">
-                Featured
+                精选
               </span>
             ) : null}
             {plugin.installed ? (
-              <Badge tone="emerald">{plugin.enabled ? 'Installed' : 'Installed · disabled'}</Badge>
+              <Badge tone="emerald">{plugin.enabled ? '已安装' : '已安装 · 已停用'}</Badge>
             ) : (
-              <Badge tone="zinc">Available</Badge>
+              <Badge tone="zinc">可安装</Badge>
             )}
-            {plugin.availability === 'DISABLED_BY_ADMIN' ? <Badge tone="rose">Admin-disabled</Badge> : null}
+            {plugin.availability === 'DISABLED_BY_ADMIN' ? <Badge tone="rose">管理员已停用</Badge> : null}
           </div>
           <p className="mt-1 text-xs uppercase tracking-[0.14em] text-zinc-600">
             {plugin.marketplace} · {plugin.source.type}
@@ -344,8 +540,8 @@ function PluginCard({
         <div className="shrink-0">
           {plugin.installed ? (
             <ConfirmButton
-              label="Uninstall"
-              confirmLabel="Confirm uninstall"
+              label="卸载"
+              confirmLabel="确认卸载"
               tone="rose"
               disabled={busy || plugin.availability === 'DISABLED_BY_ADMIN'}
               onConfirm={onUninstall}
@@ -357,7 +553,7 @@ function PluginCard({
               onClick={onInstall}
               className="cursor-pointer rounded-md border border-cyan-400/30 px-3 py-1.5 text-sm text-cyan-100 transition-colors duration-200 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Install
+              安装
             </button>
           )}
         </div>
@@ -394,7 +590,7 @@ function AppsPanel(): React.JSX.Element {
         setUnsupported(true)
         return
       }
-      throw new Error(res?.error ?? 'app/list failed.')
+      throw new Error(res?.error ?? '读取应用列表失败。')
     }
     setApps(res.data.data ?? [])
   }, [])
@@ -404,17 +600,16 @@ function AppsPanel(): React.JSX.Element {
   if (unsupported) {
     return (
       <PanelShell
-        title="Apps"
-        hint="此 Codex 版本不支持 apps 接口。"
+        title="应用"
+        hint="此 Codex 版本不支持应用接口。"
         running={running}
         empty={false}
         emptyText=""
         onReload={reload}
       >
         <article className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 text-sm text-zinc-400">
-          当前 Codex 后端不支持 <code className="text-zinc-300">app/list</code> 方法(版本过旧)。apps
-          / connectors 也会作为插件由策展市场提供,请到 <span className="text-cyberpunk-yellow">Plugins</span>{' '}
-          标签页查看与安装(例如 Linear、Gmail、Google Calendar)。
+          当前 Codex 后端不支持 <code className="text-zinc-300">app/list</code> 方法（版本过旧）。应用和连接器也会作为插件由策展市场提供，请到{' '}
+          <span className="text-cyberpunk-yellow">插件</span> 标签页查看与安装（例如 Linear、Gmail、Google Calendar）。
         </article>
       </PanelShell>
     )
@@ -422,12 +617,12 @@ function AppsPanel(): React.JSX.Element {
 
   return (
     <PanelShell
-      title="Apps"
-      hint="Experimental — requires ChatGPT sign-in and the apps feature flag on the Codex backend."
+      title="应用"
+      hint="实验功能。需要登录 ChatGPT，并且 Codex 后端打开了应用开关。"
       error={error}
       running={running}
       empty={apps !== null && apps.length === 0}
-      emptyText="No apps available (not signed in to ChatGPT, or the feature is disabled)."
+      emptyText="没有可用应用（未登录 ChatGPT，或该功能未开启）。"
       onReload={reload}
     >
       {apps?.map((app) => (
@@ -452,9 +647,9 @@ function ImportPanel(): React.JSX.Element {
   const [items, setItems] = useState<ExternalAgentConfigMigrationItem[] | null>(null)
   const fetcher = useCallback(async () => {
     const api = getAgentApi()
-    if (!api?.detectExternalAgentConfig) throw new Error('Import API is unavailable.')
+    if (!api?.detectExternalAgentConfig) throw new Error('导入接口不可用。')
     const res = await api.detectExternalAgentConfig()
-    if (!res?.ok || !res.data) throw new Error(res?.error ?? 'externalAgentConfig/detect failed.')
+    if (!res?.ok || !res.data) throw new Error(res?.error ?? '检测外部配置失败。')
     setItems(res.data.items ?? [])
   }, [])
 
@@ -467,7 +662,7 @@ function ImportPanel(): React.JSX.Element {
     async (item: ExternalAgentConfigMigrationItem) => {
       const api = getAgentApi()
       if (!api?.importExternalAgentConfig) {
-        setActionError('Import API is unavailable.')
+        setActionError('导入接口不可用。')
         return
       }
       setBusy(true)
@@ -476,10 +671,10 @@ function ImportPanel(): React.JSX.Element {
       try {
         const res = await api.importExternalAgentConfig([item])
         if (!res?.ok) {
-          setActionError(res?.error ?? 'Import failed.')
+          setActionError(res?.error ?? '导入失败。')
           return
         }
-        setNotice(`Import started${res.data?.importId ? ` (${res.data.importId})` : ''}.`)
+        setNotice(`已开始导入${res.data?.importId ? `（${res.data.importId}）` : ''}。`)
         reload()
       } catch (reason) {
         setActionError(reason instanceof Error ? reason.message : String(reason))
@@ -492,12 +687,12 @@ function ImportPanel(): React.JSX.Element {
 
   return (
     <PanelShell
-      title="Import external agent config"
-      hint="Detects importable configs from other agents (Claude Code, etc.). Apply to migrate one into Codex."
+      title="导入外部助手配置"
+      hint="检测其他助手（如 Claude Code）里可导入的配置。点应用即可迁入 Codex。"
       error={error}
       running={running}
       empty={items !== null && items.length === 0}
-      emptyText="No importable external agent configs detected."
+      emptyText="没有检测到可导入的外部助手配置。"
       onReload={reload}
     >
       {notice ? (
@@ -517,8 +712,8 @@ function ImportPanel(): React.JSX.Element {
           </pre>
           <div className="flex justify-end">
             <ConfirmButton
-              label="Apply"
-              confirmLabel="Confirm import"
+              label="导入配置"
+              confirmLabel="确认导入"
               tone="cyan"
               disabled={busy}
               onConfirm={() => void applyOne(item)}
@@ -561,7 +756,7 @@ function PanelShell({
           disabled={running}
           className="cursor-pointer rounded-md border border-cyan-400/30 px-3 py-1.5 text-sm text-cyan-100 transition-colors duration-200 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {running ? 'Loading…' : 'Refresh'}
+          {running ? '加载中…' : '刷新'}
         </button>
       </div>
 
@@ -573,7 +768,7 @@ function PanelShell({
 
       {running && !error ? (
         <div className="rounded-xl border border-cyan-400/15 bg-zinc-950/70 p-4 text-sm text-zinc-300">
-          Loading {title.toLowerCase()}…
+          正在加载{title}…
         </div>
       ) : null}
 
@@ -592,7 +787,7 @@ function PanelShell({
  *  error that the caller's try/catch turns into an inline action error. */
 function requireApi<K extends keyof AgentApiBridge>(name: K): NonNullable<AgentApiBridge[K]> {
   const fn = getAgentApi()?.[name]
-  if (!fn) throw new Error(`${String(name)} API is unavailable.`)
+  if (!fn) throw new Error(`${String(name)} 接口不可用。`)
   return fn as NonNullable<AgentApiBridge[K]>
 }
 
@@ -636,7 +831,7 @@ function ConfirmButton({
           onClick={() => setArmed(false)}
           className="cursor-pointer rounded-md border border-zinc-700/70 px-3 py-1.5 text-sm text-zinc-300 transition-colors duration-200 hover:bg-zinc-800/60"
         >
-          Cancel
+          取消
         </button>
       </span>
     )

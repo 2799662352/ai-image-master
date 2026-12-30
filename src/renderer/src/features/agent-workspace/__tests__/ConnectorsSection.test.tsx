@@ -107,6 +107,7 @@ function installApi(overrides: Record<string, unknown> = {}): void {
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
     value: {
+      shell: { openExternal: vi.fn().mockResolvedValue({ success: true }) },
       agent: {
         listPlugins: vi.fn().mockResolvedValue({ ok: true, data: PLUGINS }),
         listApps: vi.fn().mockResolvedValue({ ok: true, data: APPS }),
@@ -116,6 +117,10 @@ function installApi(overrides: Record<string, unknown> = {}): void {
         addMarketplace: vi
           .fn()
           .mockResolvedValue({ ok: true, data: { marketplaceName: 'mp', installedRoot: '/r', alreadyAdded: false } }),
+        readConfig: vi.fn().mockResolvedValue({ ok: true, config: { mcp_servers: {} } }),
+        batchWriteConfig: vi.fn().mockResolvedValue({ ok: true }),
+        reloadMcpServers: vi.fn().mockResolvedValue({ ok: true }),
+        mcpOAuthLogin: vi.fn().mockResolvedValue({ ok: true, authorization_url: 'https://auth.example/tripo' }),
         removeMarketplace: vi
           .fn()
           .mockResolvedValue({ ok: true, data: { marketplaceName: 'curated', installedRoot: '/m/curated' } }),
@@ -136,8 +141,34 @@ describe('ConnectorsSection', () => {
 
     expect(await screen.findByText('Context7 Docs')).toBeTruthy()
     expect(screen.getByText('Fetch live library docs')).toBeTruthy()
-    expect(screen.getByText('Featured')).toBeTruthy()
-    expect(screen.getByText('Installed')).toBeTruthy()
+    expect(screen.getByText('精选')).toBeTruthy()
+    expect(screen.getByText('已安装')).toBeTruthy()
+    const tripo = screen.getByText('Tripo AI')
+    const context7 = screen.getByText('Context7 Docs')
+    expect(tripo.compareDocumentPosition(context7) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('filters plugins by name, description and keyword', async () => {
+    installApi()
+    render(<ConnectorsSection />)
+    await screen.findByText('Context7 Docs')
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'docs' } })
+    expect(screen.getByText('Context7 Docs')).toBeTruthy()
+    expect(screen.queryByText('Weather')).toBeNull()
+    expect(screen.queryByText('Tripo AI')).toBeNull()
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'forecast' } })
+    expect(screen.getByText('Weather')).toBeTruthy()
+    expect(screen.queryByText('Context7 Docs')).toBeNull()
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'tripo' } })
+    expect(screen.getByText('Tripo AI')).toBeTruthy()
+    expect(screen.queryByText('Context7 Docs')).toBeNull()
+    expect(screen.queryByText('Weather')).toBeNull()
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'no-such-plugin' } })
+    expect(screen.getByText('没有匹配「no-such-plugin」的插件。')).toBeTruthy()
   })
 
   it('switches to Apps sub-tab and lists apps', async () => {
@@ -145,7 +176,7 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Context7 Docs')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apps' }))
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
 
     expect(await screen.findByText('Linear')).toBeTruthy()
     expect(screen.getByText('Issue tracker')).toBeTruthy()
@@ -156,7 +187,7 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Context7 Docs')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    fireEvent.click(screen.getByRole('button', { name: '导入' }))
 
     expect(await screen.findByText(/ctx7/)).toBeTruthy()
   })
@@ -173,16 +204,16 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Context7 Docs')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apps' }))
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
 
-    expect(await screen.findByText(/No apps available/)).toBeTruthy()
+    expect(await screen.findByText(/没有可用应用/)).toBeTruthy()
   })
 
   it('handles a missing agent API without crashing', async () => {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} })
     render(<ConnectorsSection />)
 
-    expect(await screen.findByText(/Plugin API is unavailable/)).toBeTruthy()
+    expect(await screen.findByText(/插件接口不可用/)).toBeTruthy()
   })
 
   it('installs an available plugin with its marketplace path and reloads', async () => {
@@ -191,12 +222,12 @@ describe('ConnectorsSection', () => {
     await screen.findByText('Weather')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
 
-    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
 
     await waitFor(() =>
       expect(api.installPlugin).toHaveBeenCalledWith({ marketplacePath: '/m/curated', pluginName: 'weather' }),
     )
-    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(3))
   })
 
   it('shows an auth notice when install reports apps needing sign-in', async () => {
@@ -212,10 +243,9 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Weather')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
 
-    expect(await screen.findByText(/Linear/)).toBeTruthy()
-    expect(screen.getByText(/sign-in/i)).toBeTruthy()
+    expect(await screen.findByText(/需要登录 ChatGPT：Linear/)).toBeTruthy()
   })
 
   it('uninstalls an installed plugin after an inline confirm', async () => {
@@ -224,8 +254,8 @@ describe('ConnectorsSection', () => {
     await screen.findByText('Context7 Docs')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
 
-    fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm uninstall' }))
+    fireEvent.click(screen.getByRole('button', { name: '卸载' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认卸载' }))
 
     await waitFor(() => expect(api.uninstallPlugin).toHaveBeenCalledWith('p1'))
   })
@@ -236,13 +266,13 @@ describe('ConnectorsSection', () => {
     await screen.findByText('Context7 Docs')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
 
-    fireEvent.change(screen.getByPlaceholderText(/Marketplace source/i), {
+    fireEvent.change(screen.getByPlaceholderText(/插件市场地址/), {
       target: { value: 'https://github.com/me/mp' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
 
     await waitFor(() => expect(api.addMarketplace).toHaveBeenCalledWith({ source: 'https://github.com/me/mp' }))
-    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.listPlugins).toHaveBeenCalledTimes(3))
   })
 
   it('upgrades all marketplaces', async () => {
@@ -251,7 +281,7 @@ describe('ConnectorsSection', () => {
     await screen.findByText('Context7 Docs')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
 
-    fireEvent.click(screen.getByRole('button', { name: 'Upgrade all' }))
+    fireEvent.click(screen.getByRole('button', { name: '全部升级' }))
 
     await waitFor(() => expect(api.upgradeMarketplaces).toHaveBeenCalledTimes(1))
   })
@@ -261,8 +291,8 @@ describe('ConnectorsSection', () => {
     render(<ConnectorsSection />)
     await screen.findByText('Context7 Docs')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm uninstall' }))
+    fireEvent.click(screen.getByRole('button', { name: '卸载' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认卸载' }))
 
     expect(await screen.findByText(/uninstall blocked/)).toBeTruthy()
   })
@@ -271,15 +301,34 @@ describe('ConnectorsSection', () => {
     installApi()
     render(<ConnectorsSection />)
     await screen.findByText('Context7 Docs')
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    fireEvent.click(screen.getByRole('button', { name: '导入' }))
     await screen.findByText(/ctx7/)
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm import' }))
+    fireEvent.click(screen.getByRole('button', { name: '导入配置' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认导入' }))
 
     await waitFor(() =>
       expect(api.importExternalAgentConfig).toHaveBeenCalledWith([{ kind: 'mcp', name: 'ctx7' }]),
     )
+  })
+
+  it('adds the official Tripo marketplace and writes the Codex MCP on connect', async () => {
+    installApi()
+    render(<ConnectorsSection />)
+    await screen.findByText('Tripo AI')
+    const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>>; shell: { openExternal: ReturnType<typeof vi.fn> } } }).electronAPI
+
+    fireEvent.click(screen.getByRole('button', { name: '接入 Tripo' }))
+
+    await waitFor(() =>
+      expect(api.agent.batchWriteConfig).toHaveBeenCalledWith(
+        [{ keyPath: 'mcp_servers.tripo', value: { url: 'https://msapi.tripo3d.ai/mcp' }, mergeStrategy: 'replace' }],
+        true,
+      ),
+    )
+    await waitFor(() => expect(api.agent.mcpOAuthLogin).toHaveBeenCalledWith('tripo'))
+    expect(api.shell.openExternal).toHaveBeenCalledWith('https://auth.example/tripo')
+    expect(await screen.findByText(/打开登录页/)).toBeTruthy()
   })
 })

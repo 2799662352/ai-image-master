@@ -54,4 +54,10 @@ describe('CATIMATION_SERVER_INSTRUCTIONS', () => {
   it('不抄单个工具的描述细节', () => {
     expect(CATIMATION_SERVER_INSTRUCTIONS).not.toMatch(/referenceImages ≤9|oldText must appear/)
   })
+
+  it('3D 默认编程建模，专用生成模型只在用户要求时调用', () => {
+    expect(CATIMATION_SERVER_INSTRUCTIONS).toContain('build the mesh in code')
+    expect(CATIMATION_SERVER_INSTRUCTIONS).toContain('only when the user asks')
+    expect(CATIMATION_SERVER_INSTRUCTIONS).toContain('generate_3d')
+  })
 })
