@@ -121,6 +121,8 @@ function installApi(overrides: Record<string, unknown> = {}): void {
         batchWriteConfig: vi.fn().mockResolvedValue({ ok: true }),
         reloadMcpServers: vi.fn().mockResolvedValue({ ok: true }),
         mcpOAuthLogin: vi.fn().mockResolvedValue({ ok: true, authorization_url: 'https://auth.example/tripo' }),
+        listMcpServersRpc: vi.fn().mockResolvedValue({ ok: true, data: { data: [] } }),
+        onMcpStatus: vi.fn().mockReturnValue(() => undefined),
         removeMarketplace: vi
           .fn()
           .mockResolvedValue({ ok: true, data: { marketplaceName: 'curated', installedRoot: '/m/curated' } }),
@@ -314,7 +316,17 @@ describe('ConnectorsSection', () => {
   })
 
   it('adds the official Tripo marketplace and writes the Codex MCP on connect', async () => {
-    installApi()
+    let tripoConfigured = false
+    installApi({
+      readConfig: vi.fn().mockImplementation(async () => ({
+        ok: true,
+        config: { mcp_servers: tripoConfigured ? { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } : {} },
+      })),
+      batchWriteConfig: vi.fn().mockImplementation(async () => {
+        tripoConfigured = true
+        return { ok: true }
+      }),
+    })
     render(<ConnectorsSection />)
     await screen.findByText('Tripo AI')
     const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>>; shell: { openExternal: ReturnType<typeof vi.fn> } } }).electronAPI
@@ -336,11 +348,51 @@ describe('ConnectorsSection', () => {
     )
     await waitFor(() => expect(api.agent.mcpOAuthLogin).toHaveBeenCalledWith('tripo'))
     expect(api.shell.openExternal).toHaveBeenCalledWith('https://auth.example/tripo')
-    expect(await screen.findByText(/打开登录页/)).toBeTruthy()
+    expect(await screen.findByText(/请在浏览器里完成授权/)).toBeTruthy()
+    expect(screen.getByText('等待授权')).toBeTruthy()
+  })
+
+  it('shows logged-in state after Tripo OAuth completes', async () => {
+    let onStatus: ((event: { type: string; name: string; success?: boolean; error?: string | null }) => void) | undefined
+    let authStatus = 'notLoggedIn'
+    installApi({
+      readConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        config: { mcp_servers: { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } },
+      }),
+      listMcpServersRpc: vi.fn().mockImplementation(async () => ({
+        ok: true,
+        data: { data: [{ name: 'tripo', authStatus }] },
+      })),
+      onMcpStatus: vi.fn().mockImplementation((handler) => {
+        onStatus = handler
+        return () => undefined
+      }),
+    })
+    render(<ConnectorsSection />)
+    expect(await screen.findByText('未登录')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '登录授权' }))
+    expect(await screen.findByText('等待授权')).toBeTruthy()
+
+    authStatus = 'oAuth'
+    onStatus?.({ type: 'mcp_oauth_completed', name: 'tripo', success: true, error: null })
+    expect(await screen.findByText('已登录')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重新登录' })).toBeTruthy()
+    expect(screen.getByText('已登录 Tripo Studio。')).toBeTruthy()
   })
 
   it('opens the Tripo login page when Codex returns authorizationUrl', async () => {
+    let tripoConfigured = false
     installApi({
+      readConfig: vi.fn().mockImplementation(async () => ({
+        ok: true,
+        config: { mcp_servers: tripoConfigured ? { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } : {} },
+      })),
+      batchWriteConfig: vi.fn().mockImplementation(async () => {
+        tripoConfigured = true
+        return { ok: true }
+      }),
       mcpOAuthLogin: vi.fn().mockResolvedValue({ ok: true, authorizationUrl: 'https://auth.example/tripo-v2' }),
     })
     render(<ConnectorsSection />)
@@ -351,5 +403,6 @@ describe('ConnectorsSection', () => {
 
     await waitFor(() => expect(api.shell.openExternal).toHaveBeenCalledWith('https://auth.example/tripo-v2'))
     expect(screen.queryByText(/未返回/)).toBeNull()
+    expect(await screen.findByText('等待授权')).toBeTruthy()
   })
 })

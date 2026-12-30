@@ -88,6 +88,11 @@ function PluginsPanel(): React.JSX.Element {
   const [featured, setFeatured] = useState<string[]>([])
   const [loadErrors, setLoadErrors] = useState<string[]>([])
   const [tripoMcpReady, setTripoMcpReady] = useState(false)
+  const [tripoAuth, setTripoAuth] = useState<TripoAuth>('unknown')
+  const refreshTripoAuth = useCallback(async () => {
+    const next = await readTripoAuth()
+    setTripoAuth((current) => (current === 'waiting' && next !== 'loggedIn' ? 'waiting' : next))
+  }, [])
   const fetcher = useCallback(async () => {
     const api = getAgentApi()
     if (!api?.listPlugins) throw new Error('插件接口不可用。')
@@ -102,7 +107,8 @@ function PluginsPanel(): React.JSX.Element {
     setFeatured(listed.featuredPluginIds ?? [])
     setLoadErrors((listed.marketplaceLoadErrors ?? []).map((e) => e.message))
     setTripoMcpReady(await readTripoMcpReady())
-  }, [])
+    void refreshTripoAuth()
+  }, [refreshTripoAuth])
 
   const { error, running, reload } = useAsyncLoad(fetcher)
   // Write outcomes (install auth notes, marketplace results, failures) live at
@@ -112,6 +118,30 @@ function PluginsPanel(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
   const visible = useMemo(() => pinTripoFirst(filterPlugins(plugins ?? [], query)), [plugins, query])
+
+  useEffect(() => {
+    const api = getAgentApi()
+    if (!api?.onMcpStatus) return
+    return api.onMcpStatus((event) => {
+      if (event.name !== 'tripo') return
+      if (event.type === 'mcp_oauth_completed') {
+        if (event.success) {
+          setTripoAuth('loggedIn')
+          setActionError(undefined)
+          setNotice('已登录 Tripo Studio。')
+        } else {
+          setTripoAuth('loggedOut')
+          setNotice(undefined)
+          setActionError(event.error ? `登录未完成：${event.error}` : '登录未完成。')
+        }
+        void refreshTripoAuth()
+        return
+      }
+      if (event.type === 'mcp_status_updated' && event.status === 'ready') {
+        void refreshTripoAuth()
+      }
+    })
+  }, [refreshTripoAuth])
 
   const runWrite = useCallback(
     async (label: string, fn: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) => {
@@ -183,6 +213,7 @@ function PluginsPanel(): React.JSX.Element {
       {plugins && tripoCardVisible(query) ? (
         <TripoCard
           mcpReady={tripoMcpReady}
+          auth={tripoAuth}
           busy={busy}
           onConnect={() =>
             void connectTripo({
@@ -190,6 +221,7 @@ function PluginsPanel(): React.JSX.Element {
               setNotice,
               setActionError,
               setBusy,
+              setAuth: setTripoAuth,
               reload,
             })
           }
@@ -342,6 +374,33 @@ function tripoCardVisible(query: string): boolean {
   return TRIPO_SEARCH_TEXT.includes(q)
 }
 
+type TripoAuth = 'unknown' | 'loggedOut' | 'loggedIn' | 'waiting'
+
+async function readTripoAuth(): Promise<TripoAuth> {
+  const api = getAgentApi()
+  if (!api?.listMcpServersRpc) return 'unknown'
+  try {
+    const res = await api.listMcpServersRpc({ detail: 'full' })
+    const payload = res?.data as { data?: unknown; mcpServers?: unknown } | unknown[] | undefined
+    const list = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.data)
+        ? payload.data
+        : Array.isArray(payload?.mcpServers)
+          ? payload.mcpServers
+          : []
+    const tripo = list.find((server) => (server as { name?: unknown })?.name === 'tripo') as
+      | { authStatus?: unknown; auth_status?: unknown }
+      | undefined
+    const status = tripo?.authStatus ?? tripo?.auth_status
+    if (status === 'oAuth') return 'loggedIn'
+    if (typeof status === 'string') return 'loggedOut'
+    return 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
 async function readTripoMcpReady(): Promise<boolean> {
   const api = getAgentApi()
   if (!api?.readConfig) return false
@@ -363,6 +422,7 @@ async function connectTripo(opts: {
   setNotice: (s: string) => void
   setActionError: (s?: string) => void
   setBusy: (b: boolean) => void
+  setAuth: (auth: TripoAuth) => void
   reload: () => void
 }): Promise<void> {
   const api = getAgentApi()
@@ -395,11 +455,14 @@ async function connectTripo(opts: {
     if (shell?.openExternal) {
       const openResult = await shell.openExternal(authorizationUrl)
       if (openResult?.success === false) {
+        opts.setAuth('loggedOut')
         opts.setNotice(`无法打开浏览器，请手动访问：${authorizationUrl}`)
       } else {
-        opts.setNotice('已写入 Tripo MCP，并打开登录页。请在浏览器里完成 Tripo Studio 授权。')
+        opts.setAuth('waiting')
+        opts.setNotice('已打开 Tripo 登录页。请在浏览器里完成授权，完成后这里会显示「已登录」。')
       }
     } else {
+      opts.setAuth('waiting')
       opts.setNotice(`请在浏览器打开并完成授权：${authorizationUrl}`)
     }
     opts.reload()
@@ -412,13 +475,19 @@ async function connectTripo(opts: {
 
 function TripoCard({
   mcpReady,
+  auth,
   busy,
   onConnect,
 }: {
   mcpReady: boolean
+  auth: TripoAuth
   busy: boolean
   onConnect: () => void
 }): React.JSX.Element {
+  const loggedIn = mcpReady && auth === 'loggedIn'
+  const waiting = mcpReady && auth === 'waiting'
+  const status = !mcpReady ? '尚未接入' : loggedIn ? '已登录' : waiting ? '等待授权' : '未登录'
+  const action = !mcpReady ? '接入 Tripo' : loggedIn ? '重新登录' : waiting ? '重新打开登录页' : '登录授权'
   return (
     <article className="rounded-xl border border-cyan-400/25 bg-zinc-950/70 p-4">
       <div className="flex items-start justify-between gap-3">
@@ -426,12 +495,20 @@ function TripoCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-zinc-100">Tripo AI</span>
             <Badge tone="zinc">ChatGPT 插件</Badge>
-            <Badge tone={mcpReady ? 'emerald' : 'zinc'}>{mcpReady ? 'MCP 已写入' : '尚未接入'}</Badge>
+            <Badge tone={loggedIn ? 'emerald' : waiting ? 'amber' : 'zinc'}>{status}</Badge>
           </div>
           <p className="mt-2 text-sm text-zinc-400">
-            ChatGPT 里的 Tripo AI 不能直接装进 Codex 插件列表。官方给 Codex 的接法是添加 MCP
-            <span className="text-zinc-300"> {TRIPO_MCP_URL}</span>
-            ，再在浏览器登录 Tripo Studio。不需要把 API Key 贴进对话。
+            {loggedIn
+              ? '已登录 Tripo Studio。可以重新登录以更换账号。'
+              : waiting
+                ? '请在浏览器里完成 Tripo Studio 授权。完成后这里会显示「已登录」。'
+                : 'ChatGPT 里的 Tripo AI 不能直接装进 Codex 插件列表。官方给 Codex 的接法是添加 MCP'}
+            {!loggedIn && !waiting ? (
+              <>
+                <span className="text-zinc-300"> {TRIPO_MCP_URL}</span>
+                ，再在浏览器登录 Tripo Studio。不需要把 API Key 贴进对话。
+              </>
+            ) : null}
           </p>
         </div>
         <button
@@ -440,7 +517,7 @@ function TripoCard({
           onClick={onConnect}
           className="shrink-0 cursor-pointer rounded-md border border-cyan-400/30 px-3 py-1.5 text-sm text-cyan-100 transition-colors duration-200 hover:bg-cyan-500/10 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {mcpReady ? '登录授权' : '接入 Tripo'}
+          {busy ? '处理中…' : action}
         </button>
       </div>
     </article>
@@ -833,13 +910,15 @@ function ConfirmButton({
   )
 }
 
-function Badge({ tone, children }: { tone: 'emerald' | 'zinc' | 'rose'; children: React.ReactNode }): React.JSX.Element {
+function Badge({ tone, children }: { tone: 'emerald' | 'zinc' | 'rose' | 'amber'; children: React.ReactNode }): React.JSX.Element {
   const cls =
     tone === 'emerald'
       ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'
       : tone === 'rose'
         ? 'border-rose-500/30 bg-rose-500/10 text-rose-100'
-        : 'border-zinc-700 bg-zinc-800/60 text-zinc-300'
+        : tone === 'amber'
+          ? 'border-amber-400/30 bg-amber-500/10 text-amber-100'
+          : 'border-zinc-700 bg-zinc-800/60 text-zinc-300'
   return <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${cls}`}>{children}</span>
 }
 
