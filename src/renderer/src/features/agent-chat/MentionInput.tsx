@@ -6,6 +6,7 @@ import type { AgentReference } from '../../../../types/agent-reference'
 import { CollabModeControl } from './CollabModeControl'
 import { ModelPicker } from './ModelPicker'
 import { ImageChannelPicker } from './ImageChannelPicker'
+import { ImageParamsButton } from './ImageParamsButton'
 import { useToolbarCompact } from './toolbarCompact'
 import { NoteChips } from '../browser/annotations'
 import { submitNotes, useBrowserNotes } from '../browser/drafts'
@@ -2155,6 +2156,7 @@ export function MentionInput() {
         <ModelPicker disabled={isRunning} />
         <CollabModeControl disabled={isRunning || modelSelectionPending} />
         <ImageChannelPicker disabled={isRunning || modelSelectionPending} />
+        <ImageParamsButton disabled={isRunning || modelSelectionPending} />
         <PetPickerButton />
         {isEditing ? null : <VoiceControls disabled={isRunning || modelSelectionPending} />}
         {/* 运行中只占一格，输入或清空草稿不改变工具栏的布局。 */}
