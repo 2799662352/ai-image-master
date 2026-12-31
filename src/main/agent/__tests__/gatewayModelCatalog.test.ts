@@ -63,6 +63,7 @@ describe('buildGatewayModelCatalog', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'hy-4.1-flash-abliterated',
       'gpt-6.3-astra',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
@@ -480,6 +481,7 @@ describe('buildGatewayModelCatalog', () => {
       'grok-4.5',
       // Miau 上的 Grok 4.7 同样两个网关都挂(同一枚 Miau token)。
       'grok-4.7',
+      'hy-4.1-flash-abliterated',
       'ling-3.2-flash-abliterated',
       'qwen3.7-max-dashscope',
       'qwen3.7-plus-dashscope',

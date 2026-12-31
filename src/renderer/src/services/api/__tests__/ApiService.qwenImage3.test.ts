@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiService } from '../ApiService'
+import { getModelParamSpecs } from '../imageParamControls'
 
 /**
  * 千问 Image 3.0 Pro 的参考图必须走 DashScope 原生 `input.messages`。
@@ -235,5 +236,30 @@ describe('qwen-image-3.5 请求体', () => {
     }).parameters as Record<string, unknown>
     expect(parameters.consistent_edit).toBe(true)
     expect(parameters.force_rgba).toBeUndefined()
+  })
+
+  it('改写方式和思考开关:不设不发,设了才下发', () => {
+    const untouched = build().parameters as Record<string, unknown>
+    expect(untouched).not.toHaveProperty('prompt_extend_mode')
+    expect(untouched).not.toHaveProperty('enable_thinking')
+    expect(untouched).not.toHaveProperty('consistent_edit')
+
+    const parameters = build(undefined, {
+      modelParams: { prompt_extend_mode: 'direct', enable_thinking: false },
+    }).parameters as Record<string, unknown>
+    expect(parameters.prompt_extend_mode).toBe('direct')
+    expect(parameters.enable_thinking).toBe(false)
+  })
+
+  it('非法的改写方式直接报错,别的模型残留的键不外发', () => {
+    expect(() => build(undefined, { modelParams: { prompt_extend_mode: 'turbo' } })).toThrow(/参数有误/)
+    const parameters = build(undefined, { modelParams: { chaos: 50 } }).parameters as Record<string, unknown>
+    expect(parameters).not.toHaveProperty('chaos')
+  })
+
+  it('面板能拿到这三个参数,3.0 没有', () => {
+    expect(getModelParamSpecs(cfg).map((s) => s.key))
+      .toEqual(['consistent_edit', 'prompt_extend_mode', 'enable_thinking'])
+    expect(getModelParamSpecs(service.getAllModels()['qwen-image-3.0-pro'])).toEqual([])
   })
 })

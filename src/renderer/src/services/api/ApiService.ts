@@ -26,6 +26,7 @@ import {
   GPT_IMAGE_26_PARAM_SPECS,
   NANO_BANANA_3_MODEL_ID,
   NANO_BANANA_3_PARAM_SPECS,
+  QWEN_IMAGE_35_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   gifSvgFamilyOf,
   gptImage26OutputOf,
@@ -2636,7 +2637,8 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
       dashscopeNativeInput: true,
       maxReferenceImages: 10,
       transparentBackgroundControl: true,
-      negativePrompt: false
+      negativePrompt: false,
+      modelParams: QWEN_IMAGE_35_PARAM_SPECS
     }
   },
   // 悠船 = Midjourney。同一个模型两档速度:快速(youchuan-v8.2)/ 极速(-turbo)。见 YOUCHUAN_IMAGE_MODELS。
@@ -5196,7 +5198,9 @@ export class ApiService {
         }
         if (model === 'qwen-image-3.5') {
           const wantTransparent = this.resolveTransparentBackground(transparentBackground, modelConfig) === 'transparent'
-          const consistentEdit = modelParams?.consistent_edit === true
+          const { values, errors } = resolveModelParams(QWEN_IMAGE_35_PARAM_SPECS, modelParams)
+          if (errors.length > 0) throw new Error(`通义千问 Image 3.5 参数有误：${errors.join('；')}`)
+          const consistentEdit = values.consistent_edit === true
           if (consistentEdit && wantTransparent) {
             throw new Error('通义千问 Image 3.5 的透明底和连续编辑不能同时开，请关掉其中一个后重试。')
           }
@@ -5205,6 +5209,9 @@ export class ApiService {
           }
           if (wantTransparent) parameters.force_rgba = true
           if (consistentEdit) parameters.consistent_edit = true
+          if (values.prompt_extend_mode) parameters.prompt_extend_mode = values.prompt_extend_mode
+          // 上游默认开思考:只在用户关掉时下发。
+          if (values.enable_thinking === false) parameters.enable_thinking = false
         }
         payload.parameters = parameters
 

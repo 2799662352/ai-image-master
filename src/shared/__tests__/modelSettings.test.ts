@@ -177,9 +177,30 @@ describe('model settings capabilities', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'hy-4.1-flash-abliterated',
     ]
 
-    it('按开放度从高到低排在最前(Qwen 组之前),共 14 行且均非默认,顶部 5 行归属 deepseek1214版 子分类', () => {
+    it.each([
+      ['apiyi', 'apiyi-uncensored-miau'],
+      ['rightcode', 'rightcode-uncensored-miau'],
+    ])('HY 4.1 消融版只给低/中/高三档,默认中 (%s/%s)', (gatewayId, channelId) => {
+      const id = 'hy-4.1-flash-abliterated'
+      expect(supportedReasoningEfforts(id, gatewayId, channelId)).toEqual(['low', 'medium', 'high'])
+      expect(mergeModelSettingsCapabilities({ model: id, gatewayId, channelId }))
+        .toMatchObject({ defaultReasoningEffort: 'medium' })
+    })
+
+    it.each([
+      ['apiyi', 'apiyi-uncensored-miau'],
+      ['rightcode', 'rightcode-uncensored-miau'],
+    ])('HY 4.1 消融版默认 1M 上下文,仍可切回 200K (%s/%s)', (gatewayId, channelId) => {
+      const id = 'hy-4.1-flash-abliterated'
+      expect(defaultContextWindowForModel(id, gatewayId, channelId)).toBe(EXPERIMENTAL_CONTEXT_WINDOW)
+      expect(modelContextOptions(id, gatewayId, channelId).map((option) => option.value))
+        .toEqual([EXPERIMENTAL_CONTEXT_WINDOW, UNKNOWN_MODEL_CONTEXT_WINDOW])
+    })
+
+    it('按开放度从高到低排在最前(Qwen 组之前),未实测的排组尾,共 15 行且均非默认,顶部 5 行归属 deepseek1214版 子分类', () => {
       expect(UNCENSORED_MODEL_IDS).toEqual(EXPECTED_ORDER)
       const ids = CANONICAL_MODEL_SETTINGS_ROWS.map((row) => row.id)
       const firstQwenIdx = ids.indexOf('qwen3.7-plus-dashscope')
@@ -214,7 +235,7 @@ describe('model settings capabilities', () => {
       ['apiyi', 'apiyi-uncensored-miau'],
       ['rightcode', 'rightcode-uncensored-miau'],
     ])('走保守默认上下文窗口(%s/%s)', (gatewayId, channelId) => {
-      for (const id of EXPECTED_ORDER) {
+      for (const id of EXPECTED_ORDER.filter((model) => model !== 'hy-4.1-flash-abliterated')) {
         expect(defaultContextWindowForModel(id, gatewayId, channelId), id)
           .toBe(UNKNOWN_MODEL_CONTEXT_WINDOW)
         expect(modelContextOptions(id, gatewayId, channelId).map((option) => option.value), id)
