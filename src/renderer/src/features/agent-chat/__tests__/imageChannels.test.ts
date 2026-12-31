@@ -21,7 +21,7 @@ describe('imageChannels registry', () => {
     expect(isMiauOnlyChannel(DEFAULT_IMAGE_CHANNEL_ID)).toBe(true)
   })
 
-  it('lists channels in the requested order: SD5 → SD5.5 → apihk 5.5 → 百度智能云 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Nano3 → Wan2.7 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
+  it('lists channels in the requested order: SD5 → SD5.5 → apihk 5.5 → 百度智能云 5.5 → 腾讯 ×6 → Nano2 → Nano2.1 → Nano3 → Wan2.7 → Qwen3.5 → Qwen3 → 悠船 ×2 → NovelAI ×4 → Image 2.6 官转 ×2 → Image 2.5 ×3 → Image2 官方 → VIP', () => {
     expect(IMAGE_CHANNELS.map((c) => c.id)).toEqual([
       'doubao-seedream-5-0-pro-260628',
       // 2026-11-16 接入,同系列紧跟 5.0 Pro
@@ -41,6 +41,7 @@ describe('imageChannels registry', () => {
       'gemini-nano-banana-2.1',
       'gemini-nano-banana-3',
       'wan2.7-image-pro',
+      'qwen-image-3.5',
       'qwen-image-3.0-pro',
       'youchuan-v8.2',
       'youchuan-v8.2-turbo',

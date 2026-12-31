@@ -449,6 +449,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       // apihk 线路的 5.5。「审核较宽松」是选它的理由,但换线路是用户的决定:先问、别自己换。
       'dola-seedream-5-5-261028 = Seedream 5.5 via apihk (≤10 refs, 1K/2K, no layer split); ask before switching, ' +
       'bd-seedream-5.5 = 百度智能云 Seedream 5.5 (≤10 URL refs, 1K/1.5K/2K, single, no layer split), ' +
+      'qwen-image-3.5 = 千问 Image 3.5 (≤10 refs, >10 rejected; 1–6 images; transparentBackground via force_rgba; no negative prompt), ' +
       'qwen-image-3.0-pro = 千问 Image 3.0 Pro (≤3 refs, >3 rejected; upstream may rewrite size; no negative prompt), ' +
       'youchuan-v8.2 / youchuan-v8.2-turbo = 悠船 Midjourney V8.2 快速/极速 (≤20 http refs, knobs in modelParams), ' +
       'nai-diffusion-5-full / nai-diffusion-5-curated / nai-diffusion-4-5-full / nai-diffusion-4-5-curated = ' +
@@ -473,7 +474,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
       'saved; just confirm briefly and cite the saved path(s). The returned `model` field reports the ' +
       'channel actually used. For a CONSISTENT multi-image 组图 ' +
       'series from one prompt, set model="wan2.7-image-pro" with `count`>1 (1–12); for a few ' +
-      'INDEPENDENT variations of one prompt, use `count`>1 on model="qwen-image-3.0-pro" (1–6) or on ' +
+      'INDEPENDENT variations of one prompt, use `count`>1 on model="qwen-image-3.5" or "qwen-image-3.0-pro" (1–6) or on ' +
       'the OpenAI 官转 channels gpt-image-{2.5,2.6}-{flare,sunburst} / gpt-image-2 and 腾讯 ' +
       'custom-model-og-v2 / og-v{2.5,2.6}-{f,s} and the four NovelAI ' +
       'nai-diffusion-* channels (native `n`, 1–4, billed ' +
@@ -522,7 +523,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .describe(
           'Render on a TRANSPARENT background (alpha PNG) — for 透明底 / 抠图 / 贴纸 / logo / 素材 / ' +
           '"no background". Honored by gpt-image-{2.5,2.6}-{flare,sunburst} (官转), ' +
-          'custom-model-og-v{2.5,2.6}-{f,s} (腾讯), gemini-nano-banana-3, and NovelAI nai-diffusion-5-full / -5-curated ' +
+          'custom-model-og-v{2.5,2.6}-{f,s} (腾讯), gemini-nano-banana-3, qwen-image-3.5, and NovelAI nai-diffusion-5-full / -5-curated ' +
           '(NovelAI V4.5 channels REJECT it; other channels ignore it).',
         ),
       count: z
@@ -536,7 +537,7 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
           'DIFFERENT semantics — pick by what you want:\n' +
           '- model="wan2.7-image-pro" (up to 12): count>1 turns on 万相 组图 / enable_sequential, a ' +
           'front-to-back CONSISTENT series (same character across shots).\n' +
-          '- model="qwen-image-3.0-pro" (up to 6): count>1 returns INDEPENDENT variations of the same ' +
+          '- model="qwen-image-3.5" or "qwen-image-3.0-pro" (up to 6): count>1 returns INDEPENDENT variations of the same ' +
           'prompt — use it to give the user a few options in one call, NOT for a continuous series.\n' +
           '- model="gpt-image-{2.5,2.6}-{flare,sunburst}" / "gpt-image-2" / ' +
           '"custom-model-og-v2" / "custom-model-og-v{2.5,2.6}-{f,s}" / the NovelAI ' +
@@ -725,8 +726,8 @@ export function registerImageTools(server: McpServer, router: ToolRouter, option
         .optional()
         .describe(
           'Transparent (alpha PNG) background shared by all images — 透明底 / 贴纸 / 素材 sets. Only ' +
-          'honored on GPT Image 2.5/2.6 (gpt-image-{2.5,2.6}-{flare,sunburst}, 腾讯 og-v{2.5,2.6}-{f,s}) and ' +
-          'gemini-nano-banana-3; other channels ignore it.',
+          'honored on GPT Image 2.5/2.6 (gpt-image-{2.5,2.6}-{flare,sunburst}, 腾讯 og-v{2.5,2.6}-{f,s}), ' +
+          'gemini-nano-banana-3, and qwen-image-3.5; other channels ignore it.',
         ),
       referenceImages: z
         .array(z.string())

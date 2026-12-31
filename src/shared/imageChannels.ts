@@ -53,7 +53,7 @@ export interface ImageChannel {
 
 /**
  * 顺序按产品要求:Seedream 5.0 Pro → 5.5 → apihk 5.5 → 百度智能云 5.5 → 腾讯 ×6(image2 / fast / 2.5 Flare / 2.5 Sunburst / 2.6 Flare / 2.6 Sunburst)
- * → Nano2 → Nano2.1 → 万相 → 千问 → 悠船 ×2(v8.2 快速 / 极速)
+ * → Nano2 → Nano2.1 → 万相 → 千问 3.5 → 千问 3.0 → 悠船 ×2(v8.2 快速 / 极速)
  * → NovelAI ×4(V5 Full / V5 Curated / V4.5 Full / V4.5 Curated)
  * → Image 2.6 官转(flare / sunburst) → Image 2.5 官转(flare / sunburst / all) → Image2 官方 → VIP。
  * 默认渠道是腾讯 2.6 Sunburst(`DEFAULT_IMAGE_CHANNEL_ID`)—— 顺序只影响显示,不改变回落目标。
@@ -180,6 +180,16 @@ export const IMAGE_CHANNELS = [
     label: 'Wan2.7',
     fullLabel: '万相 2.7 pro',
     description: '阿里万相 2.7 pro — 超清/组图，经 Miau 代理。',
+    miauOnly: true,
+  },
+  {
+    // Qwen-Image 3.5(2026-12 接入,new-api #268)。与 3.0 同一条 DashScope 多模态路,
+    // 差别是参考图上限 10、可出透明底(force_rgba),且官方不收 negative_prompt。
+    // 透明底与连续编辑(consistent_edit)互斥,连续编辑还要求至少一张参考图。
+    id: 'qwen-image-3.5',
+    label: 'Qwen3.5',
+    fullLabel: '通义千问 Image 3.5',
+    description: '阿里通义千问 Image 3.5 — 同步出图与改图，一次可出 1–6 张、参考图最多 10 张，可出透明底；尺寸以实际返回为准。',
     miauOnly: true,
   },
   {

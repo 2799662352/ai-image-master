@@ -68,7 +68,7 @@ describe('ImageChannelPanel · 分区与停靠', () => {
     expect(visibleIds()).toEqual(['bd-seedream-5.5'])
 
     fireEvent.click(tab(/^阿里百炼/))
-    expect(visibleIds()).toEqual(['wan2.7-image-pro', 'qwen-image-3.0-pro'])
+    expect(visibleIds()).toEqual(['wan2.7-image-pro', 'qwen-image-3.5', 'qwen-image-3.0-pro'])
   })
 
   it('每个渠道至少出现在一个系列里,系列合计正好等于全部渠道(常用 / 备用只是额外入口)', () => {

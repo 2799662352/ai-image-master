@@ -120,6 +120,7 @@ export const IMAGE_CHANNEL_PLACEMENT: Readonly<Record<string, ChannelPlacement>>
   // 每张参考图另加 ¥0.056),所以给量级;取 1K 的价作下沿。
   'dola-seedream-5-5-261028': more(APIHK_SERIES, 'Seedream 5.5 的 apihk 线路，审核相对宽松，1K/2K 单图，参考图最多 10 张', '≈¥0.14/张起'),
   'bd-seedream-5.5': more(BAIDU_SERIES, '百度智能云 Seedream 5.5，1K/1.5K/2K 单图，参考图最多 10 张'),
+  'qwen-image-3.5': more(ALIBABA_SERIES, '通义千问 3.5，一次 1–6 张，参考图最多 10 张，可透明底'),
   'qwen-image-3.0-pro': more(ALIBABA_SERIES, '通义千问同步出图，一次 1–6 张，参考图最多 3 张'),
   'youchuan-v8.2': more(STYLE_SERIES, '悠船 Midjourney V8.2 快速，一次 4 张，支持参考图'),
   'youchuan-v8.2-turbo': more(STYLE_SERIES, '悠船 Midjourney V8.2 极速，出图更快，价格更高'),
