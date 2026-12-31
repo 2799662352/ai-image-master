@@ -13,6 +13,7 @@ import {
   resolveImageChannel,
   resolveLayerSplitChannel,
 } from './imageChannels'
+import { applyImageParamDefaults } from './imageParamPrefs'
 import { gifSvgUnsupportedReason, nb3UnsupportedReason } from '../../../../shared/imageModelParams'
 import { imageInsertCursorFields, recordCodexArtifact, takeImageInsertCursor } from './codexArtifactPersistence'
 import { buildLightArtifacts, deriveArtifactFileName } from './buildLightArtifacts'
@@ -1654,8 +1655,17 @@ export class AgentToolExecutor {
         ? (await this.resolveReferenceImages([params.maskImage], model))?.[0]
         : undefined
 
+    // 用户在 Codex 页「参数」里设的默认值(千问 3.5);agent 传了的键以 agent 为准。
+    const modelParams = applyImageParamDefaults({
+      model,
+      modelParams: params.modelParams as Record<string, unknown> | undefined,
+      referenceCount: referenceImages?.length ?? 0,
+      transparentBackground: params.transparentBackground,
+    })
+
     const request: GenerateImageParams = {
       ...params,
+      ...(modelParams ? { modelParams } : {}),
       referenceImages,
       maskImage,
       model,

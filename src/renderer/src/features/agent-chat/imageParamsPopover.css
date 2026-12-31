@@ -1,0 +1,108 @@
+/* Codex 页「参数」弹层:配色、字号、圆角对齐旁边的出图渠道面板(imageChannelPanel.css)。
+   选项用原生下拉,展开时弹层高度不变。 */
+.ipp {
+  z-index: 40005;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  border: 1px solid rgba(232, 121, 249, 0.25);
+  background: rgba(9, 9, 11, 0.95);
+  padding: 6px;
+  color: rgba(244, 244, 245, 0.82);
+  font-size: 13px;
+  text-align: left;
+  color-scheme: dark;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.ipp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 6px;
+}
+.ipp-head__title {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(212, 212, 216, 0.5);
+}
+.ipp-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  color: rgba(212, 212, 216, 0.5);
+  cursor: pointer;
+}
+.ipp-reset:hover:not(:disabled) { color: rgba(250, 250, 250, 0.94); }
+.ipp-reset:disabled { cursor: not-allowed; opacity: 0.4; }
+.ipp-reset:focus-visible { outline: 2px solid #e879f9; outline-offset: 2px; border-radius: 4px; }
+
+.ipp-list { display: flex; flex-direction: column; gap: 1px; color-scheme: dark; }
+
+.ipp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ipp-row:hover { background: rgba(255, 255, 255, 0.06); }
+.ipp-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.ipp-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(250, 250, 250, 0.94);
+}
+.ipp-row__desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+  color: rgba(212, 212, 216, 0.5);
+}
+.ipp-row select {
+  flex: 0 0 132px;
+  max-width: 48%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  color: rgba(244, 244, 245, 0.9);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ipp-row select:focus-visible { outline: 2px solid #e879f9; outline-offset: -2px; }
+
+.ipp-note {
+  margin: 0;
+  padding: 8px 8px 4px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: rgba(212, 212, 216, 0.34);
+}

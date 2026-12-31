@@ -16,6 +16,7 @@ import { TokenUsageMeter } from './TokenUsageMeter'
 import { CodexApprovalPrompt } from './CodexApprovalPrompt'
 import { CodexUserInputPrompt } from './CodexUserInputPrompt'
 import { CodexPermissionsPanel } from './CodexPermissionsPanel'
+import { CodexImageParamsSection } from './ImageParamFields'
 import { CodexStatusPanel } from './CodexStatusPanel'
 import { NoticesBanner } from './NoticesBanner'
 import { pluginLoginNotice } from './pluginLoginNotice'
@@ -520,6 +521,7 @@ export function AgentChatPanel() {
                 onReset={resetSessionConfig}
                 onResetMemory={resetMemory}
               />
+              <CodexImageParamsSection />
             </div>
           </div>
         ) : null}

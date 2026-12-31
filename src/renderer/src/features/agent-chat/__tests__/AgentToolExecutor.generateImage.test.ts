@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentToolExecutor } from '../AgentToolExecutor'
 import { useAgentChatStore } from '../store'
 import { DEFAULT_IMAGE_CHANNEL_ID } from '../imageChannels'
+import { useImageParamPrefsStore } from '../imageParamPrefs'
 import { ServiceRegistry, SERVICE_KEYS } from '../../../services/ServiceBridge'
 import type { ArtifactItem } from '../../../../../types/agent-timeline'
 import { getCodexArtifacts } from '../codexArtifactPersistence'
@@ -67,6 +68,25 @@ afterEach(() => {
 })
 
 describe('AgentToolExecutor.generateImage', () => {
+  it('applies the 参数 panel defaults on 千问 3.5, for single and batch renders, agent values winning', async () => {
+    const api: ApiFake = { generateImage: vi.fn(async () => ({ success: true, images: ['data:image/png;base64,AAA'] })) }
+    registerFakes(api, makeHistory())
+    setChannel('qwen-image-3.5')
+    useImageParamPrefsStore.getState().setValue('prompt_extend_mode', 'direct')
+    useImageParamPrefsStore.getState().setValue('enable_thinking', false)
+
+    await callGenerate({ prompt: 'a cat' })
+    await callGenerate({ prompt: 'a cat', modelParams: { prompt_extend_mode: 'agent' } })
+    await callGenerateBatch({ prompts: ['a dog'] })
+
+    expect(api.generateImage.mock.calls.map((call) => call[0].modelParams)).toEqual([
+      { prompt_extend_mode: 'direct', enable_thinking: false },
+      { prompt_extend_mode: 'agent', enable_thinking: false },
+      { prompt_extend_mode: 'direct', enable_thinking: false },
+    ])
+    useImageParamPrefsStore.getState().reset()
+  })
+
   it('defaults to the default channel when the user has not picked one', async () => {
     const api: ApiFake = { generateImage: vi.fn(async () => ({ success: true, images: ['data:image/png;base64,AAA'] })) }
     registerFakes(api, makeHistory())
