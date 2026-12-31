@@ -117,7 +117,7 @@ describe('deriveImageParamControls', () => {
   )
 
   it('万相组图 / 千问变体有数量轴但不是「原生支持」文案位', () => {
-    for (const id of ['wan2.7-image-pro', 'qwen-image-3.0-pro']) {
+    for (const id of ['wan2.7-image-pro', 'qwen-image-3.5', 'qwen-image-3.0-pro']) {
       const c = deriveImageParamControls(configOf(id))
       expect(c.supportsCount, id).toBe(true)
       expect(c.nativeBatch, id).toBe(false)

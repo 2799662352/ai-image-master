@@ -2578,6 +2578,67 @@ const DEFAULT_MODELS: Record<string, ModelConfig> = {
       negativePrompt: true
     }
   },
+  // Qwen-Image 3.5:与 3.0 同一套 DashScope input.messages,尺寸约束也相同
+  // (面积 512²~2048²、宽高比 1:8~8:1)。参考图 1–10;官方明确不支持 negative_prompt。
+  // 透明底走 force_rgba,与 consistent_edit 互斥 —— 见 buildOpenAIPayload。
+  'qwen-image-3.5': {
+    name: '通义千问 Image 3.5',
+    vendor: 'alibaba',
+    displayName: '通义千问 Image 3.5，DashScope 同步多模态出图与改图（经 Miau API 代理）；尺寸以实际返回为准',
+    time: '30s',
+    isNew: true,
+    baseURL: 'https://miauapi.13797248455.xyz/v1/images/generations',
+    requiredSiteKey: MIAU_SITE_KEY,
+    apiType: 'image-generation',
+    sizeStrategy: 'seedream',
+    ratios: [
+      { key: '1:1', label: '方形 1:1', description: '常用' },
+      { key: '4:3', label: '横版 4:3', description: '标准' },
+      { key: '3:4', label: '竖版 3:4', description: '标准' },
+      { key: '16:9', label: '横版 16:9', description: '宽屏' },
+      { key: '9:16', label: '竖版 9:16', description: '竖屏' },
+      { key: '3:2', label: '横版 3:2', description: '经典' },
+      { key: '2:3', label: '竖版 2:3', description: '经典' },
+      { key: '21:9', label: '影院 21:9', description: '超宽屏' },
+      { key: '5:4', label: '横版 5:4', description: '传统' },
+      { key: '4:5', label: '竖版 4:5', description: '社媒' }
+    ],
+    resolutions: [
+      { key: '1K', label: '1K 标准', description: '快速出图' },
+      { key: '2K', label: '2K 高清', description: '标准分辨率' }
+    ],
+    defaultResolution: '2K',
+    resolutionMap: {
+      '1:1':  { '1K': '1024x1024', '2K': '1328x1328' },
+      '2:3':  { '1K': '848x1264',  '2K': '1104x1664' },
+      '3:2':  { '1K': '1264x848',  '2K': '1664x1104' },
+      '3:4':  { '1K': '896x1200',  '2K': '1248x1664' },
+      '4:3':  { '1K': '1200x896',  '2K': '1664x1248' },
+      '9:16': { '1K': '768x1376',  '2K': '928x1664' },
+      '16:9': { '1K': '1376x768',  '2K': '1664x928' },
+      '21:9': { '1K': '1568x672',  '2K': '2016x864' },
+      '5:4':  { '1K': '1152x928',  '2K': '1488x1200' },
+      '4:5':  { '1K': '928x1152',  '2K': '1200x1488' }
+    },
+    defaultParams: {
+      response_format: 'url',
+      watermark: false,
+      prompt_extend: true
+    },
+    responseFormats: ['url', 'b64_json'],
+    capabilities: {
+      multipleImages: true,
+      customSize: true,
+      referenceImage: true,
+      imageEdit: false,
+      maxOutputs: 6,
+      resolutionControl: true,
+      dashscopeNativeInput: true,
+      maxReferenceImages: 10,
+      transparentBackgroundControl: true,
+      negativePrompt: false
+    }
+  },
   // 悠船 = Midjourney。同一个模型两档速度:快速(youchuan-v8.2)/ 极速(-turbo)。见 YOUCHUAN_IMAGE_MODELS。
   'youchuan-v8.2': youchuanModelConfig({
     name: '悠船-v8.2-快速',
@@ -2711,6 +2772,7 @@ const MODEL_DISPLAY_ORDER: readonly string[] = [
   'gemini-nano-banana-2.1',
   'gemini-nano-banana-3',
   'wan2.7-image-pro',
+  'qwen-image-3.5',
   'qwen-image-3.0-pro',
   'youchuan-v8.2',
   'youchuan-v8.2-turbo',
@@ -4557,6 +4619,8 @@ export class ApiService {
       negativePrompt,
       seed,
       count,
+      transparentBackground,
+      modelParams,
       modelConfig,
       layerDecomposition
     })
@@ -5042,10 +5106,12 @@ export class ApiService {
     negativePrompt?: string
     seed?: number
     count?: number
+    transparentBackground?: boolean
+    modelParams?: Record<string, unknown>
     modelConfig: ModelConfig
     layerDecomposition?: boolean
   }): any {
-    const { prompt, model, ratio, resolution, referenceImages, imageBase64, negativePrompt, seed, count, modelConfig, layerDecomposition } = options
+    const { prompt, model, ratio, resolution, referenceImages, imageBase64, negativePrompt, seed, count, transparentBackground, modelParams, modelConfig, layerDecomposition } = options
 
     // 检查是否是图片生成 API 格式
     if (modelConfig.baseURL?.includes('/images/generations')) {
@@ -5124,8 +5190,21 @@ export class ApiService {
         // negative_prompt 上游支持，但**当前经 Miau 到不了**：网关的
         // AliImageParameters 没有这个键，反序列化即丢弃（接入说明 §3.2）。照发不误 ——
         // 网关补上白名单那天自动生效，不必再发版；在此之前 UI 不该承诺它有效。
-        if (typeof negativePrompt === 'string' && negativePrompt.trim()) {
+        // Qwen-Image 3.5 官方明确不支持 negative_prompt，发出去只会 400。
+        if (model !== 'qwen-image-3.5' && typeof negativePrompt === 'string' && negativePrompt.trim()) {
           parameters.negative_prompt = negativePrompt.trim()
+        }
+        if (model === 'qwen-image-3.5') {
+          const wantTransparent = this.resolveTransparentBackground(transparentBackground, modelConfig) === 'transparent'
+          const consistentEdit = modelParams?.consistent_edit === true
+          if (consistentEdit && wantTransparent) {
+            throw new Error('通义千问 Image 3.5 的透明底和连续编辑不能同时开，请关掉其中一个后重试。')
+          }
+          if (consistentEdit && imageSources.length === 0) {
+            throw new Error('通义千问 Image 3.5 的连续编辑需要至少一张参考图。')
+          }
+          if (wantTransparent) parameters.force_rgba = true
+          if (consistentEdit) parameters.consistent_edit = true
         }
         payload.parameters = parameters
 

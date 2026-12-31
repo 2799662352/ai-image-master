@@ -222,7 +222,7 @@ catimation-brainstorm 用 \`ask_user\` 弹一张选项卡定向,别自己猜。
        (same character/subject across frames, e.g. 同一只猫的四季).
      - **independent variations (原生多图)** — \`count\` 2–4 on the OpenAI 官转
        channels \`gpt-image-{2.5,2.6}-{flare,sunburst}\` / \`gpt-image-2\`
-       (and 腾讯 og-v2 / og-v2.5 / og-v2.6, 文生图; NovelAI 1–4), or 2–6 on \`qwen-image-3.0-pro\`. ONE
+       (and 腾讯 og-v2 / og-v2.5 / og-v2.6, 文生图; NovelAI 1–4), or 2–6 on \`qwen-image-3.5\` / \`qwen-image-3.0-pro\`. ONE
        request returns \`count\` variants of the same prompt (文生图与改图都行).
        官转按 token **每张**计费,\`count: 4\` ≈ 单张 4 倍 —— 用户要「几个方案挑一挑」
        时才加,别默认给多张。
@@ -318,10 +318,8 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
   五档 quality 默认 high、\`count\` 1–4(文生图);\`transparentBackground\` 与 \`maskImage\` **同样支持**
   (别为透明底或擦除跳回官转)。2.5 与 image2 fast 同价;**2.6 低档 token 约 2.5 的 4 倍(high 档接近)**,
   擦除也一次做对、别无谓重试。默认渠道是 2.6-s,别擅自降到 2.5。
-- **\`qwen-image-3.0-pro\` (阿里通义千问 Image 3.0 Pro)** — pick when the user says
-  千问 / qwen / qwen image. 一次可出 1–6 张,参考图最多 3 张(传更多会被**拒绝**,
-  不是截断——需要最多 10 张时改用 Seedream 5.0 Pro)。上游可能改写请求尺寸,
-  所以别向用户承诺确切像素;负向提示词会被网关丢弃,要压画质问题写进正向提示词。
+- **\`qwen-image-3.5\` / \`qwen-image-3.0-pro\`** — 千问 / qwen。未点名用 3.5。一次 1–6 张。
+  3.5 参考图 ≤10、可透明底;3.0 参考图 ≤3(更多被拒)。尺寸可能被改写;负向词写进正向提示词。
 - **\`youchuan-v8.2\` / \`youchuan-v8.2-turbo\` (悠船 Midjourney V8.2 快速 / 极速)** — pick when
   the user says Midjourney / MJ / 悠船。同一模型两档速度(快速 ~60s、极速 ~30s 但更贵),
   **一次固定出 4 张、只计一次费**(\`count\` 无效);用户没说要快就用快速。\`ratio\` 支持 auto 与
@@ -335,7 +333,7 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
 ### 站点要求(已自动处理 — 无需手动切站点)
 
 六条腾讯渠道(\`custom-imagemodel-gt\` / \`custom-model-og-v2\` / \`custom-model-og-v2.5-f\` /
-\`custom-model-og-v2.5-s\` / \`custom-model-og-v2.6-f\` / \`custom-model-og-v2.6-s\`)、\`wan2.7-image-pro\`、\`qwen-image-3.0-pro\`、
+\`custom-model-og-v2.5-s\` / \`custom-model-og-v2.6-f\` / \`custom-model-og-v2.6-s\`)、\`wan2.7-image-pro\`、\`qwen-image-3.5\`、\`qwen-image-3.0-pro\`、
 \`youchuan-v8.2\` / \`youchuan-v8.2-turbo\`、\`doubao-seedream-5-0-pro-260628\` / \`-5-5-261028\`、
 \`dola-seedream-5-5-261028\` 和四条 NovelAI **都只经 Miau API 代理提供**。
 出图时应用会**自动把这些渠道固定走 Miau API 站点**(不论用户在「API 设置」里选了哪个),

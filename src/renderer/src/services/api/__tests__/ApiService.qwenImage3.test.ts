@@ -174,3 +174,66 @@ describe('qwen-image-3.0-pro 请求体', () => {
     )
   })
 })
+
+describe('qwen-image-3.5 请求体', () => {
+  const service = new ApiService()
+  const cfg = service.getAllModels()['qwen-image-3.5']
+
+  const build = (referenceImages?: string[], extra: Record<string, unknown> = {}) =>
+    (service as unknown as {
+      buildRequestBody: (o: Record<string, unknown>) => Record<string, unknown>
+    }).buildRequestBody({
+      prompt: '和参考图一模一样',
+      model: 'qwen-image-3.5',
+      ratio: '1:1',
+      resolution: '2K',
+      referenceImages,
+      count: 1,
+      modelConfig: cfg,
+      ...extra,
+    })
+
+  it('参考图仍走 input.messages，不进顶层 image', () => {
+    const body = build(['https://example.com/ref.png'])
+    expect(body.image).toBeUndefined()
+    expect(body.input).toEqual({
+      messages: [{
+        role: 'user',
+        content: [
+          { image: 'https://example.com/ref.png' },
+          { text: '和参考图一模一样' },
+        ],
+      }],
+    })
+  })
+
+  it('10 张参考图全部发出，第 11 张报错', () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `https://e.com/${i + 1}.png`)
+    const content = (build(ten).input as { messages: Array<{ content: Array<Record<string, string>> }> })
+      .messages[0].content
+    expect(content.filter((part) => 'image' in part)).toHaveLength(10)
+    expect(() => build([...ten, 'https://e.com/11.png'])).toThrow(/最多支持 10 张参考图/)
+  })
+
+  it('透明底发 force_rgba，不发 negative_prompt', () => {
+    const parameters = build(undefined, {
+      transparentBackground: true,
+      negativePrompt: '模糊',
+    }).parameters as Record<string, unknown>
+    expect(parameters.force_rgba).toBe(true)
+    expect(parameters.negative_prompt).toBeUndefined()
+  })
+
+  it('连续编辑要参考图，且不能和透明底一起开', () => {
+    expect(() => build(undefined, { modelParams: { consistent_edit: true } })).toThrow(/连续编辑需要至少一张参考图/)
+    expect(() => build(['https://e.com/1.png'], {
+      transparentBackground: true,
+      modelParams: { consistent_edit: true },
+    })).toThrow(/不能同时开/)
+    const parameters = build(['https://e.com/1.png'], {
+      modelParams: { consistent_edit: true },
+    }).parameters as Record<string, unknown>
+    expect(parameters.consistent_edit).toBe(true)
+    expect(parameters.force_rgba).toBeUndefined()
+  })
+})

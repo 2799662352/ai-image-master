@@ -67,6 +67,7 @@ describe('悠船 模型配置', () => {
   it('下拉顺序:紧跟千问,快速在前、极速在后', () => {
     const keys = Object.keys(all)
     const qwen = keys.indexOf('qwen-image-3.0-pro')
+    expect(keys.indexOf('qwen-image-3.5')).toBe(qwen - 1)
     expect(keys.slice(qwen + 1, qwen + 3)).toEqual(['youchuan-v8.2', 'youchuan-v8.2-turbo'])
   })
 })
