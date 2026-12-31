@@ -211,7 +211,7 @@ catimation-brainstorm 用 \`ask_user\` 弹一张选项卡定向,别自己猜。
      mask 是 prompt-guided,不是像素级硬约束。灯箱「擦除」会附 \`<原图名>.mask.png\`,即此参数,
      并点名用户当前选的那条渠道(官转 / 腾讯 2.5 / 2.6);其它渠道没有 mask 字段,传了会被拒
      (不会静默重画整张)。
-   - \`modelParams\` (optional, **悠船 \`youchuan-*\` / NovelAI \`nai-diffusion-*\` only**,别家忽略): 悠船旋钮(\`hd\` 原生 2K /
+   - \`modelParams\` (optional, 按渠道分键、别家忽略;千问 3.5 见下): 悠船旋钮(\`hd\` 原生 2K /
      \`quality\` / \`chaos\` / \`stylize\` / \`raw\` / \`iw\` / \`sref\` / \`sw\` / \`seed\` / \`no\`)。**默认一个都
      别传**;只有用户明说「更疯 / 风格化拉高 / 关掉 2K / 固定 seed / 排除某元素」才设对应项。
      越界值会被**拒绝**而不是截断(按次计费);NovelAI 的键见工具说明。
@@ -320,6 +320,7 @@ ratio × resolution × quality(例外见各条). Omit \`model\` for ordinary req
   擦除也一次做对、别无谓重试。默认渠道是 2.6-s,别擅自降到 2.5。
 - **\`qwen-image-3.5\` / \`qwen-image-3.0-pro\`** — 千问 / qwen。未点名用 3.5。一次 1–6 张。
   3.5 参考图 ≤10、可透明底;3.0 参考图 ≤3(更多被拒)。尺寸可能被改写;负向词写进正向提示词。
+  3.5 做「只改这里、其余别动 / 接着上一张改」:传上一张输出 + \`modelParams: { consistent_edit: true }\`(不能开透明底)。
 - **\`youchuan-v8.2\` / \`youchuan-v8.2-turbo\` (悠船 Midjourney V8.2 快速 / 极速)** — pick when
   the user says Midjourney / MJ / 悠船。同一模型两档速度(快速 ~60s、极速 ~30s 但更贵),
   **一次固定出 4 张、只计一次费**(\`count\` 无效);用户没说要快就用快速。\`ratio\` 支持 auto 与

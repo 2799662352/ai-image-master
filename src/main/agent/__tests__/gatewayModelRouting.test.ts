@@ -544,9 +544,10 @@ describe('gatewayModelRouting', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'hy-4.1-flash-abliterated',
     ]
 
-    it('全部 14 个开放模型在两个网关下都落各自的 Miau Uncensored 通道且自成 uncensored 族', () => {
+    it('全部 15 个开放模型在两个网关下都落各自的 Miau Uncensored 通道且自成 uncensored 族', () => {
       for (const gatewayId of ['apiyi', 'rightcode']) {
         for (const slug of UNCENSORED_SLUGS) {
           expect(resolveGatewayModelRoute(gatewayId, slug), `${gatewayId} / ${slug}`).toEqual({

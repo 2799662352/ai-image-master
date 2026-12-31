@@ -8,6 +8,7 @@ import {
   TENCENT_IMAGE_26_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   YOUCHUAN_V8_PARAM_SPECS,
+  QWEN_IMAGE_35_PARAM_SPECS,
 } from '../../../../shared/imageModelParams'
 
 type Handler = (params: Record<string, unknown>) => Promise<{ content: Array<Record<string, unknown>> }>
@@ -247,6 +248,7 @@ describe('registerImageTools / generate_image schema', () => {
                 ...GPT_IMAGE_26_PARAM_SPECS,
                 ...TENCENT_IMAGE_26_PARAM_SPECS,
                 ...NANO_BANANA_3_PARAM_SPECS,
+                ...QWEN_IMAGE_35_PARAM_SPECS,
               ].map((s) => s.key),
             ),
           ].sort(),

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   GPT_IMAGE_26_PARAM_SPECS,
   NANO_BANANA_3_PARAM_SPECS,
+  QWEN_IMAGE_35_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   YOUCHUAN_V8_PARAM_SPECS,
@@ -163,13 +164,18 @@ export const NANO_BANANA_3_MODEL_PARAMS_INTRO =
   'Nano Banana 3 (gemini-nano-banana-3) ONLY (other models REJECT): nb3_task ("UPSCALE" 2K–8K, prompt="" no ratio, 1K→2K→8K; ' +
   '"SVG_LAYERING" 1K–2K + high), nb3_multi_layer (1K–2K + high, no transparentBackground), nb3_thinking_level.'
 
-/** 全部「渠道专属参数」键的并集:悠船 + NovelAI(V5 表,角色上限取较大的 22,V4.5 的 6 由 ApiService 校验)+ 2.6 的 GIF / SVG + Nano Banana 3。 */
+// 说明要短:`generate_image` 的 schema 贴着 Codex 的字节上限(`toolSchemaBudget.test.ts`)。
+export const QWEN_IMAGE_35_MODEL_PARAMS_INTRO =
+  'qwen-image-3.5 ONLY: consistent_edit, prompt_extend_mode, enable_thinking.'
+
+/** 全部「渠道专属参数」键的并集:悠船 + NovelAI(V5 表,角色上限取较大的 22,V4.5 的 6 由 ApiService 校验)+ 2.6 的 GIF / SVG + Nano Banana 3 + 千问 3.5。 */
 export const ALL_CHANNEL_PARAM_SPECS: readonly ModelParamSpec[] = mergeParamSpecs(
   YOUCHUAN_V8_PARAM_SPECS,
   NOVELAI_V5_PARAM_SPECS,
   GPT_IMAGE_26_PARAM_SPECS,
   TENCENT_IMAGE_26_PARAM_SPECS,
   NANO_BANANA_3_PARAM_SPECS,
+  QWEN_IMAGE_35_PARAM_SPECS,
 )
 
 export const ALL_CHANNEL_MODEL_PARAMS_INTRO =
@@ -177,7 +183,8 @@ export const ALL_CHANNEL_MODEL_PARAMS_INTRO =
   `\n\n[悠船 / Midjourney] ${YOUCHUAN_MODEL_PARAMS_INTRO}` +
   `\n\n[NovelAI] ${NOVELAI_MODEL_PARAMS_INTRO}` +
   `\n\n[GPT Image 2.6] ${GPT_IMAGE_26_MODEL_PARAMS_INTRO}` +
-  `\n\n[Nano Banana 3] ${NANO_BANANA_3_MODEL_PARAMS_INTRO}`
+  `\n\n[Nano Banana 3] ${NANO_BANANA_3_MODEL_PARAMS_INTRO}` +
+  `\n\n[千问 3.5] ${QWEN_IMAGE_35_MODEL_PARAMS_INTRO}`
 
 /** generate_image / generate_images 共用的 `modelParams` schema(悠船 + NovelAI)。 */
 export function buildChannelModelParamsSchema() {

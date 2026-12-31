@@ -291,6 +291,13 @@ export const CANONICAL_MODEL_SETTINGS_ROWS: readonly CanonicalModelSettingsRow[]
     isDefault: false,
   },
   {
+    id: 'hy-4.1-flash-abliterated',
+    displayName: 'HY 4.1 Flash Abliterated',
+    tier: 'Fast',
+    description: '消融版混元 HY 4.1 Flash（OriginTensor / Miau 网关）。上游标称 1M 上下文、支持视觉与工具调用，思考低 / 中 / 高三档；上游未验证零数据留存。可用平台余额结算。',
+    isDefault: false,
+  },
+  {
     id: ASTRA_MODEL_ID,
     displayName: 'GPT-6.3 Astra',
     tier: 'High',
@@ -561,6 +568,8 @@ export const UNCENSORED_MODEL_IDS = Object.freeze([
   'glm-5.3-flash-abliterated',
   'qwen4-35b-a3b-uncensored',
   'ling-3.2-flash-abliterated',
+  // 2026-12-31 加入,没做过开放度实测,所以排在组尾而不是参与上面的排序。
+  'hy-4.1-flash-abliterated',
 ] as const)
 
 const UNCENSORED_MODEL_ID_SET: ReadonlySet<string> = new Set(
@@ -705,6 +714,13 @@ const VERIFIED_CONTEXT_POLICIES: ReadonlyMap<string, ModelContextPolicy> = new M
   ['gpt-5.5-openai-compact', { defaultWindow: 272_000, allowExperimental1M: true }],
   ['gpt-5.4', { defaultWindow: 272_000, allowExperimental1M: true }],
   ['gpt-5.4-mini', { defaultWindow: 272_000, allowExperimental1M: true }],
+  // HY 4.1 Flash Abliterated:按 OriginTensor 模型页的 1M 设默认值(用户确认),
+  // **没有实测过超长请求的报错上限**。保留 200K 可选:长对话若被上游拒绝,可以手动切回。
+  ['hy-4.1-flash-abliterated', {
+    defaultWindow: EXPERIMENTAL_CONTEXT_WINDOW,
+    allowExperimental1M: false,
+    verifiedWindows: [UNKNOWN_MODEL_CONTEXT_WINDOW],
+  }],
 ])
 
 /**
@@ -812,7 +828,19 @@ const DEEPSEEK_1214_ABLITERATED_REASONING: ProviderReasoningPolicy = {
   supportedEfforts: ['low', 'high', 'xhigh', 'max'],
 }
 
+/**
+ * HY 4.1 Flash Abliterated:OriginTensor 模型页标的档位是 none / low / medium / high,
+ * `max` 置灰;`none` 不在选择器枚举里。2026-12-31 测试服实测六档请求都回 200,但思考
+ * token 不随档位递增(xhigh / max 没有看出差别),所以按模型页只给三档。
+ */
+const HY_41_ABLITERATED_REASONING: ProviderReasoningPolicy = {
+  defaultEffort: 'medium',
+  supportedEfforts: ['low', 'medium', 'high'],
+}
+
 const PROVIDER_REASONING_POLICIES: ReadonlyMap<string, ProviderReasoningPolicy> = new Map([
+  ['apiyi:apiyi-uncensored-miau:hy-4.1-flash-abliterated', HY_41_ABLITERATED_REASONING],
+  ['rightcode:rightcode-uncensored-miau:hy-4.1-flash-abliterated', HY_41_ABLITERATED_REASONING],
   ['apiyi:apiyi-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MIAU_ASTRA_REASONING_EFFORTS }],
   ['rightcode:rightcode-baidu-vod-miau:gpt-6.3-astra', { defaultEffort: ASTRA_DEFAULT_EFFORT, supportedEfforts: MIAU_ASTRA_REASONING_EFFORTS }],
   ['apiyi:apiyi-grok:grok-4.5', GROK_REASONING],

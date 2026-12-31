@@ -163,6 +163,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'hy-4.1-flash-abliterated' }),
           expect.objectContaining({ id: 'gpt-6.3-astra' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
           // 不是组装顺序：Astra 在消融模型之后、千问之前。
@@ -268,6 +269,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'hy-4.1-flash-abliterated' }),
           expect.objectContaining({ id: 'gpt-6.3-astra' }),
           expect.objectContaining({ id: 'qwen3.7-plus-dashscope' }),
           expect.objectContaining({ id: 'qwen3.7-max-dashscope' }),
@@ -446,6 +448,10 @@ describe('AgentManager model settings catalog and snapshot', () => {
             route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
           }),
           expect.objectContaining({
+            id: 'hy-4.1-flash-abliterated',
+            route: expect.objectContaining({ channelId: 'rightcode-uncensored-miau' }),
+          }),
+          expect.objectContaining({
             id: 'gpt-6.3-astra',
             route: expect.objectContaining({ channelId: 'rightcode-baidu-vod-miau' }),
           }),
@@ -615,6 +621,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
       'glm-5.3-flash-abliterated',
       'qwen4-35b-a3b-uncensored',
       'ling-3.2-flash-abliterated',
+      'hy-4.1-flash-abliterated',
       'gpt-6.3-astra',
       'qwen3.7-plus-dashscope',
       'qwen3.7-max-dashscope',
@@ -681,6 +688,7 @@ describe('AgentManager model settings catalog and snapshot', () => {
           expect.objectContaining({ id: 'glm-5.3-flash-abliterated' }),
           expect.objectContaining({ id: 'qwen4-35b-a3b-uncensored' }),
           expect.objectContaining({ id: 'ling-3.2-flash-abliterated' }),
+          expect.objectContaining({ id: 'hy-4.1-flash-abliterated' }),
           expect.objectContaining({ id: 'gpt-6.3-astra' }),
           // 顺序 = CANONICAL_MODEL_SETTINGS_ROWS 下标（sortByCanonicalOrder），
           // 不是组装顺序：Astra 在消融模型之后、千问之前。

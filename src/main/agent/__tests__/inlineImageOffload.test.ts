@@ -61,6 +61,7 @@ describe('inlineImageOffload (lossless region-aware offload)', () => {
       'GLM-5.3-Flash-Uncensored',
       'glm-5.3-flash-abliterated',
       'ling-3.2-flash-abliterated',
+      'hy-4.1-flash-abliterated',
       'qwen4-max',
       'gemini-4-neon',
       'gpt-6.2-sol',

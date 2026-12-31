@@ -621,6 +621,45 @@ export const NANO_BANANA_3_PARAM_SPECS: readonly ModelParamSpec[] = [
   },
 ]
 
+// ───────────────────────── 通义千问 Image 3.5 ─────────────────────────
+
+/**
+ * 百炼扩展字段,经网关的 `parameters` 透传(new-api #268)。取值与默认值以百炼官方
+ * 千问图像 API 参考为准:`prompt_extend_mode` 默认 agent、`enable_thinking` 默认开、
+ * `consistent_edit` 默认关且与 `force_rgba`(透明背景)互斥。
+ *
+ * `enable_thinking` 的 `defaultValue: true` 是为了让面板如实显示「默认开」;装配请求时
+ * 只在用户关掉时下发(见 `ApiService`)。
+ */
+export const QWEN_IMAGE_35_PARAM_SPECS: readonly ModelParamSpec[] = [
+  {
+    key: 'consistent_edit',
+    label: '连续编辑',
+    type: 'switch',
+    description: '只改指定处;需参考图,不可透明背景',
+  },
+  {
+    key: 'prompt_extend_mode',
+    label: '提示词改写方式',
+    type: 'select',
+    valueType: 'string',
+    advanced: true,
+    description: '不设 = agent',
+    options: [
+      { key: 'direct', label: 'direct 直接改写(更快)' },
+      { key: 'agent', label: 'agent 智能体改写' },
+    ],
+  },
+  {
+    key: 'enable_thinking',
+    label: '改写时思考',
+    type: 'switch',
+    advanced: true,
+    defaultValue: true,
+    description: '关掉更快',
+  },
+]
+
 /**
  * agent / MCP 显式要 GIF / SVG(或只给了 GIF / SVG 专属参数),但落在了不支持的模型上。
  *
