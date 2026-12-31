@@ -88,11 +88,36 @@ function PluginsPanel(): React.JSX.Element {
   const [featured, setFeatured] = useState<string[]>([])
   const [loadErrors, setLoadErrors] = useState<string[]>([])
   const [tripoMcpReady, setTripoMcpReady] = useState(false)
-  const [tripoAuth, setTripoAuth] = useState<TripoAuth>('unknown')
+  const [tripoAuth, setTripoAuth] = useState<TripoAuth>('checking')
+  const tripoAuthRef = useRef<TripoAuth>('checking')
+  const applyTripoAuth = useCallback((next: TripoAuth) => {
+    tripoAuthRef.current = next
+    setTripoAuth(next)
+  }, [])
+  const reloadMcpAfterLogin = useCallback(async () => {
+    try {
+      await getAgentApi()?.reloadMcpServers?.()
+    } catch {
+      /* best-effort: login is already persisted; a failed reload must not roll it back */
+    }
+  }, [])
   const refreshTripoAuth = useCallback(async () => {
     const next = await readTripoAuth()
-    setTripoAuth((current) => (current === 'waiting' && next !== 'loggedIn' ? 'waiting' : next))
-  }, [])
+    if (next === 'unknown') {
+      if (tripoAuthRef.current === 'checking') applyTripoAuth('unknown')
+      return
+    }
+    const prev = tripoAuthRef.current
+    if (prev === 'waiting' && next !== 'loggedIn') return
+    if (prev === next) return
+    applyTripoAuth(next)
+    if (next === 'loggedIn') {
+      // `codex mcp login` runs in a separate process, so its completion never
+      // reaches app-server. Once we observe oAuth we still reload MCP so any
+      // already-loaded thread re-projects its tools on the next model step.
+      void reloadMcpAfterLogin()
+    }
+  }, [applyTripoAuth, reloadMcpAfterLogin])
   const fetcher = useCallback(async () => {
     const api = getAgentApi()
     if (!api?.listPlugins) throw new Error('插件接口不可用。')
@@ -126,21 +151,29 @@ function PluginsPanel(): React.JSX.Element {
       if (event.name !== 'tripo') return
       if (event.type === 'mcp_oauth_completed') {
         if (event.success) {
-          setTripoAuth('loggedIn')
+          applyTripoAuth('loggedIn')
           setActionError(undefined)
           setNotice('已登录 Tripo Studio。')
+          void reloadMcpAfterLogin()
         } else {
-          setTripoAuth('loggedOut')
+          applyTripoAuth('loggedOut')
           setNotice(undefined)
           setActionError(event.error ? `登录未完成：${event.error}` : '登录未完成。')
         }
-        void refreshTripoAuth()
         return
       }
       if (event.type === 'mcp_status_updated' && event.status === 'ready') {
         void refreshTripoAuth()
       }
     })
+  }, [applyTripoAuth, refreshTripoAuth, reloadMcpAfterLogin])
+
+  useEffect(() => {
+    const onFocus = (): void => {
+      void refreshTripoAuth()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
   }, [refreshTripoAuth])
 
   const runWrite = useCallback(
@@ -221,7 +254,7 @@ function PluginsPanel(): React.JSX.Element {
               setNotice,
               setActionError,
               setBusy,
-              setAuth: setTripoAuth,
+              setAuth: applyTripoAuth,
               reload,
             })
           }
@@ -374,13 +407,17 @@ function tripoCardVisible(query: string): boolean {
   return TRIPO_SEARCH_TEXT.includes(q)
 }
 
-type TripoAuth = 'unknown' | 'loggedOut' | 'loggedIn' | 'waiting'
+type TripoAuth = 'checking' | 'unknown' | 'loggedOut' | 'loggedIn' | 'waiting'
 
 async function readTripoAuth(): Promise<TripoAuth> {
   const api = getAgentApi()
   if (!api?.listMcpServersRpc) return 'unknown'
   try {
-    const res = await api.listMcpServersRpc({ detail: 'full' })
+    const res = await api.listMcpServersRpc({
+      detail: 'toolsAndAuthOnly',
+      serverName: TRIPO_MCP_NAME,
+    })
+    if (res?.ok === false) return 'unknown'
     const payload = res?.data as { data?: unknown; mcpServers?: unknown } | unknown[] | undefined
     const list = Array.isArray(payload)
       ? payload
@@ -389,7 +426,7 @@ async function readTripoAuth(): Promise<TripoAuth> {
         : Array.isArray(payload?.mcpServers)
           ? payload.mcpServers
           : []
-    const tripo = list.find((server) => (server as { name?: unknown })?.name === 'tripo') as
+    const tripo = list.find((server) => (server as { name?: unknown })?.name === TRIPO_MCP_NAME) as
       | { authStatus?: unknown; auth_status?: unknown }
       | undefined
     const status = tripo?.authStatus ?? tripo?.auth_status
@@ -486,7 +523,19 @@ function TripoCard({
 }): React.JSX.Element {
   const loggedIn = mcpReady && auth === 'loggedIn'
   const waiting = mcpReady && auth === 'waiting'
-  const status = !mcpReady ? '尚未接入' : loggedIn ? '已登录' : waiting ? '等待授权' : '未登录'
+  const checking = mcpReady && auth === 'checking'
+  const undetermined = mcpReady && auth === 'unknown'
+  const status = !mcpReady
+    ? '尚未接入'
+    : loggedIn
+      ? '已登录'
+      : waiting
+        ? '等待授权'
+        : checking
+          ? '检查中…'
+          : undetermined
+            ? '状态未知'
+            : '未登录'
   const action = !mcpReady ? '接入 Tripo' : loggedIn ? '重新登录' : waiting ? '重新打开登录页' : '登录授权'
   return (
     <article className="rounded-xl border border-cyan-400/25 bg-zinc-950/70 p-4">
@@ -495,15 +544,19 @@ function TripoCard({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-zinc-100">Tripo AI</span>
             <Badge tone="zinc">ChatGPT 插件</Badge>
-            <Badge tone={loggedIn ? 'emerald' : waiting ? 'amber' : 'zinc'}>{status}</Badge>
+            <Badge tone={loggedIn ? 'emerald' : waiting || checking ? 'amber' : 'zinc'}>{status}</Badge>
           </div>
           <p className="mt-2 text-sm text-zinc-400">
             {loggedIn
               ? '已登录 Tripo Studio。可以重新登录以更换账号。'
               : waiting
                 ? '请在浏览器里完成 Tripo Studio 授权。完成后这里会显示「已登录」。'
-                : 'ChatGPT 里的 Tripo AI 不能直接装进 Codex 插件列表。官方给 Codex 的接法是添加 MCP'}
-            {!loggedIn && !waiting ? (
+                : checking
+                  ? '正在检查 Tripo Studio 登录状态…'
+                  : undetermined
+                    ? '暂时读不到 Tripo 登录状态。可以点「登录授权」重新登录，或稍后刷新。'
+                    : 'ChatGPT 里的 Tripo AI 不能直接装进 Codex 插件列表。官方给 Codex 的接法是添加 MCP'}
+            {!loggedIn && !waiting && !checking && !undetermined ? (
               <>
                 <span className="text-zinc-300"> {TRIPO_MCP_URL}</span>
                 ，再在浏览器登录 Tripo Studio。不需要把 API Key 贴进对话。

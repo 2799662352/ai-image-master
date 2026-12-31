@@ -371,15 +371,91 @@ describe('ConnectorsSection', () => {
     })
     render(<ConnectorsSection />)
     expect(await screen.findByText('未登录')).toBeTruthy()
+    const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
+    expect(api.listMcpServersRpc).toHaveBeenCalledWith({ detail: 'toolsAndAuthOnly', serverName: 'tripo' })
 
     fireEvent.click(screen.getByRole('button', { name: '登录授权' }))
     expect(await screen.findByText('等待授权')).toBeTruthy()
+    await waitFor(() => expect(api.reloadMcpServers).toHaveBeenCalledTimes(1))
 
     authStatus = 'oAuth'
     onStatus?.({ type: 'mcp_oauth_completed', name: 'tripo', success: true, error: null })
     expect(await screen.findByText('已登录')).toBeTruthy()
     expect(screen.getByRole('button', { name: '重新登录' })).toBeTruthy()
     expect(screen.getByText('已登录 Tripo Studio。')).toBeTruthy()
+    await waitFor(() => expect(api.reloadMcpServers).toHaveBeenCalledTimes(2))
+  })
+
+  it('detects a Tripo login made outside the app and reloads MCP for existing threads', async () => {
+    let authStatus = 'notLoggedIn'
+    installApi({
+      readConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        config: { mcp_servers: { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } },
+      }),
+      listMcpServersRpc: vi.fn().mockImplementation(async () => ({
+        ok: true,
+        data: { data: [{ name: 'tripo', authStatus }] },
+      })),
+    })
+    render(<ConnectorsSection />)
+    expect(await screen.findByText('未登录')).toBeTruthy()
+    const api = (window as unknown as { electronAPI: { agent: Record<string, ReturnType<typeof vi.fn>> } }).electronAPI.agent
+    expect(api.reloadMcpServers).not.toHaveBeenCalled()
+
+    authStatus = 'oAuth'
+    fireEvent(window, new Event('focus'))
+    expect(await screen.findByText('已登录')).toBeTruthy()
+    await waitFor(() => expect(api.reloadMcpServers).toHaveBeenCalledTimes(1))
+    expect(api.listMcpServersRpc).toHaveBeenCalledWith({ detail: 'toolsAndAuthOnly', serverName: 'tripo' })
+  })
+
+  it('keeps Tripo logged in when a later auth probe fails', async () => {
+    const listMcpServersRpc = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, data: { data: [{ name: 'tripo', authStatus: 'oAuth' }] } })
+      .mockResolvedValue({ ok: false, error: 'timed out' })
+    installApi({
+      readConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        config: { mcp_servers: { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } },
+      }),
+      listMcpServersRpc,
+    })
+    render(<ConnectorsSection />)
+    expect(await screen.findByText('已登录')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => expect(listMcpServersRpc).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('已登录')).toBeTruthy()
+    expect(screen.queryByText('未登录')).toBeNull()
+    expect(screen.queryByText('状态未知')).toBeNull()
+  })
+
+  it('shows checking instead of logged-out while the Tripo auth probe is pending', async () => {
+    installApi({
+      readConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        config: { mcp_servers: { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } },
+      }),
+      listMcpServersRpc: vi.fn().mockReturnValue(new Promise(() => undefined)),
+    })
+    render(<ConnectorsSection />)
+    expect(await screen.findByText('检查中…')).toBeTruthy()
+    expect(screen.queryByText('未登录')).toBeNull()
+  })
+
+  it('shows unknown instead of logged-out when the Tripo auth probe fails', async () => {
+    installApi({
+      readConfig: vi.fn().mockResolvedValue({
+        ok: true,
+        config: { mcp_servers: { tripo: { url: 'https://msapi.tripo3d.ai/mcp' } } },
+      }),
+      listMcpServersRpc: vi.fn().mockResolvedValue({ ok: false, error: 'timed out' }),
+    })
+    render(<ConnectorsSection />)
+    expect(await screen.findByText('状态未知')).toBeTruthy()
+    expect(screen.queryByText('未登录')).toBeNull()
   })
 
   it('opens the Tripo login page when Codex returns authorizationUrl', async () => {

@@ -334,6 +334,36 @@ describe('useMcpStore', () => {
     expect(useMcpStore.getState().servers[0].error).toBeNull()
   })
 
+  it('applyOauthCompleted marks oAuth and reloads MCP for already-loaded threads', async () => {
+    mockApi.reloadMcpServers.mockResolvedValue({ ok: true })
+    useMcpStore.setState({
+      servers: [
+        {
+          name: 'tripo',
+          type: 'http',
+          url: 'https://msapi.tripo3d.ai/mcp',
+          enabled: true,
+          status: 'failed',
+          error: '需要登录',
+          tools: [],
+          authStatus: 'notLoggedIn',
+          isBuiltin: false,
+          isAppBundled: false,
+        },
+      ],
+    })
+
+    useMcpStore.getState().applyOauthCompleted('tripo', true, null)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(useMcpStore.getState().servers[0]).toMatchObject({
+      authStatus: 'oAuth',
+      status: 'ready',
+      error: null,
+    })
+    expect(mockApi.reloadMcpServers).toHaveBeenCalledTimes(1)
+  })
+
   it('startOAuthLogin refuses a non-http login URL', async () => {
     mockApi.mcpOAuthLogin.mockResolvedValue({ ok: true, authorizationUrl: 'javascript:alert(1)' })
     useMcpStore.setState({
