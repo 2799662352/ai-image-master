@@ -669,6 +669,20 @@ export const useMcpStore = create<McpStore>((set, get) => ({
         }
       }),
     }))
+    if (success) {
+      // 0.180.0 app-server already invalidates loaded threads before emitting
+      // oauthLogin/completed, but a separate `codex mcp login` process does not.
+      // config/mcpServer/reload makes already-loaded threads re-project their
+      // MCP tool list on the next model step (openai/codex#20605). Best-effort:
+      // login is already saved, and a failed reload must not roll it back.
+      void (async () => {
+        try {
+          await getApi()?.reloadMcpServers?.()
+        } catch {
+          /* noop */
+        }
+      })()
+    }
   },
 
   updateStatus(name, status, error) {

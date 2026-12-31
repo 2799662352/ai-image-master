@@ -75,6 +75,13 @@ describe('CodexProtocolClient MCP methods', () => {
     expect(sent.params.detail).toBe('toolsAndAuthOnly')
   })
 
+  it('listMcpServers forwards serverName for single-server auth probes', async () => {
+    server.setResponder(() => ({ data: [], nextCursor: null }))
+    await client.listMcpServers({ detail: 'toolsAndAuthOnly', serverName: 'tripo' })
+    const sent = server.messages.find((m: any) => m.method === 'mcpServerStatus/list') as any
+    expect(sent.params).toEqual({ detail: 'toolsAndAuthOnly', serverName: 'tripo' })
+  })
+
   it('batchWriteConfig sends config/batchWrite with edits', async () => {
     server.setResponder(() => ({}))
     await client.batchWriteConfig([{ keyPath: 'mcp_servers.foo', value: { command: 'bar' } }])

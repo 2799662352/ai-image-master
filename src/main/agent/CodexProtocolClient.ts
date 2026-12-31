@@ -958,7 +958,13 @@ export class CodexProtocolClient {
   // ─── MCP Management RPC ───────────────────────────────────────────────
 
   async listMcpServers(
-    params?: { detail?: 'full' | 'toolsAndAuthOnly'; limit?: number; cursor?: string },
+    params?: {
+      detail?: 'full' | 'toolsAndAuthOnly'
+      serverName?: string
+      threadId?: string
+      limit?: number
+      cursor?: string
+    },
   ): Promise<McpServerStatusListResponse> {
     // Default to the lightweight detail mode (codex PR #16831). `full` rebuilds
     // the entire inventory and probes resources/templates which can take 10s+.
